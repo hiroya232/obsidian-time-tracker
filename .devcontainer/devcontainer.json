@@ -1,0 +1,46 @@
+{
+  "name": "Claude Code Sandbox",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "runArgs": [
+    "--cap-add=NET_ADMIN",
+    "--cap-add=NET_RAW"
+  ],
+  "remoteUser": "node",
+  "mounts": [
+    // シェル履歴を volume で永続化
+    "source=claude-code-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
+    // ~/.claude（認証情報・会話履歴等）を volume で永続化。リビルド後も再ログイン不要
+    // シェル環境・settings.json は dotfiles リポジトリ経由で適用すること（README 参照）
+    "source=claude-code-config-${devcontainerId},target=/home/node/.claude,type=volume"
+  ],
+  "containerEnv": {
+    "NODE_OPTIONS": "--max-old-space-size=4096",
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    // テレメトリ（Anthropic へのサービス改善用データ送信）を無効化
+    // Claude Code の動作・更新には影響しない
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+    // API キー利用時のみ以下を有効化（通常はサブスクリプション OAuth ログインを使用）
+    // "ANTHROPIC_API_KEY": "${localEnv:ANTHROPIC_API_KEY}"
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",
+  "workspaceFolder": "/workspace",
+  // ファイアウォールが確立されてから Claude Code を起動する
+  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
+  "waitFor": "postStartCommand",
+  "customizations": {
+    "codespaces": {
+      "repositories": {
+        "${github.repository}": {
+          "permissions": {
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write"
+          }
+        }
+      }
+    }
+  }
+}
