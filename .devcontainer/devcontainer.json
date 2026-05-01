@@ -41,6 +41,15 @@
           }
         }
       }
+    },
+    "vscode": {
+      "extensions": [
+        "Anthropic.claude-code",
+        "DavidAnson.vscode-markdownlint",
+        "eamodio.gitlens",
+        "esbenp.prettier-vscode",
+        "yzhang.markdown-all-in-one"
+      ]
     }
   }
 }
