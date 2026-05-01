@@ -17,7 +17,7 @@ gh repo create <new-repo-name> --template <your-username>/cc-devkit --private
 
 ### 2. シェル環境・個人設定の適用（dotfiles 経由）
 
-シェル設定（zsh、エイリアス等）や `~/.claude/settings.json` はホストの設定をそのまま引き継ぎます。
+シェル設定（zsh、エイリアス等）や `~/.claude/` の個人設定はホストの設定をそのまま引き継ぎます。
 
 **GitHub Codespaces の場合:**
 
@@ -35,7 +35,7 @@ VS Code 設定に以下を追加します（`cmd + ,` → 検索: `dotfiles`）:
 }
 ```
 
-dotfiles リポジトリに `~/.claude/settings.json` を含めておくと、コンテナ起動時に自動配置されます。
+dotfiles リポジトリで `~/.claude/` の設定を管理しておくと、コンテナ起動時に自動配置されます。
 
 ### 3. Claude Code へのログイン
 
