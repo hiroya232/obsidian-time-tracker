@@ -6,6 +6,7 @@ FROM node:22-bookworm-slim
 # jq: hooks スクリプトの JSON 解析に必須
 # dnsutils (dig): init-firewall.sh のドメイン解決に必須
 # iproute2 (ip): init-firewall.sh のデフォルトゲートウェイ検出に必須
+# zsh / zsh-autosuggestions / zsh-syntax-highlighting: dotfiles の .zshrc を適用するためのシェル環境
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
@@ -15,7 +16,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     jq \
     dnsutils \
     iproute2 \
-    && rm -rf /var/lib/apt/lists/*
+    zsh \
+    zsh-autosuggestions \
+    zsh-syntax-highlighting \
+    && rm -rf /var/lib/apt/lists/* \
+    && chsh -s /usr/bin/zsh node
 
 # GitHub CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \

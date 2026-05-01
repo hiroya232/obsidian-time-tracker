@@ -29,7 +29,9 @@ VS Code 設定に以下を追加します（`cmd + ,` → 検索: `dotfiles`）:
 
 ```json
 {
-  "dev.containers.dotfiles.repository": "https://github.com/<your-username>/dotfiles"
+  "dotfiles.repository": "<your-username>/dotfiles",
+  "dotfiles.targetPath": "~/dotfiles",
+  "dotfiles.installCommand": "install.sh"
 }
 ```
 
