@@ -8,7 +8,7 @@ DOCKER_DNS_RULES=$(iptables-save -t nat | grep "127\.0\.0\.11" || true)
 iptables -F && iptables -X
 iptables -t nat -F && iptables -t nat -X
 iptables -t mangle -F && iptables -t mangle -X
-ipset destroy allowed-domains 2>/dev/null
+ipset destroy allowed-domains 2>/dev/null || true
 
 if [ -n "$DOCKER_DNS_RULES" ]; then
   echo "$DOCKER_DNS_RULES" | xargs -L 1 iptables -t nat
