@@ -11,6 +11,10 @@ iptables -t mangle -F && iptables -t mangle -X
 ipset destroy allowed-domains 2>/dev/null || true
 
 if [ -n "$DOCKER_DNS_RULES" ]; then
+  # iptables-save は ":DOCKER_OUTPUT - [0:0]" 等のチェーン定義行を 127.0.0.11 grep で拾えないので、
+  # ルール再適用前にチェーンを明示的に再作成する（Docker Desktop / Docker-in-Docker で必須）
+  iptables -t nat -N DOCKER_OUTPUT 2>/dev/null || true
+  iptables -t nat -N DOCKER_POSTROUTING 2>/dev/null || true
   echo "$DOCKER_DNS_RULES" | xargs -L 1 iptables -t nat
 fi
 
