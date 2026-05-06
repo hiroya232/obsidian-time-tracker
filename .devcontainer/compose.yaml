@@ -1,0 +1,18 @@
+# プロジェクト固有のサービスをルート compose.yaml で定義したら、以下を有効化して連携する
+# include:
+#   - path: ../compose.yaml
+
+services:
+  claude:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: claude-code-sandbox
+    working_dir: /workspace
+    tty: true
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - ..:/workspace:cached
+    command: sleep infinity

@@ -1,13 +1,8 @@
 {
   "name": "Claude Code Sandbox",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "context": "."
-  },
-  "runArgs": [
-    "--cap-add=NET_ADMIN",
-    "--cap-add=NET_RAW"
-  ],
+  "dockerComposeFile": "compose.yaml",
+  "service": "claude",
+  "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "mounts": [
     "source=claude-code-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
@@ -19,11 +14,10 @@
     // テレメトリ（Anthropic へのサービス改善用データ送信）を無効化
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
   },
-  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=delegated",
-  "workspaceFolder": "/workspace",
   // VS Code 拡張（Claude Code を含む）の初期化前にファイアウォールを確立する
   "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
   "waitFor": "postStartCommand",
+  "shutdownAction": "stopCompose",
   "customizations": {
     "codespaces": {
       "repositories": {
