@@ -1,5 +1,5 @@
 {
-  "name": "Claude Code Sandbox",
+  "name": "Your Project Name",
   "dockerComposeFile": "compose.yaml",
   "service": "cc",
   "workspaceFolder": "/workspace",
