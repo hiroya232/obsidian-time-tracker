@@ -3,11 +3,11 @@
 #   - path: ../compose.yaml
 
 services:
-  claude:
+  cc:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: claude-code-sandbox
+    container_name: cc-sandbox
     user: node
     working_dir: /workspace
     tty: true

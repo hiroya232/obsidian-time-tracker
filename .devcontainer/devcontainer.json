@@ -1,12 +1,12 @@
 {
   "name": "Claude Code Sandbox",
   "dockerComposeFile": "compose.yaml",
-  "service": "claude",
+  "service": "cc",
   "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "mounts": [
-    "source=claude-code-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
-    "source=claude-code-config-${devcontainerId},target=/home/node/.claude,type=volume"
+    "source=cc-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
+    "source=cc-config-${devcontainerId},target=/home/node/.claude,type=volume"
   ],
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
