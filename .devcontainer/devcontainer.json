@@ -2,7 +2,7 @@
   "name": "Your Project Name",
   "dockerComposeFile": "compose.yaml",
   "service": "cc",
-  "workspaceFolder": "/workspace/cc-devkit",
+  "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "mounts": [
     "source=cc-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
@@ -14,6 +14,7 @@
     // テレメトリ（Anthropic へのサービス改善用データ送信）を無効化
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
   },
+  "postCreateCommand": "bash /workspace/cc-devkit/.devcontainer/set-window-title.sh",
   // VS Code 拡張（Claude Code を含む）の初期化前にファイアウォールを確立する
   "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
   "waitFor": "postStartCommand",
@@ -37,10 +38,7 @@
         "eamodio.gitlens",
         "esbenp.prettier-vscode",
         "yzhang.markdown-all-in-one"
-      ],
-      "settings": {
-        "window.title": "📦 [${remoteName}] ${activeRepositoryName}${separator}${dirty}"
-      }
+      ]
     }
   }
 }
