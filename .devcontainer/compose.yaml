@@ -8,6 +8,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: claude-code-sandbox
+    user: node
     working_dir: /workspace
     tty: true
     cap_add:

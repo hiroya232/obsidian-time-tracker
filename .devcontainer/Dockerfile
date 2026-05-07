@@ -37,3 +37,5 @@ RUN echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
 # Dockerfile 側で node:node として事前に作成しておく
 RUN mkdir -p /home/node/.claude /commandhistory \
     && chown -R node:node /home/node/.claude /commandhistory
+
+USER node
