@@ -2,7 +2,7 @@
   "name": "Your Project Name",
   "dockerComposeFile": "compose.yaml",
   "service": "cc",
-  "workspaceFolder": "/workspace",
+  "workspaceFolder": "/workspace/cc-devkit",
   "remoteUser": "node",
   "mounts": [
     "source=cc-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
@@ -37,7 +37,10 @@
         "eamodio.gitlens",
         "esbenp.prettier-vscode",
         "yzhang.markdown-all-in-one"
-      ]
+      ],
+      "settings": {
+        "window.title": "📦 [${remoteName}] ${activeRepositoryName}${separator}${dirty}"
+      }
     }
   }
 }

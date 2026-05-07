@@ -9,11 +9,11 @@ services:
       dockerfile: Dockerfile
     container_name: cc-sandbox
     user: node
-    working_dir: /workspace
+    working_dir: /workspace/cc-devkit
     tty: true
     cap_add:
       - NET_ADMIN
       - NET_RAW
     volumes:
-      - ..:/workspace:cached
+      - ..:/workspace/cc-devkit:cached
     command: sleep infinity
