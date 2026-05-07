@@ -19,6 +19,9 @@
   "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
   "waitFor": "postStartCommand",
   "shutdownAction": "stopCompose",
+  "hostRequirements": {
+    "memory": "16gb"
+  },
   "customizations": {
     "codespaces": {
       "repositories": {
