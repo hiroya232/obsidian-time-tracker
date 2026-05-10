@@ -23,8 +23,6 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     && apt-get update && apt-get install -y gh \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code
-
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 RUN chmod +x /usr/local/bin/init-firewall.sh
 
@@ -39,3 +37,7 @@ RUN mkdir -p /home/node/.claude /commandhistory \
     && chown -R node:node /home/node/.claude /commandhistory
 
 USER node
+
+ENV PATH=/home/node/.local/bin:${PATH}
+
+RUN curl -fsSL https://claude.ai/install.sh | bash

@@ -36,6 +36,7 @@ echo "$gh_ranges" | jq -r '(.web + .api + .git)[]' | grep -v ':' | sort -u | \
 ALLOWED_DOMAINS=(
   "api.anthropic.com"
   "claude.ai"
+  "downloads.claude.ai"
   "console.anthropic.com"
   "registry.npmjs.org"
   "sentry.io"

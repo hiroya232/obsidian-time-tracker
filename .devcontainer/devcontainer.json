@@ -11,8 +11,8 @@
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
     "CLAUDE_CONFIG_DIR": "/home/node/.claude",
-    // テレメトリ（Anthropic へのサービス改善用データ送信）を無効化
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1"
   },
   "postCreateCommand": "bash /workspace/cc-devkit/.devcontainer/set-window-title.sh",
   // VS Code 拡張（Claude Code を含む）の初期化前にファイアウォールを確立する
