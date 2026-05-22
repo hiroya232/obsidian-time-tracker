@@ -41,3 +41,6 @@ USER node
 ENV PATH=/home/node/.local/bin:${PATH}
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
+
+# RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
+RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh

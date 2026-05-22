@@ -7,6 +7,13 @@ GitHub Codespaces / Dev Container 上で Claude Code をセキュアに実行す
 - Codespaces または Dev Container でこのリポジトリを開く
 - 個人設定（zsh / `~/.claude/`）は dotfiles リポジトリ経由で取り込む
 
+## 同梱ツール
+
+`Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）:
+
+- [Claude Code](https://claude.ai/) — `curl -fsSL https://claude.ai/install.sh | bash`
+- [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
+
 ## セキュリティ構成
 
 2 層防御:
