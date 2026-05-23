@@ -7,7 +7,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: cc-sandbox
+    container_name: your_app_name-cc
     user: node
     working_dir: /workspace/cc-devkit
     tty: true
