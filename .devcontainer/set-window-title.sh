@@ -3,19 +3,17 @@ set -euo pipefail
 
 if [[ "${CODESPACES:-}" == "true" ]]; then
   TITLE='☁️ ${activeRepositoryName} [Codespaces] '
-  MACHINE_DIR="${HOME}/.vscode-remote/data/Machine"
+  SETTINGS_FILE="${HOME}/.vscode-remote/data/Machine/settings.json"
+elif [[ "${REMOTE_CONTAINERS:-}" == "true" ]]; then
+  TITLE='📦 ${rootName} [DevContainer]'
+  SETTINGS_FILE="${HOME}/.vscode-server/data/Machine/settings.json"
 else
-  TITLE='📦 ${activeRepositoryName} [DevContainer]'
-  MACHINE_DIR="${HOME}/.vscode-server/data/Machine"
+  exit 0
 fi
 
-SETTINGS_FILE="${MACHINE_DIR}/settings.json"
-mkdir -p "${MACHINE_DIR}"
+mkdir -p "$(dirname "${SETTINGS_FILE}")"
+[[ -s "${SETTINGS_FILE}" ]] || echo '{}' > "${SETTINGS_FILE}"
 
-if [[ -s "${SETTINGS_FILE}" ]]; then
-  tmp="$(mktemp)"
-  jq --arg title "${TITLE}" '. + {"window.title": $title}' "${SETTINGS_FILE}" > "${tmp}"
-  mv "${tmp}" "${SETTINGS_FILE}"
-else
-  jq -n --arg title "${TITLE}" '{"window.title": $title}' > "${SETTINGS_FILE}"
-fi
+tmp=$(mktemp)
+jq --arg t "${TITLE}" '. + {"window.title": $t}' "${SETTINGS_FILE}" > "${tmp}"
+mv "${tmp}" "${SETTINGS_FILE}"
