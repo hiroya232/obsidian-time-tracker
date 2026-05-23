@@ -12,7 +12,7 @@ GitHub Codespaces / Dev Container 上で Claude Code をセキュアに実行す
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）:
 
 - [Claude Code](https://claude.ai/) — `curl -fsSL https://claude.ai/install.sh | bash`
-- [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
+- [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用。ユーザレベルのセットアップ (`~/.claude/RTK.md` 等) は `postStartCommand` で `rtk init -g --auto-patch` を実行して整える（dotfiles 展開後のタイミングで走らせる必要があるため）
 
 ## セキュリティ構成
 

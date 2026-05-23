@@ -16,7 +16,7 @@
   },
   "postCreateCommand": "bash /workspace/.devcontainer/set-window-title.sh",
   // VS Code 拡張（Claude Code を含む）の初期化前にファイアウォールを確立する
-  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
+  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh && rtk init -g --auto-patch </dev/null",
   "waitFor": "postStartCommand",
   "shutdownAction": "stopCompose",
   "hostRequirements": {
