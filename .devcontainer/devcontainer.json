@@ -14,7 +14,7 @@
     "DISABLE_TELEMETRY": "1",
     "DISABLE_ERROR_REPORTING": "1"
   },
-  "postCreateCommand": "bash /workspace/cc-devkit/.devcontainer/set-window-title.sh",
+  "postCreateCommand": "bash /workspace/.devcontainer/set-window-title.sh",
   // VS Code 拡張（Claude Code を含む）の初期化前にファイアウォールを確立する
   "postStartCommand": "sudo /usr/local/bin/init-firewall.sh",
   "waitFor": "postStartCommand",

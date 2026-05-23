@@ -9,11 +9,11 @@ services:
       dockerfile: Dockerfile
     container_name: your_app_name-cc
     user: node
-    working_dir: /workspace/cc-devkit
+    working_dir: /workspace
     tty: true
     cap_add:
       - NET_ADMIN
       - NET_RAW
     volumes:
-      - ..:/workspace/cc-devkit:cached
+      - ..:/workspace:cached
     command: sleep infinity
