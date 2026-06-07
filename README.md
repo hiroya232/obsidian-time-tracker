@@ -1,6 +1,6 @@
-# cc-devkit
+# aidd-template
 
-GitHub Codespaces / Dev Container 上で Claude Code をセキュアに実行するためのテンプレート。
+GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュアに実行するためのテンプレート。
 
 ## 使い方
 

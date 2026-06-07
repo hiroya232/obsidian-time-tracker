@@ -3,11 +3,11 @@
 #   - path: ../compose.yaml
 
 services:
-  cc:
+  aidd:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: your_app_name-cc
+    container_name: your_app_name-aidd
     user: node
     working_dir: /workspace
     tty: true

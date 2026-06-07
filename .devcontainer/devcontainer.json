@@ -1,13 +1,13 @@
 {
   "name": "Your Project Name",
   "dockerComposeFile": "compose.yaml",
-  "service": "cc",
+  "service": "aidd",
   "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "mounts": [
-    "source=cc-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
-    "source=cc-config-${devcontainerId},target=/home/node/.claude,type=volume",
-    "source=cc-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
+    "source=aidd-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
+    "source=aidd-cc-config-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=aidd-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
   ],
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
