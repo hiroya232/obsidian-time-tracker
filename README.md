@@ -13,6 +13,7 @@ GitHub Codespaces / Dev Container 上で Claude Code をセキュアに実行す
 
 - [Claude Code](https://claude.ai/) — `curl -fsSL https://claude.ai/install.sh | bash`
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用。ユーザレベルのセットアップ (`~/.claude/RTK.md` 等) は `postStartCommand` で `rtk init -g --auto-patch` を実行して整える（dotfiles 展開後のタイミングで走らせる必要があるため）
+- [Codex CLI](https://github.com/openai/codex) (`@openai/codex`) — `npm install -g @openai/codex` でグローバルインストール済み（公式推奨の curl 版はバイナリを `~/.codex` に置くが、`~/.codex` は named volume で覆われるため npm 版を採用）。VS Code 拡張 (`openai.chatgpt`) も同梱
 
 ## セキュリティ構成
 
@@ -23,7 +24,11 @@ GitHub Codespaces / Dev Container 上で Claude Code をセキュアに実行す
 - **L1: [`.claude/settings.json`](.claude/settings.json) + [`.claude/hooks/`](.claude/hooks/)**
   危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知
 
-許可ドメインや deny ルールの追加は各ファイルを直接編集する。
+許可ドメインや deny ルールの追加は各ファイルを直接編集する。デフォルトで許可しているドメイン:
+
+- **Anthropic**: `api.anthropic.com`, `claude.ai`, `downloads.claude.ai`, `console.anthropic.com`
+- **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`
+- **その他**: GitHub, npm, VS Code Marketplace, Statsig, Sentry
 
 ## ⚠️ 信頼できないリポジトリで起動しない
 

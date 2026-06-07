@@ -6,7 +6,8 @@
   "remoteUser": "node",
   "mounts": [
     "source=cc-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
-    "source=cc-config-${devcontainerId},target=/home/node/.claude,type=volume"
+    "source=cc-config-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=cc-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
   ],
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
@@ -37,6 +38,7 @@
     "vscode": {
       "extensions": [
         "Anthropic.claude-code",
+        "openai.chatgpt",
         "DavidAnson.vscode-markdownlint",
         "eamodio.gitlens",
         "esbenp.prettier-vscode",

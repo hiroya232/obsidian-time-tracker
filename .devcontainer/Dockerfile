@@ -2,6 +2,7 @@ FROM node:22-trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    bubblewrap \
     curl \
     sudo \
     jq \
@@ -33,8 +34,14 @@ RUN echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
 
 # devcontainer.json の named volume に任せると root:root になり node ユーザーが書き込めなくなるため、
 # Dockerfile 側で node:node として事前に作成しておく
-RUN mkdir -p /home/node/.claude /commandhistory \
-    && chown -R node:node /home/node/.claude /commandhistory
+RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
+    && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
+
+# OpenAI Codex CLI — root 段階で npm global インストールする。
+# 公式推奨の curl 版はバイナリを ~/.codex に置くが、~/.codex は named volume で覆われ
+# ビルド時のバイナリが初回起動で隠れてしまうため。npm 版はバイナリを /usr/local 配下に置き、
+# ~/.codex は認証・設定の永続化専用として衝突しない。
+RUN npm install -g @openai/codex
 
 USER node
 
