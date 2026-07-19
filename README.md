@@ -21,10 +21,12 @@ GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュア
 
 - **L2: [`.devcontainer/init-firewall.sh`](.devcontainer/init-firewall.sh)**
   egress allowlist 以外をブロック（`postStartCommand` で起動時実行）
-- **L1: [`.claude/settings.json`](.claude/settings.json) + [`.claude/hooks/`](.claude/hooks/)**
-  危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知
+- **L1: ユーザレベルの `~/.claude/`（dotfiles 経由で配布）**
+  危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知。
+  このテンプレートには同梱せず、dotfiles の `claude/settings.json` + `claude/hooks/` が
+  コンテナ起動後に `~/.claude/` へ展開されて有効化される。
 
-許可ドメインや deny ルールの追加は各ファイルを直接編集する。デフォルトで許可しているドメイン:
+許可ドメインの追加は [`init-firewall.sh`](.devcontainer/init-firewall.sh) を直接編集する。deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。デフォルトで許可しているドメイン:
 
 - **Anthropic**: `api.anthropic.com`, `claude.ai`, `downloads.claude.ai`, `console.anthropic.com`
 - **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`
@@ -32,8 +34,9 @@ GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュア
 
 ## ⚠️ 信頼できないリポジトリで起動しない
 
-`.claude/settings.json` の `SessionStart` フックを悪用する攻撃（GHSA-ph6w-f82w-28w6）が実証されている。
-信頼できないリポジトリでは Claude Code 起動前に削除すること:
+`.claude/settings.json` の `SessionStart` フック等を悪用する攻撃（GHSA-ph6w-f82w-28w6）が実証されている。
+このテンプレート自体は `.claude/` を同梱しないが、開発対象としてクローンするリポジトリが独自に
+`.claude/` や `.mcp.json` を持ち込む場合は、Claude Code 起動前に削除すること:
 
 ```bash
 rm -rf .claude/ .mcp.json
