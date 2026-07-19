@@ -7,6 +7,28 @@ GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュア
 - Codespaces または Dev Container でこのリポジトリを開く
 - 個人設定（zsh / `~/.claude/`）は dotfiles リポジトリ経由で取り込む
 
+## 初期セットアップ（「Use this template」でコピーした直後にやること）
+
+テンプレートのプレースホルダーを新プロジェクトの内容に置き換える。
+
+### `.devcontainer/devcontainer.json`
+
+- `name`: `"Your Project Name"` → プロジェクト名
+- `service`: `"aidd"` → リポジトリ名、または短い識別子に変更し、`compose.yaml` のサービスキーと必ず一致させる（例: `dotfiles`は`cc`、`agent-kit`はリポジトリ名そのまま）
+- `mounts` の `source=aidd-...`: プレフィックスを上記 `service` に合わせて変更（例: `agent-kit-bashhistory-...`）
+
+### `.devcontainer/compose.yaml`
+
+- サービスキー `aidd:` → `devcontainer.json` の `service` と同じ値
+- `container_name: your_app_name-aidd` → `service` と同じ値、または `<リポジトリ名>-<service>`。本番/開発の環境区別があるわけではないので `-dev` 等の環境接尾辞は付けない
+
+### `README.md`
+
+- タイトル `# aidd-template` → プロジェクト名
+- 「同梱ツール」「セキュリティ構成」以降は、使うツール構成が変わらなければそのまま流用可。「使い方」はプロジェクト内容に応じて書き換える
+
+過去の実例: `dotfiles` リポジトリ（Codex不要のため `.codex` 関連mountを削除、service名・container_nameは `cc`／`dotfiles-cc`）、`agent-kit` リポジトリ（service名・container_name共に `agent-kit`）
+
 ## 同梱ツール
 
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）:
