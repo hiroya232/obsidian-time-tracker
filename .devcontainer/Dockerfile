@@ -43,6 +43,9 @@ RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
 # ~/.codex は認証・設定の永続化専用として衝突しない。
 RUN npm install -g @openai/codex
 
+# APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
+RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
+
 USER node
 
 ENV PATH=/home/node/.local/bin:${PATH}
