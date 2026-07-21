@@ -14,6 +14,11 @@ services:
     cap_add:
       - NET_ADMIN
       - NET_RAW
+    # Codex CLI の bwrap サンドボックスが非特権ユーザー名前空間(CLONE_NEWUSER)を要求するが、
+    # Docker デフォルトの seccomp プロファイルがこれを拒否するため無効化する。
+    # コンテナ自体を唯一のセキュリティ境界とする設計方針に基づく（SYS_ADMIN/privileged は付与しない）。
+    security_opt:
+      - seccomp:unconfined
     volumes:
       - ..:/workspace:cached
     command: sleep infinity
