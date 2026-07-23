@@ -37,12 +37,6 @@ RUN echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
 RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
-# OpenAI Codex CLI — root 段階で npm global インストールする。
-# 公式推奨の curl 版はバイナリを ~/.codex に置くが、~/.codex は named volume で覆われ
-# ビルド時のバイナリが初回起動で隠れてしまうため。npm 版はバイナリを /usr/local 配下に置き、
-# ~/.codex は認証・設定の永続化専用として衝突しない。
-RUN npm install -g @openai/codex
-
 # APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
 RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
 
@@ -51,6 +45,15 @@ USER node
 ENV PATH=/home/node/.local/bin:${PATH}
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
+
+# OpenAI Codex CLI — node ユーザの npm global インストールとする。
+# 公式推奨の curl 版はバイナリを ~/.codex に置くが、~/.codex は named volume で覆われ
+# ビルド時のバイナリが初回起動で隠れてしまうため npm 版を採用する。
+# root でインストールすると /usr/local 配下が root 所有になり、Codex の自己更新
+# （node 権限での npm install -g）が EACCES で失敗するため、prefix を ~/.local
+# （node 所有・named volume 対象外）に向けて node ユーザとしてインストールする。
+ENV NPM_CONFIG_PREFIX=/home/node/.local
+RUN npm install -g @openai/codex && codex --version
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
