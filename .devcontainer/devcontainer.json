@@ -40,7 +40,7 @@
         "Anthropic.claude-code",
         "openai.chatgpt",
         "DavidAnson.vscode-markdownlint",
-        "eamodio.gitlens",
+        "mhutchie.git-graph",
         "esbenp.prettier-vscode",
         "yzhang.markdown-all-in-one"
       ]
