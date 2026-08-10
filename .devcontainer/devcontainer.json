@@ -1,13 +1,13 @@
 {
-  "name": "Your Project Name",
+  "name": "Obsidian Time Tracker",
   "dockerComposeFile": "compose.yaml",
-  "service": "aidd",
+  "service": "obsidian-time-tracker",
   "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "mounts": [
-    "source=aidd-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
-    "source=aidd-cc-config-${devcontainerId},target=/home/node/.claude,type=volume",
-    "source=aidd-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
+    "source=obsidian-time-tracker-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
+    "source=obsidian-time-tracker-cc-config-${devcontainerId},target=/home/node/.claude,type=volume",
+    "source=obsidian-time-tracker-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
   ],
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",

@@ -1,34 +1,33 @@
-# aidd-template
+# obsidian-time-tracker
 
-GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュアに実行するためのテンプレート。
+タスクノート単位で作業時間を計測・記録する Obsidian プラグイン。
 
-## 使い方
+## 概要
 
-- Codespaces または Dev Container でこのリポジトリを開く
-- 個人設定（zsh / `~/.claude/`）は dotfiles リポジトリ経由で取り込む
+Obsidian で 1タスク=1ノートのタスク管理をしていると、**そのタスクに実際どれだけ時間をかけたかを記録する手段がない**。このプラグインはノートを対象にストップウォッチで計測し、結果を vault 内に蓄積する。
 
-## 初期セットアップ（「Use this template」でコピーした直後にやること）
+- 1セッション1行の明細を Markdown テーブル（`time-log.md`）に積み上げる
+- 各タスクノートの frontmatter に、明細から算出した累計時間を書き戻す
+- 累計を Bases のテーブルで集計することで、タグ等の任意の軸で「どの領域の作業に何時間かけたか」を把握できる
 
-テンプレートのプレースホルダーを新プロジェクトの内容に置き換える。
+集計軸をどう束ねるか（タグ／リンク／プロパティ）は運用側の判断とし、プラグインは「対象ノートに紐づく時間を正確に記録する」ことだけに責任を持つ。
 
-### `.devcontainer/devcontainer.json`
+> [!note]
+> **仕様策定中。実装は未着手。** 技術スタックは仕様確定後に選定する。
 
-- `name`: `"Your Project Name"` → プロジェクト名
-- `service`: `"aidd"` → リポジトリ名、または短い識別子に変更し、`compose.yaml` のサービスキーと必ず一致させる（例: `dotfiles`は`cc`、`agent-kit`はリポジトリ名そのまま）
-- `mounts` の `source=aidd-...`: プレフィックスを上記 `service` に合わせて変更（例: `agent-kit-bashhistory-...`）
+## ドキュメント
 
-### `.devcontainer/compose.yaml`
+| ファイル | 内容 |
+| --- | --- |
+| [docs/requirements.md](docs/requirements.md) | 要件定義 — 背景・スコープ・機能要求・制約 |
+| [docs/spec.md](docs/spec.md) | 仕様 — データモデル・機能仕様・受け入れ基準 |
+| [docs/phases.md](docs/phases.md) | 実装フェーズ — MVP とフェーズ2以降の切り分け |
+| [CLAUDE.md](CLAUDE.md) | 開発ガイド — 環境構築・動作確認・テスト方針 |
+| [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
-- サービスキー `aidd:` → `devcontainer.json` の `service` と同じ値
-- `container_name: your_app_name-aidd` → `service` と同じ値、または `<リポジトリ名>-<service>`。本番/開発の環境区別があるわけではないので `-dev` 等の環境接尾辞は付けない
+## 開発
 
-### `README.md`
-
-- タイトル `# aidd-template` → プロジェクト名
-- 「同梱ツール」は、使うツール構成が変わらなければそのまま流用可。「使い方」はプロジェクト内容に応じて書き換える
-- `SECURITY.md` は、セキュリティ構成を変える予定がなければそのまま流用可
-
-過去の実例: `dotfiles` リポジトリ（Codex不要のため `.codex` 関連mountを削除、service名・container_nameは `cc`／`dotfiles-cc`）、`agent-kit` リポジトリ（service名・container_name共に `agent-kit`）
+Codespaces または Dev Container でこのリポジトリを開く。手順とワークフローは [CLAUDE.md](CLAUDE.md) を参照。
 
 ## 同梱ツール
 

@@ -3,11 +3,11 @@
 #   - path: ../compose.yaml
 
 services:
-  aidd:
+  obsidian-time-tracker:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: your_app_name-aidd
+    container_name: obsidian-time-tracker
     user: node
     working_dir: /workspace
     tty: true
