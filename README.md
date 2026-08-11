@@ -13,7 +13,7 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 集計軸をどう束ねるか（タグ／リンク／プロパティ）は運用側の判断とし、プラグインは「対象ノートに紐づく時間を正確に記録する」ことだけに責任を持つ。
 
 > [!note]
-> **仕様策定中。実装は未着手。** 技術スタックは仕様確定後に選定する。
+> **技術選定まで完了。実装は未着手。** 選定結果は [docs/tech-stack.md](docs/tech-stack.md) を参照。
 
 ## ドキュメント
 
@@ -22,6 +22,7 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 | [docs/requirements.md](docs/requirements.md) | 要件定義 — 背景・スコープ・機能要求・制約 |
 | [docs/spec.md](docs/spec.md) | 仕様 — データモデル・機能仕様・受け入れ基準 |
 | [docs/phases.md](docs/phases.md) | 実装フェーズ — MVP とフェーズ2以降の切り分け |
+| [docs/tech-stack.md](docs/tech-stack.md) | 技術選定 — 採用技術と選定理由 |
 | [CLAUDE.md](CLAUDE.md) | 開発ガイド — 環境構築・動作確認・テスト方針 |
 | [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
