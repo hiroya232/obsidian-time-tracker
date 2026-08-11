@@ -4,3 +4,12 @@ node_modules/
 !.env.example
 *.log
 .DS_Store
+
+# APM dependencies (deployed by `apm install`; reproducible from apm.yml + apm.lock.yaml)
+apm_modules/
+.claude/
+.codex/
+.agents/
+.github/agents/
+.github/hooks/
+.github/instructions/
