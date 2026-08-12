@@ -1,0 +1,9 @@
+{
+  "id": "time-tracker",
+  "name": "Time Tracker",
+  "version": "1.0.0",
+  "minAppVersion": "1.12.7",
+  "description": "ノート単位で作業時間を計測・記録するプラグイン",
+  "author": "hiroya232",
+  "isDesktopOnly": false
+}

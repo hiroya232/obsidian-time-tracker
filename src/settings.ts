@@ -1,0 +1,90 @@
+import { App, PluginSettingTab, Setting } from 'obsidian';
+import type TimeTrackerPlugin from './main';
+
+export interface TimeTrackerSettings {
+  logFilePath: string;
+  targetFolder: string;
+  maxSessionMinutes: number;
+  actualHoursProperty: string;
+  statusProperty: string;
+  startDateProperty: string;
+  completeDateProperty: string;
+}
+
+export const DEFAULT_SETTINGS: TimeTrackerSettings = {
+  logFilePath: 'time-log.md',
+  targetFolder: '_Tasks/',
+  maxSessionMinutes: 180,
+  actualHoursProperty: '実績',
+  statusProperty: 'ステータス',
+  startDateProperty: '着手日',
+  completeDateProperty: '完了日',
+};
+
+export class TimeTrackerSettingTab extends PluginSettingTab {
+  constructor(
+    app: App,
+    private readonly plugin: TimeTrackerPlugin,
+  ) {
+    super(app, plugin);
+  }
+
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    new Setting(containerEl).setName('ログファイルのパス').addText((text) =>
+      text.setValue(this.plugin.settings.logFilePath).onChange(async (value) => {
+        this.plugin.settings.logFilePath = value.trim() || DEFAULT_SETTINGS.logFilePath;
+        await this.plugin.saveSettings();
+        await this.plugin.refreshFromLogFile();
+      }),
+    );
+
+    new Setting(containerEl).setName('対象フォルダ').addText((text) =>
+      text.setValue(this.plugin.settings.targetFolder).onChange(async (value) => {
+        this.plugin.settings.targetFolder = value.trim() || DEFAULT_SETTINGS.targetFolder;
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('最大セッション長（分）').addText((text) =>
+      text.setValue(String(this.plugin.settings.maxSessionMinutes)).onChange(async (value) => {
+        const parsed = Number(value);
+        this.plugin.settings.maxSessionMinutes =
+          Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SETTINGS.maxSessionMinutes;
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('実績プロパティ名').addText((text) =>
+      text.setValue(this.plugin.settings.actualHoursProperty).onChange(async (value) => {
+        this.plugin.settings.actualHoursProperty =
+          value.trim() || DEFAULT_SETTINGS.actualHoursProperty;
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('ステータスプロパティ名').addText((text) =>
+      text.setValue(this.plugin.settings.statusProperty).onChange(async (value) => {
+        this.plugin.settings.statusProperty = value.trim() || DEFAULT_SETTINGS.statusProperty;
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('着手日プロパティ名').addText((text) =>
+      text.setValue(this.plugin.settings.startDateProperty).onChange(async (value) => {
+        this.plugin.settings.startDateProperty = value.trim() || DEFAULT_SETTINGS.startDateProperty;
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('完了日プロパティ名').addText((text) =>
+      text.setValue(this.plugin.settings.completeDateProperty).onChange(async (value) => {
+        this.plugin.settings.completeDateProperty =
+          value.trim() || DEFAULT_SETTINGS.completeDateProperty;
+        await this.plugin.saveSettings();
+      }),
+    );
+  }
+}

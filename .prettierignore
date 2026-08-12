@@ -1,0 +1,15 @@
+node_modules
+main.js
+apm_modules
+package-lock.json
+verify-vault
+
+# プラグイン実装のスコープ外（既存のリポジトリ運用ドキュメント・エージェント関連状態）
+.omc/
+docs/
+README.md
+AGENTS.md
+CLAUDE.md
+SECURITY.md
+apm.lock.yaml
+apm.yml

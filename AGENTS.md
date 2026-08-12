@@ -22,10 +22,11 @@
 
 ## 現在のフェーズ
 
-**技術選定まで完了。雛形作成・実装は未着手。**
+**雛形作成・MVP実装（[docs/phases.md](docs/phases.md) 第1段階＋第2段階相当）まで完了。検証 vault での動作確認は未実施。**
 
-- 技術スタックは [docs/tech-stack.md](docs/tech-stack.md) で確定済み（TypeScript / esbuild / Vitest / ESLint + eslint-plugin-obsidianmd / Prettier / npm）
-- `package.json` / `manifest.json` / ビルド設定は未作成。次のステップはこの雛形の作成
+- 技術スタックは [docs/tech-stack.md](docs/tech-stack.md) で確定済み（TypeScript / esbuild / Vitest / ESLint + eslint-plugin-obsidianmd / Prettier / npm）どおりに `package.json` を作成済み
+- `src/` にログのパース/シリアライズ・経過時間計算・集計（純粋関数、Vitestでテスト済み）と、Obsidian API依存部分（コマンド5種・ステータスバー・リボン・ログ監視デバウンス・設定タブ）を実装済み
+- `npm run build` / `npm test` / `npm run lint` はすべて通過済み。次のステップは検証 vault へのシンボリックリンク配置と受け入れ基準（[docs/spec.md](docs/spec.md) 4章）の手動確認
 - 選定済みのスタックから外れる構成を勝手に導入しない。変更が必要なら [docs/tech-stack.md](docs/tech-stack.md) を先に更新する
 - ⚠️ **バージョンは [docs/tech-stack.md](docs/tech-stack.md) 5.3 の表どおりに指定する。`npm install -D <pkg>` で最新版を入れない。** TypeScript と ESLint は peerDependencies の都合で最新メジャーを採用できない（同 5.4）
 

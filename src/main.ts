@@ -1,0 +1,430 @@
+import { Notice, Plugin, TFile } from 'obsidian';
+import {
+  closeLastOpenRow,
+  countOpenEntries,
+  findLastOpenEntryIndex,
+  LogRow,
+  parseLogRows,
+  serializeLogRows,
+  serializeTimeLog,
+  startRow,
+  TimeLogEntry,
+  undoLastSessionRows,
+} from './log';
+import { aggregateByNote } from './aggregate';
+import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
+import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
+import { OutsideFolderModal } from './outside-folder-modal';
+
+const DEBOUNCE_MS = 4000;
+
+interface ActiveSession {
+  start: string;
+  noteLink: string;
+}
+
+export default class TimeTrackerPlugin extends Plugin {
+  settings!: TimeTrackerSettings;
+  private statusBarItem!: HTMLElement;
+  private activeSession: ActiveSession | null = null;
+  private hasWarnedOverdue = false;
+  private debounceTimeoutId: number | null = null;
+  /** start/stop/complete/undo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  async onload(): Promise<void> {
+    await this.loadSettings();
+
+    this.statusBarItem = this.addStatusBarItem();
+    this.statusBarItem.addClass('time-tracker-status-bar-item');
+    this.registerDomEvent(this.statusBarItem, 'click', () => {
+      void this.enqueue(() => this.stopTracking());
+    });
+
+    this.addRibbonIcon('timer', '計測の開始/停止を切り替え', () => {
+      // 判定自体をキュー内で行う。キュー外で判定すると連打時に直前の操作の完了を待たずに
+      // 両方が activeSession === null を見てしまい、開始が二重に積まれる。
+      void this.enqueue(() =>
+        this.activeSession ? this.stopTracking() : this.startTrackingActiveFile(),
+      );
+    });
+
+    this.addCommand({
+      id: 'start-tracking',
+      name: '計測を開始',
+      callback: () => void this.enqueue(() => this.startTrackingActiveFile()),
+    });
+    this.addCommand({
+      id: 'stop-tracking',
+      name: '計測を停止',
+      callback: () => void this.enqueue(() => this.stopTracking()),
+    });
+    this.addCommand({
+      id: 'complete-task',
+      name: 'タスクを完了',
+      callback: () => void this.enqueue(() => this.completeTask()),
+    });
+    this.addCommand({
+      id: 'undo-last-session',
+      name: '直前のセッションを取り消す',
+      callback: () => void this.enqueue(() => this.undoLastSessionCommand()),
+    });
+    this.addCommand({
+      id: 'recalculate-totals',
+      name: '累計を再計算',
+      callback: () => void this.enqueue(() => this.recalculateAll()),
+    });
+
+    this.addSettingTab(new TimeTrackerSettingTab(this.app, this));
+
+    this.registerEvent(
+      this.app.vault.on('modify', (file) => {
+        if (file.path === this.settings.logFilePath) {
+          this.scheduleDebouncedRecalc();
+        }
+      }),
+    );
+
+    this.registerInterval(window.setInterval(() => this.tick(), 1000));
+
+    const { rows } = await this.readLog();
+    this.refreshActiveSession(this.entriesOf(rows));
+  }
+
+  onunload(): void {
+    if (this.debounceTimeoutId !== null) {
+      window.clearTimeout(this.debounceTimeoutId);
+      this.debounceTimeoutId = null;
+    }
+  }
+
+  private async loadSettings(): Promise<void> {
+    const loaded = (await this.loadData()) as Partial<TimeTrackerSettings> | null;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
+  }
+
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+
+  /** 設定タブでログファイルのパスを変更した直後に、新しいログの内容へ累計と計測状態を追随させる。 */
+  async refreshFromLogFile(): Promise<void> {
+    await this.enqueue(() => this.recalculateAll());
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(operation, operation);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  // --- ログの読み書き ---
+
+  private async getLogFile(): Promise<TFile> {
+    const path = this.settings.logFilePath;
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing instanceof TFile) return existing;
+    return this.app.vault.create(path, serializeTimeLog([]));
+  }
+
+  private async readLog(): Promise<{ file: TFile; rows: LogRow[] }> {
+    const file = await this.getLogFile();
+    const content = await this.app.vault.read(file);
+    return { file, rows: parseLogRows(content) };
+  }
+
+  private async writeLog(file: TFile, rows: LogRow[]): Promise<void> {
+    await this.app.vault.modify(file, serializeLogRows(rows));
+  }
+
+  private entriesOf(rows: LogRow[]): TimeLogEntry[] {
+    return rows.flatMap((row) => (row.type === 'entry' ? [row.entry] : []));
+  }
+
+  private resolveNoteFile(noteLink: string, logFile: TFile): TFile | null {
+    const dest = this.app.metadataCache.getFirstLinkpathDest(noteLink, logFile.path);
+    return dest instanceof TFile ? dest : null;
+  }
+
+  /** 同名ノートが複数フォルダに存在する場合はフルパスへ自動的にフォールバックする（Obsidian標準の解決規則）。 */
+  private noteLinkFor(file: TFile, sourcePath: string): string {
+    return this.app.metadataCache.fileToLinktext(file, sourcePath, true);
+  }
+
+  /** 同一ノートへの異なるリンク表記（例: `[[Task]]` と `[[Task.md]]`）を解決先ファイル基準の表記へ統一する。解決できないリンクはそのまま扱う。 */
+  private canonicalizeEntries(entries: TimeLogEntry[], logFile: TFile): TimeLogEntry[] {
+    return entries.map((entry) => {
+      const file = this.resolveNoteFile(entry.noteLink, logFile);
+      return file ? { ...entry, noteLink: this.noteLinkFor(file, logFile.path) } : entry;
+    });
+  }
+
+  private hoursForFile(file: TFile, entries: TimeLogEntry[], logFile: TFile): number {
+    const totals = aggregateByNote(this.canonicalizeEntries(entries, logFile));
+    return totals.get(this.noteLinkFor(file, logFile.path)) ?? 0;
+  }
+
+  private normalizedTargetFolder(): string {
+    const folder = this.settings.targetFolder;
+    return folder.endsWith('/') ? folder : `${folder}/`;
+  }
+
+  private async applyFrontmatterUpdates(
+    file: TFile,
+    updates: Record<string, unknown>,
+  ): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(updates)) {
+        frontmatter[key] = value;
+      }
+    });
+  }
+
+  // --- コマンド: 計測を開始 ---
+
+  private async startTrackingActiveFile(): Promise<void> {
+    const file = this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice('アクティブなノートがありません');
+      return;
+    }
+    if (file.extension !== 'md') {
+      new Notice('Markdownノートでのみ計測できます');
+      return;
+    }
+    await this.startTracking(file);
+  }
+
+  private async startTracking(file: TFile): Promise<void> {
+    if (!file.path.startsWith(this.normalizedTargetFolder())) {
+      new OutsideFolderModal(this.app, this.settings.targetFolder, () => {
+        void this.enqueue(() => this.startTrackingConfirmed(file));
+      }).open();
+      return;
+    }
+    await this.startTrackingConfirmed(file);
+  }
+
+  private async startTrackingConfirmed(file: TFile): Promise<void> {
+    const { file: logFile, rows } = await this.readLog();
+    const entries = this.entriesOf(rows);
+    const now = new Date();
+    const start = formatDateTime(now);
+    const noteLink = this.noteLinkFor(file, logFile.path);
+
+    let workingRows = rows;
+    const openIndex = findLastOpenEntryIndex(entries);
+    if (openIndex !== -1) {
+      const prevEntry = entries[openIndex];
+      const prevFile = this.resolveNoteFile(prevEntry.noteLink, logFile);
+      // 同じノートで開始し直しただけの場合は「別ノートへの切替」ではないため 自動 を記録しない。
+      const isSameNote = prevFile !== null && prevFile.path === file.path;
+      workingRows = closeLastOpenRow(workingRows, start, !isSameNote);
+      if (prevFile) {
+        const hours = this.hoursForFile(prevFile, this.entriesOf(workingRows), logFile);
+        await this.applyFrontmatterUpdates(prevFile, {
+          [this.settings.actualHoursProperty]: hours,
+        });
+      }
+    }
+
+    workingRows = startRow(workingRows, start, noteLink);
+    await this.writeLog(logFile, workingRows);
+
+    const hasStartDate = Boolean(
+      this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.startDateProperty],
+    );
+    const updates: Record<string, unknown> = { [this.settings.statusProperty]: '着手中' };
+    if (!hasStartDate) {
+      updates[this.settings.startDateProperty] = formatDate(now);
+    }
+    await this.applyFrontmatterUpdates(file, updates);
+
+    this.refreshActiveSession(this.entriesOf(workingRows));
+  }
+
+  // --- コマンド: 計測を停止 ---
+
+  private async stopTracking(): Promise<void> {
+    const { file: logFile, rows } = await this.readLog();
+    const entries = this.entriesOf(rows);
+    const openIndex = findLastOpenEntryIndex(entries);
+    if (openIndex === -1) {
+      new Notice('計測中のノートはありません');
+      return;
+    }
+    const target = entries[openIndex];
+    const closedRows = closeLastOpenRow(rows, formatDateTime(new Date()), false);
+    await this.writeLog(logFile, closedRows);
+    const closedEntries = this.entriesOf(closedRows);
+
+    const noteFile = this.resolveNoteFile(target.noteLink, logFile);
+    if (noteFile) {
+      const hours = this.hoursForFile(noteFile, closedEntries, logFile);
+      await this.applyFrontmatterUpdates(noteFile, { [this.settings.actualHoursProperty]: hours });
+    }
+    this.refreshActiveSession(closedEntries);
+  }
+
+  // --- コマンド: タスクを完了 ---
+
+  private async completeTask(): Promise<void> {
+    const { file: logFile, rows } = await this.readLog();
+    const entries = this.entriesOf(rows);
+    const openIndex = findLastOpenEntryIndex(entries);
+    if (openIndex === -1) {
+      new Notice('計測中のノートはありません');
+      return;
+    }
+    const target = entries[openIndex];
+    const now = new Date();
+    const closedRows = closeLastOpenRow(rows, formatDateTime(now), false);
+    await this.writeLog(logFile, closedRows);
+    const closedEntries = this.entriesOf(closedRows);
+
+    const noteFile = this.resolveNoteFile(target.noteLink, logFile);
+    if (noteFile) {
+      const hours = this.hoursForFile(noteFile, closedEntries, logFile);
+      await this.applyFrontmatterUpdates(noteFile, {
+        [this.settings.actualHoursProperty]: hours,
+        [this.settings.statusProperty]: '完了',
+        [this.settings.completeDateProperty]: formatDate(now),
+      });
+    }
+    this.refreshActiveSession(closedEntries);
+  }
+
+  // --- コマンド: 直前のセッションを取り消す ---
+
+  private async undoLastSessionCommand(): Promise<void> {
+    const { file: logFile, rows } = await this.readLog();
+    const entries = this.entriesOf(rows);
+    if (entries.length === 0) {
+      new Notice('取り消すセッションがありません');
+      return;
+    }
+    const removedEntry = entries[entries.length - 1];
+    const newRows = undoLastSessionRows(rows);
+    await this.writeLog(logFile, newRows);
+    const newEntries = this.entriesOf(newRows);
+
+    const removedFile = this.resolveNoteFile(removedEntry.noteLink, logFile);
+    if (removedFile) {
+      await this.applyFrontmatterUpdates(removedFile, {
+        [this.settings.actualHoursProperty]: this.hoursForFile(removedFile, newEntries, logFile),
+      });
+    }
+
+    const reopenedIndex = findLastOpenEntryIndex(newEntries);
+    if (reopenedIndex !== -1) {
+      const prevEntry = newEntries[reopenedIndex];
+      if (prevEntry.noteLink !== removedEntry.noteLink) {
+        const prevFile = this.resolveNoteFile(prevEntry.noteLink, logFile);
+        if (prevFile) {
+          await this.applyFrontmatterUpdates(prevFile, {
+            [this.settings.actualHoursProperty]: this.hoursForFile(prevFile, newEntries, logFile),
+          });
+        }
+      }
+    }
+
+    new Notice('直前のセッションを取り消しました');
+    this.refreshActiveSession(newEntries);
+  }
+
+  // --- コマンド: 累計を再計算 ---
+
+  private async recalculateAll(): Promise<void> {
+    const { file: logFile, rows } = await this.readLog();
+    const entries = this.entriesOf(rows);
+    const totals = aggregateByNote(this.canonicalizeEntries(entries, logFile));
+
+    const currentNotePaths = new Set<string>();
+    for (const [noteLink, hours] of totals) {
+      const noteFile = this.resolveNoteFile(noteLink, logFile);
+      if (!noteFile) continue;
+      currentNotePaths.add(noteFile.path);
+      const current = this.app.metadataCache.getFileCache(noteFile)?.frontmatter?.[
+        this.settings.actualHoursProperty
+      ] as number | undefined;
+      if (current === hours) continue;
+      await this.applyFrontmatterUpdates(noteFile, { [this.settings.actualHoursProperty]: hours });
+    }
+
+    // ログから行が消えたノート（手修正で削除された等）は 実績 を 0 に巻き戻す。
+    // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体のfrontmatterキャッシュを確認する。
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (currentNotePaths.has(file.path)) continue;
+      const current = this.app.metadataCache.getFileCache(file)?.frontmatter?.[
+        this.settings.actualHoursProperty
+      ] as number | undefined;
+      if (current === undefined || current === 0) continue;
+      await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: 0 });
+    }
+
+    if (countOpenEntries(entries) >= 2) {
+      new Notice('⚠️ 未終了のセッションが複数あります。time-log.md を確認してください');
+    }
+
+    this.refreshActiveSession(entries);
+  }
+
+  // --- ログ監視のデバウンス ---
+
+  private scheduleDebouncedRecalc(): void {
+    if (this.debounceTimeoutId !== null) {
+      window.clearTimeout(this.debounceTimeoutId);
+    }
+    this.debounceTimeoutId = window.setTimeout(() => {
+      this.debounceTimeoutId = null;
+      void this.enqueue(() => this.recalculateAll());
+    }, DEBOUNCE_MS);
+  }
+
+  // --- ステータスバー ---
+
+  private refreshActiveSession(entries: TimeLogEntry[]): void {
+    const openIndex = findLastOpenEntryIndex(entries);
+    if (openIndex === -1) {
+      this.activeSession = null;
+    } else {
+      const entry = entries[openIndex];
+      const isSameSession =
+        this.activeSession?.start === entry.start &&
+        this.activeSession?.noteLink === entry.noteLink;
+      if (!isSameSession) {
+        this.hasWarnedOverdue = false;
+      }
+      this.activeSession = { start: entry.start, noteLink: entry.noteLink };
+    }
+    this.tick();
+  }
+
+  private tick(): void {
+    if (!this.statusBarItem) return;
+    if (!this.activeSession) {
+      this.statusBarItem.setText('');
+      this.statusBarItem.removeClass('is-overdue');
+      return;
+    }
+
+    const elapsedMs = Date.now() - parseDateTime(this.activeSession.start).getTime();
+    this.statusBarItem.setText(`⏱ ${this.activeSession.noteLink} ${formatElapsed(elapsedMs)}`);
+
+    const elapsedMinutes = elapsedMs / 60000;
+    if (elapsedMinutes > this.settings.maxSessionMinutes) {
+      this.statusBarItem.addClass('is-overdue');
+      if (!this.hasWarnedOverdue) {
+        this.hasWarnedOverdue = true;
+        new Notice(
+          `⏱ ${this.activeSession.noteLink} の計測が最大セッション長（${this.settings.maxSessionMinutes}分）を超えています`,
+        );
+      }
+    } else {
+      this.statusBarItem.removeClass('is-overdue');
+    }
+  }
+}

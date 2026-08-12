@@ -1,0 +1,475 @@
+import { describe, expect, it } from 'vitest';
+import {
+  closeLastOpenRow,
+  countOpenEntries,
+  findLastOpenEntryIndex,
+  LogRow,
+  parseLogRows,
+  parseTimeLog,
+  serializeLogRows,
+  serializeTimeLog,
+  startRow,
+  TimeLogEntry,
+  undoLastSessionRows,
+} from './log';
+
+const VALID_LOG = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] |  |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+
+describe('parseTimeLog', () => {
+  it('ヘッダー・区切り行を無視してデータ行だけを読む', () => {
+    const entries = parseTimeLog(VALID_LOG);
+    expect(entries).toHaveLength(2);
+  });
+
+  it('終了列が空の行は未終了として読む', () => {
+    const entries = parseTimeLog(VALID_LOG);
+    expect(entries[1]).toEqual({
+      start: '2026-08-09 13:00',
+      end: null,
+      minutes: null,
+      noteLink: 'タスク2',
+      autoSwitched: false,
+    });
+  });
+
+  it('切替列が `自動` の行は autoSwitched: true として読む', () => {
+    const log = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] | 自動 |
+`;
+    const entries = parseTimeLog(log);
+    expect(entries[0].autoSwitched).toBe(true);
+  });
+
+  it('切替列がない旧形式（4列）の行は autoSwitched: false として読む', () => {
+    const legacy = `| 開始 | 終了 | 分 | ノート |
+| --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] |
+`;
+    const entries = parseTimeLog(legacy);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].autoSwitched).toBe(false);
+  });
+
+  it('分は保存値を信頼せず開始・終了から再計算する（改ざん値を無視）', () => {
+    const tampered = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 9999 | [[タスク1]] |  |
+`;
+    const entries = parseTimeLog(tampered);
+    expect(entries[0].minutes).toBe(90);
+  });
+
+  it('開始列が壊れた行は読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| not-a-date | 2026-08-09 10:45 | 90 | [[タスク1]] |  |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].noteLink).toBe('タスク2');
+  });
+
+  it('終了列が壊れている行（日付でも空でもない）は丸ごと読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | garbage | 90 | [[タスク1]] |  |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].noteLink).toBe('タスク2');
+  });
+
+  it('ノート列が内部リンク形式でない行は読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | タスク1 |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(0);
+  });
+
+  it('存在しない暦日（2月31日）の開始行は読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-02-31 09:00 | 2026-02-31 10:00 | 60 | [[タスク1]] |  |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].noteLink).toBe('タスク2');
+  });
+
+  it('終了が開始より前（負の時間）の行は読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 10:45 | 2026-08-09 09:15 | -90 | [[タスク1]] |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(0);
+  });
+
+  it('極短時間（0分）のセッションも破棄せず記録する', () => {
+    const log = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 09:15 | 0 | [[タスク1]] |  |
+`;
+    const entries = parseTimeLog(log);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].minutes).toBe(0);
+  });
+
+  it('空文字列は空配列を返す', () => {
+    expect(parseTimeLog('')).toEqual([]);
+  });
+
+  it('列数が現行(5列)・旧形式(4列)のどちらでもない行は読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 | 余分 |
+| --- | --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] | 自動 | おまけ |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].noteLink).toBe('タスク2');
+  });
+
+  it('切替列が `自動` でも空でもない行は読み飛ばす', () => {
+    const broken = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] | 手動 |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+    const entries = parseTimeLog(broken);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].noteLink).toBe('タスク2');
+  });
+});
+
+describe('parseLogRows / serializeLogRows', () => {
+  it('壊れた行を raw として保持し、書き戻しても消えない', () => {
+    const content = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| not-a-date | 2026-08-09 10:45 | 90 | [[タスク1]] |  |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+`;
+    const rows = parseLogRows(content);
+    expect(rows).toEqual([
+      { type: 'raw', line: '| not-a-date | 2026-08-09 10:45 | 90 | [[タスク1]] |  |' },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 13:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ]);
+
+    const serialized = serializeLogRows(rows);
+    expect(serialized).toContain('| not-a-date | 2026-08-09 10:45 | 90 | [[タスク1]] |  |');
+  });
+
+  it('列数超過・不正な切替値の行も raw として保持し、内容が消えない', () => {
+    const content = `| 開始 | 終了 | 分 | ノート | 切替 | 余分 |
+| --- | --- | --- | --- | --- | --- |
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] | 自動 | おまけ |
+| 2026-08-09 11:00 | 2026-08-09 12:00 | 60 | [[タスク2]] | 手動 |
+`;
+    const rows = parseLogRows(content);
+    expect(rows).toEqual([
+      {
+        type: 'raw',
+        line: '| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] | 自動 | おまけ |',
+      },
+      { type: 'raw', line: '| 2026-08-09 11:00 | 2026-08-09 12:00 | 60 | [[タスク2]] | 手動 |' },
+    ]);
+
+    const serialized = serializeLogRows(rows);
+    expect(serialized).toContain('| おまけ |');
+    expect(serialized).toContain('| 手動 |');
+  });
+
+  it('ヘッダー・区切り行は保持せず、シリアライズ時に再生成される（ラウンドトリップ）', () => {
+    const rows = parseLogRows(VALID_LOG);
+    expect(rows.every((row) => row.type === 'entry')).toBe(true);
+    expect(serializeLogRows(rows)).toBe(VALID_LOG);
+  });
+});
+
+describe('serializeTimeLog', () => {
+  it('parse(serialize(x)) が元のエントリと一致する（ラウンドトリップ）', () => {
+    const entries = parseTimeLog(VALID_LOG);
+    const roundTripped = parseTimeLog(serializeTimeLog(entries));
+    expect(roundTripped).toEqual(entries);
+  });
+
+  it('エントリ0件でもヘッダーと区切り行だけを出力する', () => {
+    const output = serializeTimeLog([]);
+    expect(output).toBe('| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n');
+  });
+});
+
+describe('startRow', () => {
+  it('末尾に未終了の行を追加する', () => {
+    const rows = startRow([], '2026-08-09 09:15', 'タスク1');
+    expect(rows).toEqual([
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:15',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ]);
+  });
+});
+
+describe('findLastOpenEntryIndex / countOpenEntries', () => {
+  const entries: TimeLogEntry[] = [
+    {
+      start: '2026-08-09 09:15',
+      end: '2026-08-09 09:30',
+      minutes: 15,
+      noteLink: 'タスク1',
+      autoSwitched: false,
+    },
+    {
+      start: '2026-08-09 10:00',
+      end: null,
+      minutes: null,
+      noteLink: 'タスク2',
+      autoSwitched: false,
+    },
+    {
+      start: '2026-08-09 11:00',
+      end: null,
+      minutes: null,
+      noteLink: 'タスク3',
+      autoSwitched: false,
+    },
+  ];
+
+  it('未終了行が複数ある場合、最下部の行のインデックスを返す', () => {
+    expect(findLastOpenEntryIndex(entries)).toBe(2);
+  });
+
+  it('未終了行の件数を数える（重複検知用）', () => {
+    expect(countOpenEntries(entries)).toBe(2);
+  });
+
+  it('未終了行が無ければ-1を返す', () => {
+    expect(findLastOpenEntryIndex([entries[0]])).toBe(-1);
+  });
+});
+
+describe('closeLastOpenRow', () => {
+  it('最下部の未終了行だけを終了させ、raw行はそのまま残す', () => {
+    const rows: LogRow[] = [
+      { type: 'raw', line: '| broken | row | data | here |' },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1古い未終了',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const closed = closeLastOpenRow(rows, '2026-08-09 10:30', false);
+    expect(closed[0]).toEqual(rows[0]);
+    expect(closed[1]).toEqual(rows[1]);
+    expect(closed[2]).toEqual({
+      type: 'entry',
+      entry: {
+        start: '2026-08-09 10:00',
+        end: '2026-08-09 10:30',
+        minutes: 30,
+        noteLink: 'タスク2',
+        autoSwitched: false,
+      },
+    });
+  });
+
+  it('autoSwitched を true で閉じると切替フラグが記録される', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const closed = closeLastOpenRow(rows, '2026-08-09 10:30', true);
+    expect((closed[0] as { type: 'entry'; entry: TimeLogEntry }).entry.autoSwitched).toBe(true);
+  });
+
+  it('未終了行が無ければ何もしない', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 09:30',
+          minutes: 30,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ];
+    expect(closeLastOpenRow(rows, '2026-08-09 10:00', false)).toEqual(rows);
+  });
+});
+
+describe('undoLastSessionRows', () => {
+  it('切替フラグが立っている場合、直前行を削除し前タスクの計測を再開する', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const undone = undoLastSessionRows(rows);
+    expect(undone).toEqual([
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ]);
+  });
+
+  it('切替フラグが立っていない場合（同一分内の偶然の一致でも）は直前行を削除するだけ', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+    expect(undoLastSessionRows(rows)).toEqual([rows[0]]);
+  });
+
+  it('最初の1行しかない場合は単に削除する', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ];
+    expect(undoLastSessionRows(rows)).toEqual([]);
+  });
+
+  it('空のログでは何もしない', () => {
+    expect(undoLastSessionRows([])).toEqual([]);
+  });
+
+  it('raw行（壊れた行）は取り消し操作の影響を受けず保持される', () => {
+    const rows: LogRow[] = [
+      { type: 'raw', line: '| broken | row | data | here |' },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const undone = undoLastSessionRows(rows);
+    expect(undone).toEqual([
+      { type: 'raw', line: '| broken | row | data | here |' },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ]);
+  });
+});

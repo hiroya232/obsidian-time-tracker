@@ -1,0 +1,181 @@
+import { diffMinutes, isValidDateTime } from './duration';
+
+export interface TimeLogEntry {
+  start: string;
+  end: string | null;
+  minutes: number | null;
+  noteLink: string;
+  /** 別ノートへの切替によって自動停止した行かどうか。「直前のセッションを取り消す」の再開判定に使う。 */
+  autoSwitched: boolean;
+}
+
+export type LogRow = { type: 'entry'; entry: TimeLogEntry } | { type: 'raw'; line: string };
+type EntryRow = Extract<LogRow, { type: 'entry' }>;
+
+const HEADER_START_CELL = '開始';
+const HEADER = '| 開始 | 終了 | 分 | ノート | 切替 |';
+const SEPARATOR = '| --- | --- | --- | --- | --- |';
+const SWITCH_MARKER = '自動';
+
+function splitRow(line: string): string[] {
+  const withoutOuterPipes = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return withoutOuterPipes.split('|').map((cell) => cell.trim());
+}
+
+function isSeparatorRow(cells: string[]): boolean {
+  return cells.every((cell) => /^:?-+:?$/.test(cell));
+}
+
+/**
+ * 1データ行を解析する。壊れている場合は null を返す（呼び出し側で生の行として保持する）。
+ * 現行形式（5列）・旧形式（切替列がない4列）のどちらでもない列数、および切替列に
+ * 空文字・`自動` 以外の値が入っている行は、余分な内容が書き戻し時に消えないよう null を返す。
+ */
+function parseEntryCells(cells: string[]): TimeLogEntry | null {
+  if (cells.length !== 4 && cells.length !== 5) return null;
+
+  const [startRaw, endRaw, , noteRaw, switchRaw] = cells;
+  if (!isValidDateTime(startRaw)) return null;
+
+  const noteMatch = noteRaw.match(/^\[\[(.+)\]\]$/);
+  if (!noteMatch) return null;
+
+  if (endRaw !== '' && !isValidDateTime(endRaw)) return null;
+  const end = endRaw === '' ? null : endRaw;
+  if (end !== null && diffMinutes(startRaw, end) < 0) return null;
+
+  if (switchRaw !== undefined && switchRaw !== '' && switchRaw !== SWITCH_MARKER) return null;
+
+  const minutes = end === null ? null : diffMinutes(startRaw, end);
+  return {
+    start: startRaw,
+    end,
+    minutes,
+    noteLink: noteMatch[1],
+    autoSwitched: switchRaw === SWITCH_MARKER,
+  };
+}
+
+/**
+ * ログをテーブル行単位で解析する。ヘッダー・区切り行はシリアライズ時に再生成するため保持しない。
+ * データ行として解釈できない行は raw として原文のまま保持し、書き戻し時に消えないようにする。
+ */
+export function parseLogRows(content: string): LogRow[] {
+  const lines = content.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+
+  const rows: LogRow[] = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith('|')) {
+      rows.push({ type: 'raw', line: rawLine });
+      continue;
+    }
+
+    const cells = splitRow(line);
+    if (cells.length < 4) {
+      rows.push({ type: 'raw', line: rawLine });
+      continue;
+    }
+    if (isSeparatorRow(cells) || cells[0] === HEADER_START_CELL) continue;
+
+    const entry = parseEntryCells(cells);
+    rows.push(entry ? { type: 'entry', entry } : { type: 'raw', line: rawLine });
+  }
+  return rows;
+}
+
+export function parseTimeLog(content: string): TimeLogEntry[] {
+  return parseLogRows(content).flatMap((row) => (row.type === 'entry' ? [row.entry] : []));
+}
+
+function serializeEntryRow(entry: TimeLogEntry): string {
+  const end = entry.end ?? '';
+  const minutes = entry.end !== null && entry.minutes !== null ? String(entry.minutes) : '';
+  const switchMark = entry.autoSwitched ? SWITCH_MARKER : '';
+  return `| ${entry.start} | ${end} | ${minutes} | [[${entry.noteLink}]] | ${switchMark} |`;
+}
+
+export function serializeLogRows(rows: LogRow[]): string {
+  const lines = rows.map((row) => (row.type === 'entry' ? serializeEntryRow(row.entry) : row.line));
+  return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
+}
+
+export function serializeTimeLog(entries: TimeLogEntry[]): string {
+  return serializeLogRows(entries.map((entry) => ({ type: 'entry', entry })));
+}
+
+export function startRow(rows: LogRow[], start: string, noteLink: string): LogRow[] {
+  return [
+    ...rows,
+    { type: 'entry', entry: { start, end: null, minutes: null, noteLink, autoSwitched: false } },
+  ];
+}
+
+function findLastOpenRowIndex(rows: LogRow[]): number {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row.type === 'entry' && row.entry.end === null) return i;
+  }
+  return -1;
+}
+
+export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
+  const index = findLastOpenRowIndex(rows);
+  if (index === -1) return rows;
+  const target = rows[index] as EntryRow;
+  const updated: LogRow = {
+    type: 'entry',
+    entry: {
+      ...target.entry,
+      end,
+      minutes: diffMinutes(target.entry.start, end),
+      autoSwitched,
+    },
+  };
+  return rows.map((row, i) => (i === index ? updated : row));
+}
+
+export function findLastOpenEntryIndex(entries: TimeLogEntry[]): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].end === null) return i;
+  }
+  return -1;
+}
+
+export function countOpenEntries(entries: TimeLogEntry[]): number {
+  return entries.filter((entry) => entry.end === null).length;
+}
+
+/**
+ * 直前のセッションを取り消す（行単位）。raw行（壊れた行）はそのまま残し、エントリ行のみを対象にする。
+ * 直前のエントリ行の `切替` フラグが立っている場合のみ、前タスクの計測を再開する。
+ */
+export function undoLastSessionRows(rows: LogRow[]): LogRow[] {
+  const entryIndices: number[] = [];
+  rows.forEach((row, i) => {
+    if (row.type === 'entry') entryIndices.push(i);
+  });
+  if (entryIndices.length === 0) return rows;
+
+  const lastIndex = entryIndices[entryIndices.length - 1];
+  let workingRows = rows;
+
+  if (entryIndices.length >= 2) {
+    const prevIndex = entryIndices[entryIndices.length - 2];
+    const prevEntry = (rows[prevIndex] as EntryRow).entry;
+    if (prevEntry.autoSwitched) {
+      const reopened: TimeLogEntry = {
+        ...prevEntry,
+        end: null,
+        minutes: null,
+        autoSwitched: false,
+      };
+      workingRows = rows.map((row, i) =>
+        i === prevIndex ? { type: 'entry', entry: reopened } : row,
+      );
+    }
+  }
+
+  return workingRows.filter((_, i) => i !== lastIndex);
+}

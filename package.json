@@ -1,0 +1,32 @@
+{
+  "name": "obsidian-time-tracker",
+  "version": "1.0.0",
+  "description": "ノート単位で作業時間を計測・記録する Obsidian プラグイン",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "obsidian": "1.13.1",
+    "typescript": "^5.8.3",
+    "tslib": "^2.8.1",
+    "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
+    "builtin-modules": "^5.3.0",
+    "vitest": "^4.1.10",
+    "eslint": "^9.39.5",
+    "@eslint/js": "^9.39.5",
+    "@eslint/json": "0.14.0",
+    "typescript-eslint": "^8.67.0",
+    "eslint-plugin-obsidianmd": "0.4.1",
+    "prettier": "^3.9.6"
+  }
+}
