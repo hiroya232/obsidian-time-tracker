@@ -4,7 +4,6 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
-  normalizeLog,
   parseLogRows,
   serializeLogRows,
   serializeTimeLog,
@@ -16,21 +15,20 @@ import { aggregateByNote } from './aggregate';
 import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
 import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
 import { OutsideFolderModal } from './outside-folder-modal';
+import {
+  createUndoHistory,
+  pruneUndoHistory,
+  recordUndo,
+  takeRedo,
+  UndoFrontmatterSnapshot,
+  UndoHistory,
+} from './undo';
 
 const DEBOUNCE_MS = 4000;
 
 interface ActiveSession {
   start: string;
   noteLink: string;
-}
-
-interface UndoSnapshot {
-  /** undo 前のログ全文。redo でこれを書き戻す */
-  logBefore: string;
-  /** undo 直後のログ全文。現在のログと一致するときだけ redo を許可する */
-  logAfter: string;
-  /** undo で巻き戻した frontmatter の元の値。null なら復元不要（開始の取り消し時） */
-  frontmatter: { notePath: string; status: unknown; completeDate: unknown } | null;
 }
 
 export default class TimeTrackerPlugin extends Plugin {
@@ -41,7 +39,7 @@ export default class TimeTrackerPlugin extends Plugin {
   private debounceTimeoutId: number | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
-  private undoSnapshot: UndoSnapshot | null = null;
+  private undoHistory: UndoHistory = createUndoHistory();
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -112,7 +110,7 @@ export default class TimeTrackerPlugin extends Plugin {
       window.clearTimeout(this.debounceTimeoutId);
       this.debounceTimeoutId = null;
     }
-    this.undoSnapshot = null;
+    this.undoHistory = createUndoHistory();
   }
 
   private async loadSettings(): Promise<void> {
@@ -130,7 +128,7 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   invalidateUndoSnapshot(): void {
-    this.undoSnapshot = null;
+    this.undoHistory = createUndoHistory();
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -333,7 +331,7 @@ export default class TimeTrackerPlugin extends Plugin {
       return;
     }
     const logAfter = serializeLogRows(result.rows);
-    let frontmatter: UndoSnapshot['frontmatter'] = null;
+    let frontmatter: UndoFrontmatterSnapshot | null = null;
     if (result.kind === 'reopened') {
       const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
       if (noteFile) {
@@ -361,72 +359,97 @@ export default class TimeTrackerPlugin extends Plugin {
           [this.settings.completeDateProperty],
         );
       }
-      this.undoSnapshot = { logBefore, logAfter, frontmatter };
       new Notice(`「${result.entry.noteLink}」の終了を取り消し、計測を再開しました`);
       this.refreshActiveSession(newEntries);
-      return;
-    }
-
-    const removedFile = this.resolveNoteFile(result.entry.noteLink, logFile);
-    if (removedFile) {
-      await this.applyFrontmatterUpdates(removedFile, {
-        [this.settings.actualHoursProperty]: this.hoursForFile(removedFile, newEntries, logFile),
-      });
-    }
-
-    if (result.reopened) {
-      const reopenedFile = this.resolveNoteFile(result.reopened.noteLink, logFile);
-      if (reopenedFile && reopenedFile.path !== removedFile?.path) {
-        await this.applyFrontmatterUpdates(reopenedFile, {
-          [this.settings.actualHoursProperty]: this.hoursForFile(reopenedFile, newEntries, logFile),
+    } else {
+      const removedFile = this.resolveNoteFile(result.entry.noteLink, logFile);
+      if (removedFile) {
+        await this.applyFrontmatterUpdates(removedFile, {
+          [this.settings.actualHoursProperty]: this.hoursForFile(removedFile, newEntries, logFile),
         });
       }
+
+      if (result.reopened) {
+        const reopenedFile = this.resolveNoteFile(result.reopened.noteLink, logFile);
+        if (reopenedFile && reopenedFile.path !== removedFile?.path) {
+          await this.applyFrontmatterUpdates(reopenedFile, {
+            [this.settings.actualHoursProperty]: this.hoursForFile(
+              reopenedFile,
+              newEntries,
+              logFile,
+            ),
+          });
+        }
+      }
+
+      new Notice(`「${result.entry.noteLink}」の開始を取り消しました`);
+      this.refreshActiveSession(newEntries);
     }
 
-    this.undoSnapshot = { logBefore, logAfter, frontmatter: null };
-    new Notice(`「${result.entry.noteLink}」の開始を取り消しました`);
-    this.refreshActiveSession(newEntries);
+    this.undoHistory = recordUndo(
+      this.undoHistory,
+      logBefore,
+      logBefore,
+      logAfter,
+      frontmatter,
+      Date.now(),
+    );
   }
 
   // --- コマンド: 直前の取り消しをやり直す ---
 
   private async redoLastUndoCommand(): Promise<void> {
-    const snapshot = this.undoSnapshot;
-    if (!snapshot) {
+    const now = Date.now();
+    const prunedHistory = pruneUndoHistory(this.undoHistory, now);
+    this.undoHistory = prunedHistory;
+    if (prunedHistory.entries.length === 0) {
       new Notice('やり直せる操作がありません');
       return;
     }
 
-    const { file: logFile } = await this.readLog();
-    const currentLog = await this.app.vault.read(logFile);
-    if (normalizeLog(currentLog) !== snapshot.logAfter) {
+    const abstractFile = this.app.vault.getAbstractFileByPath(this.settings.logFilePath);
+    if (!(abstractFile instanceof TFile)) {
+      this.undoHistory = createUndoHistory();
       new Notice('ログが変更されているため、やり直せません');
       return;
     }
 
-    await this.app.vault.modify(logFile, snapshot.logBefore);
+    const currentLog = await this.app.vault.read(abstractFile);
+    const result = takeRedo(prunedHistory, currentLog, now);
+    if (result.kind === 'none') {
+      this.undoHistory = result.history;
+      new Notice('やり直せる操作がありません');
+      return;
+    }
+    if (result.kind === 'mismatch') {
+      this.undoHistory = result.history;
+      new Notice('ログが変更されているため、やり直せません');
+      return;
+    }
+
+    await this.app.vault.modify(abstractFile, result.entry.logBefore);
     await this.recalculateAll();
 
-    if (snapshot.frontmatter) {
-      const abstractFile = this.app.vault.getAbstractFileByPath(snapshot.frontmatter.notePath);
+    if (result.entry.frontmatter) {
+      const abstractFile = this.app.vault.getAbstractFileByPath(result.entry.frontmatter.notePath);
       if (abstractFile instanceof TFile) {
         const updates: Record<string, unknown> = {};
         const removeKeys: string[] = [];
-        if (snapshot.frontmatter.status === undefined) {
+        if (result.entry.frontmatter.status === undefined) {
           removeKeys.push(this.settings.statusProperty);
         } else {
-          updates[this.settings.statusProperty] = snapshot.frontmatter.status;
+          updates[this.settings.statusProperty] = result.entry.frontmatter.status;
         }
-        if (snapshot.frontmatter.completeDate === undefined) {
+        if (result.entry.frontmatter.completeDate === undefined) {
           removeKeys.push(this.settings.completeDateProperty);
         } else {
-          updates[this.settings.completeDateProperty] = snapshot.frontmatter.completeDate;
+          updates[this.settings.completeDateProperty] = result.entry.frontmatter.completeDate;
         }
         await this.applyFrontmatterUpdates(abstractFile, updates, removeKeys);
       }
     }
 
-    this.undoSnapshot = null;
+    this.undoHistory = result.history;
     new Notice('取り消しをやり直しました');
   }
 

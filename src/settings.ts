@@ -45,6 +45,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('対象フォルダ').addText((text) =>
       text.setValue(this.plugin.settings.targetFolder).onChange(async (value) => {
         this.plugin.settings.targetFolder = value.trim() || DEFAULT_SETTINGS.targetFolder;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
     );
@@ -54,6 +55,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
         const parsed = Number(value);
         this.plugin.settings.maxSessionMinutes =
           Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SETTINGS.maxSessionMinutes;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
     );
@@ -78,6 +80,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('着手日プロパティ名').addText((text) =>
       text.setValue(this.plugin.settings.startDateProperty).onChange(async (value) => {
         this.plugin.settings.startDateProperty = value.trim() || DEFAULT_SETTINGS.startDateProperty;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
     );
