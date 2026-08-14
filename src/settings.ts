@@ -36,6 +36,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('ログファイルのパス').addText((text) =>
       text.setValue(this.plugin.settings.logFilePath).onChange(async (value) => {
         this.plugin.settings.logFilePath = value.trim() || DEFAULT_SETTINGS.logFilePath;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
         await this.plugin.refreshFromLogFile();
       }),
@@ -61,6 +62,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
       text.setValue(this.plugin.settings.actualHoursProperty).onChange(async (value) => {
         this.plugin.settings.actualHoursProperty =
           value.trim() || DEFAULT_SETTINGS.actualHoursProperty;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
     );
@@ -68,6 +70,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('ステータスプロパティ名').addText((text) =>
       text.setValue(this.plugin.settings.statusProperty).onChange(async (value) => {
         this.plugin.settings.statusProperty = value.trim() || DEFAULT_SETTINGS.statusProperty;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
     );
@@ -83,6 +86,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
       text.setValue(this.plugin.settings.completeDateProperty).onChange(async (value) => {
         this.plugin.settings.completeDateProperty =
           value.trim() || DEFAULT_SETTINGS.completeDateProperty;
+        this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
     );

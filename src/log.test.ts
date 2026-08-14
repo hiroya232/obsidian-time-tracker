@@ -4,13 +4,14 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
+  normalizeLog,
   parseLogRows,
   parseTimeLog,
   serializeLogRows,
   serializeTimeLog,
   startRow,
   TimeLogEntry,
-  undoLastSessionRows,
+  undoLastAction,
 } from './log';
 
 const VALID_LOG = `| 開始 | 終了 | 分 | ノート | 切替 |
@@ -348,7 +349,7 @@ describe('closeLastOpenRow', () => {
   });
 });
 
-describe('undoLastSessionRows', () => {
+describe('undoLastAction', () => {
   it('切替フラグが立っている場合、直前行を削除し前タスクの計測を再開する', () => {
     const rows: LogRow[] = [
       {
@@ -372,19 +373,36 @@ describe('undoLastSessionRows', () => {
         },
       },
     ];
-    const undone = undoLastSessionRows(rows);
-    expect(undone).toEqual([
-      {
-        type: 'entry',
-        entry: {
-          start: '2026-08-09 09:00',
-          end: null,
-          minutes: null,
-          noteLink: 'タスク1',
-          autoSwitched: false,
+    const undone = undoLastAction(rows);
+    expect(undone).toEqual({
+      kind: 'removed',
+      rows: [
+        {
+          type: 'entry',
+          entry: {
+            start: '2026-08-09 09:00',
+            end: null,
+            minutes: null,
+            noteLink: 'タスク1',
+            autoSwitched: false,
+          },
         },
+      ],
+      entry: {
+        start: '2026-08-09 10:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク2',
+        autoSwitched: false,
       },
-    ]);
+      reopened: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
   });
 
   it('切替フラグが立っていない場合（同一分内の偶然の一致でも）は直前行を削除するだけ', () => {
@@ -410,7 +428,18 @@ describe('undoLastSessionRows', () => {
         },
       },
     ];
-    expect(undoLastSessionRows(rows)).toEqual([rows[0]]);
+    expect(undoLastAction(rows)).toEqual({
+      kind: 'removed',
+      rows: [rows[0]],
+      entry: {
+        start: '2026-08-09 10:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク2',
+        autoSwitched: false,
+      },
+      reopened: null,
+    });
   });
 
   it('最初の1行しかない場合は単に削除する', () => {
@@ -426,11 +455,26 @@ describe('undoLastSessionRows', () => {
         },
       },
     ];
-    expect(undoLastSessionRows(rows)).toEqual([]);
+    expect(undoLastAction(rows)).toEqual({
+      kind: 'removed',
+      rows: [],
+      entry: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+      reopened: null,
+    });
   });
 
   it('空のログでは何もしない', () => {
-    expect(undoLastSessionRows([])).toEqual([]);
+    expect(undoLastAction([])).toEqual({ kind: 'none' });
+  });
+
+  it('raw行のみのログでは何もしない', () => {
+    expect(undoLastAction([{ type: 'raw', line: '| broken | row |' }])).toEqual({ kind: 'none' });
   });
 
   it('raw行（壊れた行）は取り消し操作の影響を受けず保持される', () => {
@@ -457,19 +501,186 @@ describe('undoLastSessionRows', () => {
         },
       },
     ];
-    const undone = undoLastSessionRows(rows);
-    expect(undone).toEqual([
-      { type: 'raw', line: '| broken | row | data | here |' },
+    const undone = undoLastAction(rows);
+    expect(undone).toEqual({
+      kind: 'removed',
+      rows: [
+        { type: 'raw', line: '| broken | row | data | here |' },
+        {
+          type: 'entry',
+          entry: {
+            start: '2026-08-09 09:00',
+            end: null,
+            minutes: null,
+            noteLink: 'タスク1',
+            autoSwitched: false,
+          },
+        },
+      ],
+      entry: {
+        start: '2026-08-09 10:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク2',
+        autoSwitched: false,
+      },
+      reopened: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
+  });
+
+  it('最終行が閉じている場合、終了と分をクリアして再オープンする', () => {
+    const rows: LogRow[] = [
       {
         type: 'entry',
         entry: {
           start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ];
+
+    expect(undoLastAction(rows)).toEqual({
+      kind: 'reopened',
+      rows: [
+        {
+          type: 'entry',
+          entry: {
+            start: '2026-08-09 09:00',
+            end: null,
+            minutes: null,
+            noteLink: 'タスク1',
+            autoSwitched: false,
+          },
+        },
+      ],
+      entry: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
+  });
+
+  it('閉じた最終行のautoSwitchedも再オープン時にfalseへ戻す', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
+        },
+      },
+    ];
+
+    const undone = undoLastAction(rows);
+    expect(undone.kind).toBe('reopened');
+    if (undone.kind === 'reopened') {
+      expect(undone.entry.autoSwitched).toBe(false);
+      expect(undone.rows[0]).toEqual({ type: 'entry', entry: undone.entry });
+    }
+  });
+
+  it('再オープン後にもう一度呼ぶと開始の取り消しになる', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ];
+
+    const firstUndo = undoLastAction(rows);
+    expect(firstUndo.kind).toBe('reopened');
+    if (firstUndo.kind !== 'reopened') return;
+
+    expect(undoLastAction(firstUndo.rows)).toEqual({
+      kind: 'removed',
+      rows: [],
+      entry: firstUndo.entry,
+      reopened: null,
+    });
+  });
+
+  it('閉じた最終行の前に未終了行があれば、再オープン後に2件になる', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 08:00',
           end: null,
           minutes: null,
           noteLink: 'タスク1',
           autoSwitched: false,
         },
       },
-    ]);
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+
+    const undone = undoLastAction(rows);
+    expect(undone.kind).toBe('reopened');
+    if (undone.kind === 'reopened') {
+      expect(
+        undone.rows.filter((row) => row.type === 'entry' && row.entry.end === null),
+      ).toHaveLength(2);
+    }
+  });
+});
+
+describe('normalizeLog', () => {
+  it('列の余分な空白、末尾改行、ヘッダー・区切り行の表記差を吸収する', () => {
+    const variant = `|開始|終了|分|ノート|切替|
+| :--- | ---: | --- | --- | :--- |
+| 2026-08-09 09:00  |  2026-08-09 10:00 | 60 | [[タスク1]] |    |`;
+    const canonical = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:00 | 2026-08-09 10:00 | 60 | [[タスク1]] |  |
+`;
+
+    expect(normalizeLog(variant)).toBe(canonical);
+    expect(normalizeLog(`${variant}\n`)).toBe(canonical);
+  });
+
+  it('エントリの実際の変更は異なる文字列になる', () => {
+    const original = `| 開始 | 終了 | 分 | ノート | 切替 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:00 | 2026-08-09 10:00 | 60 | [[タスク1]] |  |`;
+    const changed = original.replace('10:00', '10:01');
+
+    expect(normalizeLog(original)).not.toBe(normalizeLog(changed));
+  });
+
+  it('raw行の内容を失わない', () => {
+    const rawLine = '  | not-a-date | 2026-08-09 10:00 | 60 | [[タスク1]] |  |  ';
+    const content = `| 開始 | 終了 | 分 | ノート | 切替 |\n${rawLine}`;
+
+    expect(normalizeLog(content)).toContain(rawLine);
   });
 });

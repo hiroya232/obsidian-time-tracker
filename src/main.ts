@@ -4,12 +4,13 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
+  normalizeLog,
   parseLogRows,
   serializeLogRows,
   serializeTimeLog,
   startRow,
   TimeLogEntry,
-  undoLastSessionRows,
+  undoLastAction,
 } from './log';
 import { aggregateByNote } from './aggregate';
 import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
@@ -23,14 +24,24 @@ interface ActiveSession {
   noteLink: string;
 }
 
+interface UndoSnapshot {
+  /** undo 前のログ全文。redo でこれを書き戻す */
+  logBefore: string;
+  /** undo 直後のログ全文。現在のログと一致するときだけ redo を許可する */
+  logAfter: string;
+  /** undo で巻き戻した frontmatter の元の値。null なら復元不要（開始の取り消し時） */
+  frontmatter: { notePath: string; status: unknown; completeDate: unknown } | null;
+}
+
 export default class TimeTrackerPlugin extends Plugin {
   settings!: TimeTrackerSettings;
   private statusBarItem!: HTMLElement;
   private activeSession: ActiveSession | null = null;
   private hasWarnedOverdue = false;
   private debounceTimeoutId: number | null = null;
-  /** start/stop/complete/undo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
+  /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
+  private undoSnapshot: UndoSnapshot | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -70,6 +81,11 @@ export default class TimeTrackerPlugin extends Plugin {
       callback: () => void this.enqueue(() => this.undoLastSessionCommand()),
     });
     this.addCommand({
+      id: 'redo-last-undo',
+      name: '直前の取り消しをやり直す',
+      callback: () => void this.enqueue(() => this.redoLastUndoCommand()),
+    });
+    this.addCommand({
       id: 'recalculate-totals',
       name: '累計を再計算',
       callback: () => void this.enqueue(() => this.recalculateAll()),
@@ -96,6 +112,7 @@ export default class TimeTrackerPlugin extends Plugin {
       window.clearTimeout(this.debounceTimeoutId);
       this.debounceTimeoutId = null;
     }
+    this.undoSnapshot = null;
   }
 
   private async loadSettings(): Promise<void> {
@@ -110,6 +127,10 @@ export default class TimeTrackerPlugin extends Plugin {
   /** 設定タブでログファイルのパスを変更した直後に、新しいログの内容へ累計と計測状態を追随させる。 */
   async refreshFromLogFile(): Promise<void> {
     await this.enqueue(() => this.recalculateAll());
+  }
+
+  invalidateUndoSnapshot(): void {
+    this.undoSnapshot = null;
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -175,10 +196,14 @@ export default class TimeTrackerPlugin extends Plugin {
   private async applyFrontmatterUpdates(
     file: TFile,
     updates: Record<string, unknown>,
+    removeKeys: string[] = [],
   ): Promise<void> {
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
       for (const [key, value] of Object.entries(updates)) {
         frontmatter[key] = value;
+      }
+      for (const key of removeKeys) {
+        delete frontmatter[key];
       }
     });
   }
@@ -301,38 +326,108 @@ export default class TimeTrackerPlugin extends Plugin {
 
   private async undoLastSessionCommand(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
-    const entries = this.entriesOf(rows);
-    if (entries.length === 0) {
-      new Notice('取り消すセッションがありません');
+    const logBefore = serializeLogRows(rows);
+    const result = undoLastAction(rows);
+    if (result.kind === 'none') {
+      new Notice('取り消す操作がありません');
       return;
     }
-    const removedEntry = entries[entries.length - 1];
-    const newRows = undoLastSessionRows(rows);
-    await this.writeLog(logFile, newRows);
-    const newEntries = this.entriesOf(newRows);
+    const logAfter = serializeLogRows(result.rows);
+    let frontmatter: UndoSnapshot['frontmatter'] = null;
+    if (result.kind === 'reopened') {
+      const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
+      if (noteFile) {
+        const current = this.app.metadataCache.getFileCache(noteFile)?.frontmatter;
+        frontmatter = {
+          notePath: noteFile.path,
+          status: current?.[this.settings.statusProperty],
+          completeDate: current?.[this.settings.completeDateProperty],
+        };
+      }
+    }
 
-    const removedFile = this.resolveNoteFile(removedEntry.noteLink, logFile);
+    await this.writeLog(logFile, result.rows);
+    const newEntries = this.entriesOf(result.rows);
+
+    if (result.kind === 'reopened') {
+      const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
+      if (noteFile) {
+        await this.applyFrontmatterUpdates(
+          noteFile,
+          {
+            [this.settings.actualHoursProperty]: this.hoursForFile(noteFile, newEntries, logFile),
+            [this.settings.statusProperty]: '着手中',
+          },
+          [this.settings.completeDateProperty],
+        );
+      }
+      this.undoSnapshot = { logBefore, logAfter, frontmatter };
+      new Notice(`「${result.entry.noteLink}」の終了を取り消し、計測を再開しました`);
+      this.refreshActiveSession(newEntries);
+      return;
+    }
+
+    const removedFile = this.resolveNoteFile(result.entry.noteLink, logFile);
     if (removedFile) {
       await this.applyFrontmatterUpdates(removedFile, {
         [this.settings.actualHoursProperty]: this.hoursForFile(removedFile, newEntries, logFile),
       });
     }
 
-    const reopenedIndex = findLastOpenEntryIndex(newEntries);
-    if (reopenedIndex !== -1) {
-      const prevEntry = newEntries[reopenedIndex];
-      if (prevEntry.noteLink !== removedEntry.noteLink) {
-        const prevFile = this.resolveNoteFile(prevEntry.noteLink, logFile);
-        if (prevFile) {
-          await this.applyFrontmatterUpdates(prevFile, {
-            [this.settings.actualHoursProperty]: this.hoursForFile(prevFile, newEntries, logFile),
-          });
-        }
+    if (result.reopened) {
+      const reopenedFile = this.resolveNoteFile(result.reopened.noteLink, logFile);
+      if (reopenedFile && reopenedFile.path !== removedFile?.path) {
+        await this.applyFrontmatterUpdates(reopenedFile, {
+          [this.settings.actualHoursProperty]: this.hoursForFile(reopenedFile, newEntries, logFile),
+        });
       }
     }
 
-    new Notice('直前のセッションを取り消しました');
+    this.undoSnapshot = { logBefore, logAfter, frontmatter: null };
+    new Notice(`「${result.entry.noteLink}」の開始を取り消しました`);
     this.refreshActiveSession(newEntries);
+  }
+
+  // --- コマンド: 直前の取り消しをやり直す ---
+
+  private async redoLastUndoCommand(): Promise<void> {
+    const snapshot = this.undoSnapshot;
+    if (!snapshot) {
+      new Notice('やり直せる操作がありません');
+      return;
+    }
+
+    const { file: logFile } = await this.readLog();
+    const currentLog = await this.app.vault.read(logFile);
+    if (normalizeLog(currentLog) !== snapshot.logAfter) {
+      new Notice('ログが変更されているため、やり直せません');
+      return;
+    }
+
+    await this.app.vault.modify(logFile, snapshot.logBefore);
+    await this.recalculateAll();
+
+    if (snapshot.frontmatter) {
+      const abstractFile = this.app.vault.getAbstractFileByPath(snapshot.frontmatter.notePath);
+      if (abstractFile instanceof TFile) {
+        const updates: Record<string, unknown> = {};
+        const removeKeys: string[] = [];
+        if (snapshot.frontmatter.status === undefined) {
+          removeKeys.push(this.settings.statusProperty);
+        } else {
+          updates[this.settings.statusProperty] = snapshot.frontmatter.status;
+        }
+        if (snapshot.frontmatter.completeDate === undefined) {
+          removeKeys.push(this.settings.completeDateProperty);
+        } else {
+          updates[this.settings.completeDateProperty] = snapshot.frontmatter.completeDate;
+        }
+        await this.applyFrontmatterUpdates(abstractFile, updates, removeKeys);
+      }
+    }
+
+    this.undoSnapshot = null;
+    new Notice('取り消しをやり直しました');
   }
 
   // --- コマンド: 累計を再計算 ---

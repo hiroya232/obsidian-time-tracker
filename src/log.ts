@@ -12,6 +12,13 @@ export interface TimeLogEntry {
 export type LogRow = { type: 'entry'; entry: TimeLogEntry } | { type: 'raw'; line: string };
 type EntryRow = Extract<LogRow, { type: 'entry' }>;
 
+export type UndoLastActionResult =
+  | { kind: 'none' }
+  /** 最終行を再オープンした（終了の取り消し） */
+  | { kind: 'reopened'; rows: LogRow[]; entry: TimeLogEntry }
+  /** 最終行を削除した（開始の取り消し）。reopened は切替により再開した前タスク */
+  | { kind: 'removed'; rows: LogRow[]; entry: TimeLogEntry; reopened: TimeLogEntry | null };
+
 const HEADER_START_CELL = '開始';
 const HEADER = '| 開始 | 終了 | 分 | ノート | 切替 |';
 const SEPARATOR = '| --- | --- | --- | --- | --- |';
@@ -101,6 +108,11 @@ export function serializeLogRows(rows: LogRow[]): string {
   return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
 }
 
+/** ログ内容を正規形へそろえ、書式ゆらぎを無視した比較に使う。 */
+export function normalizeLog(content: string): string {
+  return serializeLogRows(parseLogRows(content));
+}
+
 export function serializeTimeLog(entries: TimeLogEntry[]): string {
   return serializeLogRows(entries.map((entry) => ({ type: 'entry', entry })));
 }
@@ -148,34 +160,62 @@ export function countOpenEntries(entries: TimeLogEntry[]): number {
 }
 
 /**
- * 直前のセッションを取り消す（行単位）。raw行（壊れた行）はそのまま残し、エントリ行のみを対象にする。
- * 直前のエントリ行の `切替` フラグが立っている場合のみ、前タスクの計測を再開する。
+ * 直前の操作を取り消す。raw行（壊れた行）はそのまま残し、最終エントリ行の状態で遷移を決める。
  */
-export function undoLastSessionRows(rows: LogRow[]): LogRow[] {
-  const entryIndices: number[] = [];
-  rows.forEach((row, i) => {
-    if (row.type === 'entry') entryIndices.push(i);
-  });
-  if (entryIndices.length === 0) return rows;
+export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
+  let lastIndex = -1;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].type === 'entry') {
+      lastIndex = i;
+      break;
+    }
+  }
+  if (lastIndex === -1) return { kind: 'none' };
 
-  const lastIndex = entryIndices[entryIndices.length - 1];
+  const lastRow = rows[lastIndex] as EntryRow;
+  if (lastRow.entry.end !== null) {
+    const reopened: TimeLogEntry = {
+      ...lastRow.entry,
+      end: null,
+      minutes: null,
+      autoSwitched: false,
+    };
+    const updated: EntryRow = { type: 'entry', entry: reopened };
+    return {
+      kind: 'reopened',
+      rows: rows.map((row, i) => (i === lastIndex ? updated : row)),
+      entry: reopened,
+    };
+  }
+
+  let previousIndex = -1;
+  for (let i = lastIndex - 1; i >= 0; i--) {
+    if (rows[i].type === 'entry') {
+      previousIndex = i;
+      break;
+    }
+  }
+
+  let reopened: TimeLogEntry | null = null;
   let workingRows = rows;
-
-  if (entryIndices.length >= 2) {
-    const prevIndex = entryIndices[entryIndices.length - 2];
-    const prevEntry = (rows[prevIndex] as EntryRow).entry;
-    if (prevEntry.autoSwitched) {
-      const reopened: TimeLogEntry = {
-        ...prevEntry,
+  if (previousIndex !== -1) {
+    const previousRow = rows[previousIndex] as EntryRow;
+    if (previousRow.entry.autoSwitched) {
+      reopened = {
+        ...previousRow.entry,
         end: null,
         minutes: null,
         autoSwitched: false,
       };
-      workingRows = rows.map((row, i) =>
-        i === prevIndex ? { type: 'entry', entry: reopened } : row,
-      );
+      const updated: EntryRow = { type: 'entry', entry: reopened };
+      workingRows = rows.map((row, i) => (i === previousIndex ? updated : row));
     }
   }
 
-  return workingRows.filter((_, i) => i !== lastIndex);
+  return {
+    kind: 'removed',
+    rows: workingRows.filter((_, i) => i !== lastIndex),
+    entry: lastRow.entry,
+    reopened,
+  };
 }
