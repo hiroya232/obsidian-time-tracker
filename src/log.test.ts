@@ -6,6 +6,7 @@ import {
   findLastOpenEntryIndex,
   LogRow,
   normalizeLog,
+  planStartTracking,
   parseLogRows,
   parseTimeLog,
   serializeLogRows,
@@ -274,6 +275,207 @@ describe('startRow', () => {
         },
       },
     ]);
+  });
+});
+
+describe('planStartTracking', () => {
+  type EntryRow = Extract<LogRow, { type: 'entry' }>;
+  const start = '2026-08-09 10:00';
+  const rawRow: LogRow = { type: 'raw', line: '| broken | row |' };
+  const closedTask1: EntryRow = {
+    type: 'entry',
+    entry: {
+      start: '2026-08-09 08:00',
+      end: '2026-08-09 08:30',
+      minutes: 30,
+      noteLink: 'タスク1',
+      autoSwitched: false,
+    },
+  };
+  const openTask1: EntryRow = {
+    type: 'entry',
+    entry: {
+      start: '2026-08-09 09:00',
+      end: null,
+      minutes: null,
+      noteLink: 'タスク1',
+      autoSwitched: false,
+    },
+  };
+  const openTask1Later: EntryRow = {
+    type: 'entry',
+    entry: {
+      start: '2026-08-09 09:30',
+      end: null,
+      minutes: null,
+      noteLink: 'タスク1',
+      autoSwitched: false,
+    },
+  };
+  const openTask2: EntryRow = {
+    type: 'entry',
+    entry: {
+      start: '2026-08-09 09:30',
+      end: null,
+      minutes: null,
+      noteLink: 'タスク2',
+      autoSwitched: false,
+    },
+  };
+
+  it('未終了行がないログでは started になり、未終了行を追加する', () => {
+    const rows: LogRow[] = [];
+
+    expect(planStartTracking(rows, start, 'タスク1', () => false)).toEqual({
+      kind: 'started',
+      rows: [{ ...openTask1, entry: { ...openTask1.entry, start } }],
+    });
+  });
+
+  it('全行が閉じているログでは started になる', () => {
+    const rows: LogRow[] = [closedTask1];
+
+    const result = planStartTracking(rows, start, 'タスク2', () => false);
+
+    expect(result.kind).toBe('started');
+    if (result.kind !== 'started') return;
+    expect(result.rows).toEqual([
+      closedTask1,
+      { ...openTask2, entry: { ...openTask2.entry, start } },
+    ]);
+  });
+
+  it('raw 行だけのログでは started になり、raw 行を保持する', () => {
+    const rows: LogRow[] = [rawRow];
+
+    const result = planStartTracking(rows, start, 'タスク1', () => false);
+
+    expect(result).toEqual({
+      kind: 'started',
+      rows: [rawRow, { ...openTask1, entry: { ...openTask1.entry, start } }],
+    });
+  });
+
+  it('最下部の未終了行が同一ノートなら noop になる', () => {
+    const rows: LogRow[] = [openTask1];
+
+    expect(
+      planStartTracking(rows, start, '別表記のタスク1', (entry) => entry.noteLink === 'タスク1'),
+    ).toEqual({
+      kind: 'noop',
+    });
+  });
+
+  it('最下部の未終了行が別ノートなら switched になり、自動切替で閉じて新しい行を追加する', () => {
+    const rows: LogRow[] = [openTask1];
+
+    expect(planStartTracking(rows, start, 'タスク2', () => false)).toEqual({
+      kind: 'switched',
+      rows: [
+        {
+          type: 'entry',
+          entry: {
+            ...openTask1.entry,
+            end: start,
+            minutes: 60,
+            autoSwitched: true,
+          },
+        },
+        { ...openTask2, entry: { ...openTask2.entry, start } },
+      ],
+      previous: openTask1.entry,
+    });
+  });
+
+  it('未終了行が複数あり最下部が同一ノートなら、上位の未終了行にも触れず noop になる', () => {
+    const rows: LogRow[] = [openTask1, openTask1Later];
+
+    const result = planStartTracking(
+      rows,
+      start,
+      'タスク1',
+      (entry) => entry.noteLink === 'タスク1',
+    );
+
+    expect(result).toEqual({ kind: 'noop' });
+    expect(rows).toEqual([openTask1, openTask1Later]);
+  });
+
+  it('未終了行が複数あり最下部が別ノートなら、最下部だけを閉じる', () => {
+    const rows: LogRow[] = [openTask1, openTask2];
+
+    const result = planStartTracking(rows, start, 'タスク3', () => false);
+
+    expect(result.kind).toBe('switched');
+    if (result.kind !== 'switched') return;
+    expect(result.rows).toEqual([
+      openTask1,
+      {
+        type: 'entry',
+        entry: {
+          ...openTask2.entry,
+          end: start,
+          minutes: 30,
+          autoSwitched: true,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start,
+          end: null,
+          minutes: null,
+          noteLink: 'タスク3',
+          autoSwitched: false,
+        },
+      },
+    ]);
+  });
+
+  it('未終了行の後ろに raw 行があっても最下部の未終了行を判定し、raw 行を保持する', () => {
+    const rows: LogRow[] = [openTask1, rawRow];
+
+    const result = planStartTracking(
+      rows,
+      start,
+      'タスク1',
+      (entry) => entry.noteLink === 'タスク1',
+    );
+
+    expect(result).toEqual({ kind: 'noop' });
+    expect(rows).toEqual([openTask1, rawRow]);
+  });
+
+  it('isTargetNote が true ならリンク表記が違っても noop になる', () => {
+    const rows: LogRow[] = [openTask1];
+
+    const result = planStartTracking(rows, start, 'タスク1.md', () => true);
+
+    expect(result).toEqual({ kind: 'noop' });
+  });
+
+  it('started と switched は入力 rows を破壊しない', () => {
+    const startedRows: LogRow[] = [rawRow];
+    const switchedRows: LogRow[] = [openTask1];
+
+    const startedBefore = JSON.stringify(startedRows);
+    const switchedBefore = JSON.stringify(switchedRows);
+    planStartTracking(startedRows, start, 'タスク1', () => false);
+    planStartTracking(switchedRows, start, 'タスク2', () => false);
+
+    expect(JSON.stringify(startedRows)).toBe(startedBefore);
+    expect(JSON.stringify(switchedRows)).toBe(switchedBefore);
+  });
+
+  it('noop の結果を使わず同じ入力で再度呼んでも結果が同じ', () => {
+    const rows: LogRow[] = [openTask1];
+    const isTargetNote = (entry: TimeLogEntry) => entry.noteLink === 'タスク1';
+
+    const first = planStartTracking(rows, start, 'タスク1', isTargetNote);
+    const second = planStartTracking(rows, start, 'タスク1', isTargetNote);
+
+    expect(first).toEqual({ kind: 'noop' });
+    expect(second).toEqual(first);
   });
 });
 

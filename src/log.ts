@@ -19,6 +19,11 @@ export type UndoLastActionResult =
   /** 最終行を削除した（開始の取り消し）。reopened は切替により再開した前タスク */
   | { kind: 'removed'; rows: LogRow[]; entry: TimeLogEntry; reopened: TimeLogEntry | null };
 
+export type StartTrackingPlan =
+  | { kind: 'noop' }
+  | { kind: 'started'; rows: LogRow[] }
+  | { kind: 'switched'; rows: LogRow[]; previous: TimeLogEntry };
+
 const HEADER_START_CELL = '開始';
 const HEADER = '| 開始 | 終了 | 分 | 対象ノート | 終了理由 |';
 const SEPARATOR = '| --- | --- | --- | --- | --- |';
@@ -159,6 +164,22 @@ export function closeOpenRowAt(
     },
   };
   return rows.map((row, i) => (i === index ? updated : row));
+}
+
+export function planStartTracking(
+  rows: LogRow[],
+  start: string,
+  noteLink: string,
+  isTargetNote: (entry: TimeLogEntry) => boolean,
+): StartTrackingPlan {
+  const openIndex = findLastOpenRowIndex(rows);
+  if (openIndex === -1) return { kind: 'started', rows: startRow(rows, start, noteLink) };
+
+  const previous = (rows[openIndex] as EntryRow).entry;
+  if (isTargetNote(previous)) return { kind: 'noop' };
+
+  const closed = closeOpenRowAt(rows, openIndex, start, true);
+  return { kind: 'switched', rows: startRow(closed, start, noteLink), previous };
 }
 
 export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {

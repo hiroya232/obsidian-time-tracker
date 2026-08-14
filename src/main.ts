@@ -6,10 +6,10 @@ import {
   findLastOpenEntryIndex,
   LogRow,
   normalizeLog,
+  planStartTracking,
   parseLogRows,
   serializeLogRows,
   serializeTimeLog,
-  startRow,
   TimeLogEntry,
   undoLastAction,
 } from './log';
@@ -187,6 +187,12 @@ export default class TimeTrackerPlugin extends Plugin {
     return this.app.metadataCache.fileToLinktext(file, sourcePath, true);
   }
 
+  private isSameNoteAs(entry: TimeLogEntry, file: TFile, logFile: TFile): boolean {
+    const resolved = this.resolveNoteFile(entry.noteLink, logFile);
+    if (resolved !== null) return resolved.path === file.path;
+    return entry.noteLink === this.noteLinkFor(file, logFile.path);
+  }
+
   /** 同一ノートへの異なるリンク表記（例: `[[Task]]` と `[[Task.md]]`）を解決先ファイル基準の表記へ統一する。解決できないリンクはそのまま扱う。 */
   private canonicalizeEntries(entries: TimeLogEntry[], logFile: TFile): TimeLogEntry[] {
     return entries.map((entry) => {
@@ -279,36 +285,31 @@ export default class TimeTrackerPlugin extends Plugin {
 
   private async startTracking(file: TFile): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
-    const entries = this.entriesOf(rows);
     const now = new Date();
     const start = formatDateTime(now);
     const noteLink = this.noteLinkFor(file, logFile.path);
 
-    let workingRows = rows;
-    const openIndex = findLastOpenEntryIndex(entries);
-    if (openIndex !== -1) {
-      const prevEntry = entries[openIndex];
-      const prevFile = this.resolveNoteFile(prevEntry.noteLink, logFile);
-      // 同じノートで開始し直しただけの場合は「別ノートへの切替」ではないため 自動 を記録しない。
-      const isSameNote = prevFile !== null && prevFile.path === file.path;
-      workingRows = closeLastOpenRow(workingRows, start, !isSameNote);
-      if (prevFile) {
-        const nextEntries = this.entriesOf(workingRows);
-        const hours = this.hoursForFile(prevFile, nextEntries, logFile);
-        // 同一ノートの開始し直しは直後に着手中を書き直すため、保留化は不要。
-        // 別の未終了行がまだ残っている場合も、そのノートは依然計測中とみなし保留にしない（実績のみ更新）。
-        if (isSameNote || this.hasOpenEntryForFile(nextEntries, prevFile, logFile)) {
-          await this.applyFrontmatterUpdates(prevFile, {
+    const plan = planStartTracking(rows, start, noteLink, (entry) =>
+      this.isSameNoteAs(entry, file, logFile),
+    );
+    if (plan.kind === 'noop') return;
+
+    if (plan.kind === 'switched') {
+      const previousFile = this.resolveNoteFile(plan.previous.noteLink, logFile);
+      if (previousFile) {
+        const planEntries = this.entriesOf(plan.rows);
+        const hours = this.hoursForFile(previousFile, planEntries, logFile);
+        if (this.hasOpenEntryForFile(planEntries, previousFile, logFile)) {
+          await this.applyFrontmatterUpdates(previousFile, {
             [this.settings.actualHoursProperty]: hours,
           });
         } else {
-          await this.applyStopFrontmatterUpdates(prevFile, hours);
+          await this.applyStopFrontmatterUpdates(previousFile, hours);
         }
       }
     }
 
-    workingRows = startRow(workingRows, start, noteLink);
-    await this.writeLog(logFile, workingRows);
+    await this.writeLog(logFile, plan.rows);
 
     const hasStartDate = Boolean(
       this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.startDateProperty],
@@ -319,7 +320,7 @@ export default class TimeTrackerPlugin extends Plugin {
     }
     await this.applyFrontmatterUpdates(file, updates, [this.settings.completeDateProperty]);
 
-    this.refreshActiveSession(this.entriesOf(workingRows));
+    this.refreshActiveSession(this.entriesOf(plan.rows));
   }
 
   // --- コマンド: 計測を停止 ---
