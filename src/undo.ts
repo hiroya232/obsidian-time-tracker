@@ -7,13 +7,22 @@ export interface UndoFrontmatterSnapshot {
   notePath: string;
   status: unknown;
   completeDate: unknown;
+  actualHours?: unknown;
 }
+
+export type UndoActionKind = 'session' | 'completion';
 
 export interface UndoHistoryEntry {
   /** undo 前のログ全文。redo でこの内容を書き戻す。 */
   logBefore: string;
+  /** undo 後のログ全文。完了操作をredoした後のundoに使う。 */
+  logAfter: string;
   /** undo によって変更された frontmatter の undo 前の値。 */
   frontmatter: UndoFrontmatterSnapshot | null;
+  /** 完了操作の実行前に戻すfrontmatter。通常のセッションundoではnull。 */
+  frontmatterBefore: UndoFrontmatterSnapshot | null;
+  /** 通常のセッション操作か、非最終行を変更し得る完了操作か。 */
+  action: UndoActionKind;
   /** undo を実行した時刻（エポックミリ秒）。 */
   undoneAt: number;
 }
@@ -51,14 +60,17 @@ export function recordUndo(
   logAfter: string,
   frontmatter: UndoFrontmatterSnapshot | null,
   undoneAt: number,
+  action: UndoActionKind = 'session',
+  frontmatterBefore: UndoFrontmatterSnapshot | null = null,
 ): UndoHistory {
   const pruned = pruneUndoHistory(history, undoneAt);
   const normalizedCurrent = normalizeLog(currentLog);
   const canContinue = pruned.entries.length > 0 && pruned.expectedLog === normalizedCurrent;
   const base = canContinue ? pruned : createUndoHistory();
-  const entries = [...base.entries, { logBefore, frontmatter, undoneAt }].slice(
-    -UNDO_HISTORY_MAX_ENTRIES,
-  );
+  const entries = [
+    ...base.entries,
+    { logBefore, logAfter, frontmatter, frontmatterBefore, action, undoneAt },
+  ].slice(-UNDO_HISTORY_MAX_ENTRIES);
 
   return {
     expectedLog: normalizeLog(logAfter),

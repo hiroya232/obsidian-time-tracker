@@ -172,4 +172,41 @@ describe('Undo履歴', () => {
     const next = recordUndo(history, variant, 'after', 'next', null, 2);
     expect(next.entries).toHaveLength(2);
   });
+
+  it('非最終行を閉じる完了操作は、redo後のundo用に前後の状態を保持する', () => {
+    const beforeFrontmatter = {
+      notePath: 'task-a.md',
+      status: '着手中',
+      completeDate: undefined,
+      actualHours: 1.5,
+    };
+    const afterFrontmatter = {
+      notePath: 'task-a.md',
+      status: '完了',
+      completeDate: '2026-08-14',
+      actualHours: 2,
+    };
+    let history = createUndoHistory();
+    history = recordUndo(
+      history,
+      'after-completion',
+      'after-completion',
+      'before-completion',
+      afterFrontmatter,
+      1,
+      'completion',
+      beforeFrontmatter,
+    );
+
+    const redone = takeRedo(history, 'before-completion', 2);
+    expect(redone.kind).toBe('ready');
+    if (redone.kind !== 'ready') return;
+    expect(redone.entry).toMatchObject({
+      action: 'completion',
+      logBefore: 'after-completion',
+      logAfter: 'before-completion',
+      frontmatter: afterFrontmatter,
+      frontmatterBefore: beforeFrontmatter,
+    });
+  });
 });

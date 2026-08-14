@@ -1,9 +1,11 @@
 import { Notice, Plugin, TFile } from 'obsidian';
 import {
   closeLastOpenRow,
+  closeOpenRowAt,
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
+  normalizeLog,
   parseLogRows,
   serializeLogRows,
   serializeTimeLog,
@@ -31,6 +33,13 @@ interface ActiveSession {
   noteLink: string;
 }
 
+interface CompletionUndoState {
+  beforeLog: string;
+  afterLog: string;
+  beforeFrontmatter: UndoFrontmatterSnapshot;
+  afterFrontmatter: UndoFrontmatterSnapshot;
+}
+
 export default class TimeTrackerPlugin extends Plugin {
   settings!: TimeTrackerSettings;
   private statusBarItem!: HTMLElement;
@@ -40,6 +49,8 @@ export default class TimeTrackerPlugin extends Plugin {
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
   private undoHistory: UndoHistory = createUndoHistory();
+  /** 完了が最終エントリ以外を変更した場合も、直後のundoで対象を復元できるよう保持する。 */
+  private lastCompletionUndo: CompletionUndoState | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -111,6 +122,7 @@ export default class TimeTrackerPlugin extends Plugin {
       this.debounceTimeoutId = null;
     }
     this.undoHistory = createUndoHistory();
+    this.lastCompletionUndo = null;
   }
 
   private async loadSettings(): Promise<void> {
@@ -129,6 +141,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
   invalidateUndoSnapshot(): void {
     this.undoHistory = createUndoHistory();
+    this.lastCompletionUndo = null;
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -182,8 +195,13 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   private hoursForFile(file: TFile, entries: TimeLogEntry[], logFile: TFile): number {
+    return this.lookupHoursForFile(file, entries, logFile) ?? 0;
+  }
+
+  /** ログに1件も記録がないノートは null を返す（実績を新規付与しないため 0 と区別する）。 */
+  private lookupHoursForFile(file: TFile, entries: TimeLogEntry[], logFile: TFile): number | null {
     const totals = aggregateByNote(this.canonicalizeEntries(entries, logFile));
-    return totals.get(this.noteLinkFor(file, logFile.path)) ?? 0;
+    return totals.get(this.noteLinkFor(file, logFile.path)) ?? null;
   }
 
   private normalizedTargetFolder(): string {
@@ -294,37 +312,134 @@ export default class TimeTrackerPlugin extends Plugin {
 
   // --- コマンド: タスクを完了 ---
 
+  /** アクティブノートに対応する未終了行を探す。ログ最下部に限らず、ノート自身の未終了行を対象にする。 */
+  private findOpenRowIndexForFile(rows: LogRow[], file: TFile, logFile: TFile): number {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      if (row.type !== 'entry' || row.entry.end !== null) continue;
+      const openFile = this.resolveNoteFile(row.entry.noteLink, logFile);
+      if (openFile !== null && openFile.path === file.path) return i;
+    }
+    return -1;
+  }
+
   private async completeTask(): Promise<void> {
-    const { file: logFile, rows } = await this.readLog();
-    const entries = this.entriesOf(rows);
-    const openIndex = findLastOpenEntryIndex(entries);
-    if (openIndex === -1) {
-      new Notice('計測中のノートはありません');
+    const file = this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice('アクティブなノートがありません');
       return;
     }
-    const target = entries[openIndex];
-    const now = new Date();
-    const closedRows = closeLastOpenRow(rows, formatDateTime(now), false);
-    await this.writeLog(logFile, closedRows);
-    const closedEntries = this.entriesOf(closedRows);
-
-    const noteFile = this.resolveNoteFile(target.noteLink, logFile);
-    if (noteFile) {
-      const hours = this.hoursForFile(noteFile, closedEntries, logFile);
-      await this.applyFrontmatterUpdates(noteFile, {
-        [this.settings.actualHoursProperty]: hours,
-        [this.settings.statusProperty]: '完了',
-        [this.settings.completeDateProperty]: formatDate(now),
-      });
+    if (file.extension !== 'md') {
+      new Notice('Markdownノートでのみ完了できます');
+      return;
     }
-    this.refreshActiveSession(closedEntries);
+
+    const { file: logFile, rows } = await this.readLog();
+    const now = new Date();
+    const logBefore = serializeLogRows(rows);
+    const beforeFrontmatter = this.frontmatterSnapshot(file);
+
+    let workingRows = rows;
+    const openRowIndex = this.findOpenRowIndexForFile(rows, file, logFile);
+    if (openRowIndex !== -1) {
+      workingRows = closeOpenRowAt(workingRows, openRowIndex, formatDateTime(now), false);
+      await this.writeLog(logFile, workingRows);
+    }
+    const workingEntries = this.entriesOf(workingRows);
+
+    const updates: Record<string, unknown> = {
+      [this.settings.statusProperty]: '完了',
+      [this.settings.completeDateProperty]: formatDate(now),
+    };
+    const hours = this.lookupHoursForFile(file, workingEntries, logFile);
+    if (hours !== null) {
+      updates[this.settings.actualHoursProperty] = hours;
+    }
+    await this.applyFrontmatterUpdates(file, updates);
+
+    this.undoHistory = createUndoHistory();
+    this.lastCompletionUndo = {
+      beforeLog: logBefore,
+      afterLog: serializeLogRows(workingRows),
+      beforeFrontmatter,
+      afterFrontmatter: {
+        notePath: file.path,
+        status: '完了',
+        completeDate: formatDate(now),
+        actualHours: hours ?? beforeFrontmatter.actualHours,
+      },
+    };
+    this.refreshActiveSession(workingEntries);
   }
 
   // --- コマンド: 直前のセッションを取り消す ---
 
+  private frontmatterSnapshot(file: TFile): UndoFrontmatterSnapshot {
+    const current = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    return {
+      notePath: file.path,
+      status: current?.[this.settings.statusProperty],
+      completeDate: current?.[this.settings.completeDateProperty],
+      actualHours: current?.[this.settings.actualHoursProperty],
+    };
+  }
+
+  private async undoCompletedTask(logFile: TFile, completion: CompletionUndoState): Promise<void> {
+    const restoredRows = parseLogRows(completion.beforeLog);
+    await this.writeLog(logFile, restoredRows);
+    const restoredEntries = this.entriesOf(restoredRows);
+
+    const noteFile = this.app.vault.getAbstractFileByPath(completion.beforeFrontmatter.notePath);
+    if (noteFile instanceof TFile) {
+      const updates: Record<string, unknown> = {};
+      const removeKeys: string[] = [];
+      if (completion.beforeFrontmatter.status === undefined) {
+        removeKeys.push(this.settings.statusProperty);
+      } else {
+        updates[this.settings.statusProperty] = completion.beforeFrontmatter.status;
+      }
+      if (completion.beforeFrontmatter.completeDate === undefined) {
+        removeKeys.push(this.settings.completeDateProperty);
+      } else {
+        updates[this.settings.completeDateProperty] = completion.beforeFrontmatter.completeDate;
+      }
+      if (Object.prototype.hasOwnProperty.call(completion.beforeFrontmatter, 'actualHours')) {
+        if (completion.beforeFrontmatter.actualHours === undefined) {
+          removeKeys.push(this.settings.actualHoursProperty);
+        } else {
+          updates[this.settings.actualHoursProperty] = completion.beforeFrontmatter.actualHours;
+        }
+      }
+      await this.applyFrontmatterUpdates(noteFile, updates, removeKeys);
+    }
+
+    this.undoHistory = recordUndo(
+      this.undoHistory,
+      completion.afterLog,
+      completion.afterLog,
+      completion.beforeLog,
+      completion.afterFrontmatter,
+      Date.now(),
+      'completion',
+      completion.beforeFrontmatter,
+    );
+    this.lastCompletionUndo = null;
+    this.refreshActiveSession(restoredEntries);
+    new Notice(`「${completion.beforeFrontmatter.notePath}」の完了を取り消しました`);
+  }
+
   private async undoLastSessionCommand(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
     const logBefore = serializeLogRows(rows);
+    if (
+      this.lastCompletionUndo &&
+      normalizeLog(logBefore) === normalizeLog(this.lastCompletionUndo.afterLog)
+    ) {
+      const completion = this.lastCompletionUndo;
+      await this.undoCompletedTask(logFile, completion);
+      return;
+    }
+    this.lastCompletionUndo = null;
     const result = undoLastAction(rows);
     if (result.kind === 'none') {
       new Notice('取り消す操作がありません');
@@ -445,10 +560,31 @@ export default class TimeTrackerPlugin extends Plugin {
         } else {
           updates[this.settings.completeDateProperty] = result.entry.frontmatter.completeDate;
         }
+        if (Object.prototype.hasOwnProperty.call(result.entry.frontmatter, 'actualHours')) {
+          if (result.entry.frontmatter.actualHours === undefined) {
+            removeKeys.push(this.settings.actualHoursProperty);
+          } else {
+            updates[this.settings.actualHoursProperty] = result.entry.frontmatter.actualHours;
+          }
+        }
         await this.applyFrontmatterUpdates(abstractFile, updates, removeKeys);
       }
     }
 
+    if (
+      result.entry.action === 'completion' &&
+      result.entry.frontmatter &&
+      result.entry.frontmatterBefore
+    ) {
+      this.lastCompletionUndo = {
+        beforeLog: result.entry.logAfter,
+        afterLog: result.entry.logBefore,
+        beforeFrontmatter: result.entry.frontmatterBefore,
+        afterFrontmatter: result.entry.frontmatter,
+      };
+    } else {
+      this.lastCompletionUndo = null;
+    }
     this.undoHistory = result.history;
     new Notice('取り消しをやり直しました');
   }

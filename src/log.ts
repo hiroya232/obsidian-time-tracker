@@ -132,10 +132,15 @@ function findLastOpenRowIndex(rows: LogRow[]): number {
   return -1;
 }
 
-export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
-  const index = findLastOpenRowIndex(rows);
-  if (index === -1) return rows;
-  const target = rows[index] as EntryRow;
+/** 指定した行インデックスの未終了行を終了させる。対象が未終了のエントリ行でなければ何もしない。 */
+export function closeOpenRowAt(
+  rows: LogRow[],
+  index: number,
+  end: string,
+  autoSwitched: boolean,
+): LogRow[] {
+  const target = rows[index];
+  if (!target || target.type !== 'entry' || target.entry.end !== null) return rows;
   const updated: LogRow = {
     type: 'entry',
     entry: {
@@ -146,6 +151,12 @@ export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: bool
     },
   };
   return rows.map((row, i) => (i === index ? updated : row));
+}
+
+export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
+  const index = findLastOpenRowIndex(rows);
+  if (index === -1) return rows;
+  return closeOpenRowAt(rows, index, end, autoSwitched);
 }
 
 export function findLastOpenEntryIndex(entries: TimeLogEntry[]): number {

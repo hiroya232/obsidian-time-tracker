@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   closeLastOpenRow,
+  closeOpenRowAt,
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
@@ -346,6 +347,66 @@ describe('closeLastOpenRow', () => {
       },
     ];
     expect(closeLastOpenRow(rows, '2026-08-09 10:00', false)).toEqual(rows);
+  });
+});
+
+describe('closeOpenRowAt', () => {
+  it('指定インデックスの未終了行が最下部でなくても終了させる', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const closed = closeOpenRowAt(rows, 0, '2026-08-09 09:30', false);
+    expect(closed[0]).toEqual({
+      type: 'entry',
+      entry: {
+        start: '2026-08-09 09:00',
+        end: '2026-08-09 09:30',
+        minutes: 30,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
+    expect(closed[1]).toEqual(rows[1]);
+  });
+
+  it('指定インデックスが既に終了済みの行なら何もしない', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 09:30',
+          minutes: 30,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
+    ];
+    expect(closeOpenRowAt(rows, 0, '2026-08-09 10:00', false)).toEqual(rows);
+  });
+
+  it('指定インデックスが raw 行なら何もしない', () => {
+    const rows: LogRow[] = [{ type: 'raw', line: '| broken | row |' }];
+    expect(closeOpenRowAt(rows, 0, '2026-08-09 10:00', false)).toEqual(rows);
   });
 });
 
