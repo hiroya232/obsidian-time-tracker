@@ -16,6 +16,7 @@ import {
 import { aggregateByNote } from './aggregate';
 import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
 import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
+import { pausedStatusFor, STATUS_COMPLETED, STATUS_IN_PROGRESS } from './status';
 import {
   createUndoHistory,
   pruneUndoHistory,
@@ -204,6 +205,14 @@ export default class TimeTrackerPlugin extends Plugin {
     return totals.get(this.noteLinkFor(file, logFile.path)) ?? null;
   }
 
+  /** 指定ノートに対応する未終了行がまだ残っているかを調べる。多重開始などの異常系で他の未終了行が残っている間は、そのノートを依然計測中とみなし保留にしない判定に使う。 */
+  private hasOpenEntryForFile(entries: TimeLogEntry[], file: TFile, logFile: TFile): boolean {
+    return entries.some(
+      (entry) =>
+        entry.end === null && this.resolveNoteFile(entry.noteLink, logFile)?.path === file.path,
+    );
+  }
+
   private async applyFrontmatterUpdates(
     file: TFile,
     updates: Record<string, unknown>,
@@ -211,10 +220,39 @@ export default class TimeTrackerPlugin extends Plugin {
   ): Promise<void> {
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
       for (const [key, value] of Object.entries(updates)) {
-        frontmatter[key] = value;
+        // ステータスプロパティがリスト型（配列）の場合、文字列定数を書く箇所でも要素数1の配列という形を保つ。
+        // undo/redoの復元のように既にスナップショットの形（配列を含む）で渡された値はそのまま書く。
+        if (
+          key === this.settings.statusProperty &&
+          Array.isArray(frontmatter[key]) &&
+          typeof value === typeof ''
+        ) {
+          frontmatter[key] = [value];
+        } else {
+          frontmatter[key] = value;
+        }
       }
       for (const key of removeKeys) {
         delete frontmatter[key];
+      }
+    });
+  }
+
+  /**
+   * 停止したノートの frontmatter を更新する。実績は常に、ステータスは着手中だったときだけ保留にする。
+   * ステータスの判定は processFrontMatter のコールバック内で行う。metadataCache は書き込み直後の
+   * 反映に遅延があり、直前の開始・完了操作の値を読み落として誤判定する可能性があるため。
+   */
+  private async applyStopFrontmatterUpdates(file: TFile, hours: number): Promise<void> {
+    await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+      frontmatter[this.settings.actualHoursProperty] = hours;
+      const currentStatus = frontmatter[this.settings.statusProperty];
+      const paused = pausedStatusFor(currentStatus);
+      if (paused !== null) {
+        // ステータスプロパティがリスト型の場合、要素数1の配列という形を保ったまま書き戻す。
+        frontmatter[this.settings.statusProperty] = Array.isArray(currentStatus)
+          ? [paused]
+          : paused;
       }
     });
   }
@@ -255,10 +293,17 @@ export default class TimeTrackerPlugin extends Plugin {
       const isSameNote = prevFile !== null && prevFile.path === file.path;
       workingRows = closeLastOpenRow(workingRows, start, !isSameNote);
       if (prevFile) {
-        const hours = this.hoursForFile(prevFile, this.entriesOf(workingRows), logFile);
-        await this.applyFrontmatterUpdates(prevFile, {
-          [this.settings.actualHoursProperty]: hours,
-        });
+        const nextEntries = this.entriesOf(workingRows);
+        const hours = this.hoursForFile(prevFile, nextEntries, logFile);
+        // 同一ノートの開始し直しは直後に着手中を書き直すため、保留化は不要。
+        // 別の未終了行がまだ残っている場合も、そのノートは依然計測中とみなし保留にしない（実績のみ更新）。
+        if (isSameNote || this.hasOpenEntryForFile(nextEntries, prevFile, logFile)) {
+          await this.applyFrontmatterUpdates(prevFile, {
+            [this.settings.actualHoursProperty]: hours,
+          });
+        } else {
+          await this.applyStopFrontmatterUpdates(prevFile, hours);
+        }
       }
     }
 
@@ -268,11 +313,11 @@ export default class TimeTrackerPlugin extends Plugin {
     const hasStartDate = Boolean(
       this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.startDateProperty],
     );
-    const updates: Record<string, unknown> = { [this.settings.statusProperty]: '着手中' };
+    const updates: Record<string, unknown> = { [this.settings.statusProperty]: STATUS_IN_PROGRESS };
     if (!hasStartDate) {
       updates[this.settings.startDateProperty] = formatDate(now);
     }
-    await this.applyFrontmatterUpdates(file, updates);
+    await this.applyFrontmatterUpdates(file, updates, [this.settings.completeDateProperty]);
 
     this.refreshActiveSession(this.entriesOf(workingRows));
   }
@@ -295,7 +340,14 @@ export default class TimeTrackerPlugin extends Plugin {
     const noteFile = this.resolveNoteFile(target.noteLink, logFile);
     if (noteFile) {
       const hours = this.hoursForFile(noteFile, closedEntries, logFile);
-      await this.applyFrontmatterUpdates(noteFile, { [this.settings.actualHoursProperty]: hours });
+      if (this.hasOpenEntryForFile(closedEntries, noteFile, logFile)) {
+        // 同一ノートの別の未終了行がまだ残っている場合、そのノートは依然計測中とみなし保留にしない。
+        await this.applyFrontmatterUpdates(noteFile, {
+          [this.settings.actualHoursProperty]: hours,
+        });
+      } else {
+        await this.applyStopFrontmatterUpdates(noteFile, hours);
+      }
     }
     this.refreshActiveSession(closedEntries);
   }
@@ -338,7 +390,7 @@ export default class TimeTrackerPlugin extends Plugin {
     const workingEntries = this.entriesOf(workingRows);
 
     const updates: Record<string, unknown> = {
-      [this.settings.statusProperty]: '完了',
+      [this.settings.statusProperty]: STATUS_COMPLETED,
       [this.settings.completeDateProperty]: formatDate(now),
     };
     const hours = this.lookupHoursForFile(file, workingEntries, logFile);
@@ -354,7 +406,7 @@ export default class TimeTrackerPlugin extends Plugin {
       beforeFrontmatter,
       afterFrontmatter: {
         notePath: file.path,
-        status: '完了',
+        status: STATUS_COMPLETED,
         completeDate: formatDate(now),
         actualHours: hours ?? beforeFrontmatter.actualHours,
       },
@@ -440,6 +492,8 @@ export default class TimeTrackerPlugin extends Plugin {
     if (result.kind === 'reopened') {
       const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
       if (noteFile) {
+        // metadataCache は直前の停止操作の反映が遅延する可能性があるが、undo/redoの操作間隔なら
+        // 実用上問題にならないため許容する（停止本体の判定はprocessFrontMatter内で行い遅延を避けている）。
         const current = this.app.metadataCache.getFileCache(noteFile)?.frontmatter;
         frontmatter = {
           notePath: noteFile.path,
@@ -459,7 +513,7 @@ export default class TimeTrackerPlugin extends Plugin {
           noteFile,
           {
             [this.settings.actualHoursProperty]: this.hoursForFile(noteFile, newEntries, logFile),
-            [this.settings.statusProperty]: '着手中',
+            [this.settings.statusProperty]: STATUS_IN_PROGRESS,
           },
           [this.settings.completeDateProperty],
         );
@@ -477,12 +531,14 @@ export default class TimeTrackerPlugin extends Plugin {
       if (result.reopened) {
         const reopenedFile = this.resolveNoteFile(result.reopened.noteLink, logFile);
         if (reopenedFile && reopenedFile.path !== removedFile?.path) {
+          // 自動切替前のノートの計測が再開するため、保留のままにせず着手中へ戻す。
           await this.applyFrontmatterUpdates(reopenedFile, {
             [this.settings.actualHoursProperty]: this.hoursForFile(
               reopenedFile,
               newEntries,
               logFile,
             ),
+            [this.settings.statusProperty]: STATUS_IN_PROGRESS,
           });
         }
       }
