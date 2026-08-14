@@ -217,18 +217,32 @@ Obsidian は `main.js` をプラグイン有効化時に一度読むだけのた
 | 対象判定 | プラグインフォルダに `.git` または `.hotreload` があれば自動的に対象。設定ファイル不要 |
 | 副次効果 | ビルドが壊れて読み込みに失敗した後も、保存し直せば再度有効化を試みる |
 
-### 6.2 シンボリックリンクはディレクトリ単位にする
+### 6.2 シンボリックリンクはディレクトリ単位にする（Hot-Reload 利用時）
 
 > [!warning]
 > Hot-Reload は**ファイルのシンボリックリンクをサポートしない**（ディレクトリのリンクは動作する）。`main.js` だけをリンクする構成にすると変更が検知されない。
 
 ```
-検証vault/.obsidian/plugins/time-tracker  →(ディレクトリsymlink)→  ~/dev/obsidian-time-tracker/
+検証vault/.obsidian/plugins/time-tracker  →(ディレクトリsymlink)→  リポジトリルート
 ```
 
 リポジトリルートを指せば `.git` がその場にあるため、`.hotreload` ファイルの作成は不要。
 
-Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**採用できない**。ビルドはコンテナ内で走る一方、vault はホスト側にありコンテナにマウントされていないため（7. 環境上の制約）。
+Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `verify-vault` だけは bind mount の範囲に含まれるが、worktree 切替時は次項の相対ファイルリンクと手動再読み込みを使う。
+
+### 6.2.1 worktree 切替用のファイルリンク（手動再読み込み）
+
+worktree 間で検証対象を切り替えるときだけ、`verify-vault/.obsidian/plugins/time-tracker` 配下の次の3成果物をファイル単位のシンボリックリンクにする。
+
+```text
+main.js       → ../../../../.wt/<worktree名>/main.js
+manifest.json → ../../../../.wt/<worktree名>/manifest.json
+styles.css    → ../../../../.wt/<worktree名>/styles.css
+```
+
+ここでの `../../../../` は、`verify-vault/.obsidian/plugins/time-tracker` からリポジトリルートへ戻る相対階層である。リポジトリの bind mount（[`.devcontainer/compose.yaml`](../.devcontainer/compose.yaml)）によってコンテナ側で生成した成果物も同じ相対階層でホストから解決できるため、環境固有の絶対リンクは使わない。
+
+このファイルリンク構成は Hot-Reload 用ではなく、**リンク切替後に Obsidian を手動で再読み込みするための構成**である。Hot-Reload はファイルリンクをサポートしないため、通常の開発では 6.2 のディレクトリリンクへ戻す。具体的な切替コマンドと main へ戻す手順は [AGENTS.md](../AGENTS.md) を参照する。
 
 ### 6.3 `onunload()` の後始末が試される
 
