@@ -16,7 +16,6 @@ import {
 import { aggregateByNote } from './aggregate';
 import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
 import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
-import { OutsideFolderModal } from './outside-folder-modal';
 import {
   createUndoHistory,
   pruneUndoHistory,
@@ -25,6 +24,7 @@ import {
   UndoFrontmatterSnapshot,
   UndoHistory,
 } from './undo';
+import { isWithinTargetFolder, normalizeTargetFolder } from './target-folder';
 
 const DEBOUNCE_MS = 4000;
 
@@ -204,11 +204,6 @@ export default class TimeTrackerPlugin extends Plugin {
     return totals.get(this.noteLinkFor(file, logFile.path)) ?? null;
   }
 
-  private normalizedTargetFolder(): string {
-    const folder = this.settings.targetFolder;
-    return folder.endsWith('/') ? folder : `${folder}/`;
-  }
-
   private async applyFrontmatterUpdates(
     file: TFile,
     updates: Record<string, unknown>,
@@ -236,20 +231,15 @@ export default class TimeTrackerPlugin extends Plugin {
       new Notice('Markdownノートでのみ計測できます');
       return;
     }
+    const folder = normalizeTargetFolder(this.settings.targetFolder);
+    if (!isWithinTargetFolder(file.path, folder)) {
+      new Notice(`${folder} 配下のノートでのみ計測を開始できます`);
+      return;
+    }
     await this.startTracking(file);
   }
 
   private async startTracking(file: TFile): Promise<void> {
-    if (!file.path.startsWith(this.normalizedTargetFolder())) {
-      new OutsideFolderModal(this.app, this.settings.targetFolder, () => {
-        void this.enqueue(() => this.startTrackingConfirmed(file));
-      }).open();
-      return;
-    }
-    await this.startTrackingConfirmed(file);
-  }
-
-  private async startTrackingConfirmed(file: TFile): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
     const entries = this.entriesOf(rows);
     const now = new Date();
@@ -610,6 +600,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
     // ログから行が消えたノート（手修正で削除された等）は 実績 を 0 に巻き戻す。
     // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体のfrontmatterキャッシュを確認する。
+    // この走査は意図的に vault 全体であり targetFolder とは独立（対象フォルダ外に紛れたノートの実績も巻き戻せるようにするため）。
     for (const file of this.app.vault.getMarkdownFiles()) {
       if (currentNotePaths.has(file.path)) continue;
       const current = this.app.metadataCache.getFileCache(file)?.frontmatter?.[

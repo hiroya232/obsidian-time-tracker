@@ -42,13 +42,17 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
       }),
     );
 
-    new Setting(containerEl).setName('対象フォルダ').addText((text) =>
-      text.setValue(this.plugin.settings.targetFolder).onChange(async (value) => {
-        this.plugin.settings.targetFolder = value.trim() || DEFAULT_SETTINGS.targetFolder;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
+    new Setting(containerEl)
+      .setName('対象フォルダ')
+      .setDesc('このフォルダ配下のノートでのみ計測を開始できます。空にすると制限しません。')
+      .addText((text) =>
+        text.setValue(this.plugin.settings.targetFolder).onChange(async (value) => {
+          // 空文字は「制限しない」という意味を持つ設定値のため、他の項目と異なりデフォルト値へのフォールバックを行わない。
+          this.plugin.settings.targetFolder = value.trim();
+          this.plugin.invalidateUndoSnapshot();
+          await this.plugin.saveSettings();
+        }),
+      );
 
     new Setting(containerEl).setName('最大セッション長（分）').addText((text) =>
       text.setValue(String(this.plugin.settings.maxSessionMinutes)).onChange(async (value) => {
