@@ -10,8 +10,8 @@ describe('pausedStatusFor', () => {
     expect(pausedStatusFor(STATUS_COMPLETED)).toBeNull();
   });
 
-  it('未着手なら上書きしない', () => {
-    expect(pausedStatusFor('未着手')).toBeNull();
+  it('Backlogなら上書きしない', () => {
+    expect(pausedStatusFor('Backlog')).toBeNull();
   });
 
   it('既に保留なら上書きしない', () => {

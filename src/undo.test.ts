@@ -29,7 +29,7 @@ describe('Undo履歴', () => {
       'state-2',
       {
         notePath: 'task.md',
-        status: '完了',
+        status: 'Done',
         completeDate: '2026-08-14',
       },
       1,
@@ -41,7 +41,7 @@ describe('Undo履歴', () => {
       'state-1',
       {
         notePath: 'task.md',
-        status: '着手中',
+        status: 'Doing',
         completeDate: undefined,
       },
       2,
@@ -60,7 +60,7 @@ describe('Undo履歴', () => {
     expect(second.entry.logBefore).toBe('state-2');
     expect(second.entry.frontmatter).toEqual({
       notePath: 'task.md',
-      status: '着手中',
+      status: 'Doing',
       completeDate: undefined,
     });
 
@@ -70,7 +70,7 @@ describe('Undo履歴', () => {
     expect(third.entry.logBefore).toBe('state-3');
     expect(third.entry.frontmatter).toEqual({
       notePath: 'task.md',
-      status: '完了',
+      status: 'Done',
       completeDate: '2026-08-14',
     });
     expect(third.history).toEqual(createUndoHistory());
@@ -176,13 +176,13 @@ describe('Undo履歴', () => {
   it('非最終行を閉じる完了操作は、redo後のundo用に前後の状態を保持する', () => {
     const beforeFrontmatter = {
       notePath: 'task-a.md',
-      status: '着手中',
+      status: 'Doing',
       completeDate: undefined,
       actualHours: 1.5,
     };
     const afterFrontmatter = {
       notePath: 'task-a.md',
-      status: '完了',
+      status: 'Done',
       completeDate: '2026-08-14',
       actualHours: 2,
     };

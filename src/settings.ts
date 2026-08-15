@@ -15,10 +15,10 @@ export const DEFAULT_SETTINGS: TimeTrackerSettings = {
   logFilePath: 'time-log.md',
   targetFolder: '_Tasks/',
   maxSessionMinutes: 180,
-  actualHoursProperty: '実績',
-  statusProperty: 'ステータス',
-  startDateProperty: '着手日',
-  completeDateProperty: '完了日',
+  actualHoursProperty: 'actual_workload',
+  statusProperty: 'status',
+  startDateProperty: 'start_date',
+  completeDateProperty: 'completion_date',
 };
 
 export class TimeTrackerSettingTab extends PluginSettingTab {

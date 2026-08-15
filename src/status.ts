@@ -1,6 +1,6 @@
-export const STATUS_IN_PROGRESS = '着手中';
-export const STATUS_PAUSED = '保留';
-export const STATUS_COMPLETED = '完了';
+export const STATUS_IN_PROGRESS = 'Doing';
+export const STATUS_PAUSED = 'Paused';
+export const STATUS_COMPLETED = 'Done';
 
 /** リスト型プロパティ（要素数1の配列）はスカラーとして扱う。それ以外の配列は非対応として扱う。 */
 function unwrapSingleItemList(value: unknown): unknown {
