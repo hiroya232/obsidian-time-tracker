@@ -2,7 +2,7 @@
   "name": "obsidian-time-tracker",
   "version": "1.0.0",
   "description": "ノート単位で作業時間を計測・記録する Obsidian プラグイン",
-  "main": "main.js",
+  "main": "dist/main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",

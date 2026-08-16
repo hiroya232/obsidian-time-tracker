@@ -5,7 +5,7 @@ import obsidianmd from 'eslint-plugin-obsidianmd';
 export default defineConfig([
   {
     // verify-vault はローカル動作確認専用のシンボリックリンクを含む（Git追跡対象外、AGENTS.md参照）
-    ignores: ['main.js', 'node_modules/**', 'apm_modules/**', 'verify-vault/**'],
+    ignores: ['dist/**', 'node_modules/**', 'apm_modules/**', 'verify-vault/**'],
   },
   ...obsidianmd.configs.recommended,
   {

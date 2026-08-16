@@ -15,9 +15,7 @@ apm_modules/
 .github/instructions/
 
 # obsidian-time-tracker build artifacts
-main.js
-*.js.map
-data.json
+dist/
 
 # obsidian-time-tracker 検証用vault（ローカル動作確認専用、Git追跡対象外）
 verify-vault/

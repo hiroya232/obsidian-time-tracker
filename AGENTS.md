@@ -64,17 +64,21 @@ devcontainer up --workspace-folder .
 ⚠️ **本番 vault（`~/obsidian`）を動作確認に使わない。** frontmatter を書き換えるプラグインのため、バグで既存ノートを破壊するリスクがある。MVP が安定するまでは検証用の別 vault で確認する。
 
 1. リポジトリ内に検証用 vault（`verify-vault/`）を新規に作る（Git 管理外）
-2. 検証 vault の `.obsidian/plugins/time-tracker` を、リポジトリルートへの**ディレクトリ**シンボリックリンクにする
+2. 検証 vault の `.obsidian/plugins/time-tracker` を、`dist/` への**ディレクトリ**シンボリックリンクにする
    - コンテナ内でビルドした成果物は bind mount 経由でホストにも現れるため、リンク先はコンテナとホストの両方で解決できる相対パスにする
    - ⚠️ `main.js` 単体のようなファイル単位のリンクにしない。Hot-Reload が変更を検知できない（[docs/tech-stack.md](docs/tech-stack.md) 6.2）
-3. 検証 vault に [Hot-Reload](https://github.com/pjeby/hot-reload) を入れる。リンク先に `.git` があるため自動で対象になり、ビルドのたびにプラグインが再読み込みされる
+3. 検証 vault に [Hot-Reload](https://github.com/pjeby/hot-reload) を入れる。リンク先の `dist/` には `.git` が無いため、`dist/.hotreload` を空ファイルで作成して対象判定を通す（[docs/tech-stack.md](docs/tech-stack.md) 6.2）。作成後はビルドのたびにプラグインが再読み込みされる
 4. [docs/spec.md](docs/spec.md) の「受け入れ基準」を上から順に確認する
 
 ブラウザ操作が必要な場面では [agent-browser](https://agent-browser.dev/) を使う（`~/dev/CLAUDE.md` 準拠）。
 
 ### worktree の成果物を検証 vault へ反映する
 
-Hot-Reload のディレクトリリンク構成と、worktree を切り替えるための3ファイルリンク構成は併用しない。後者は**手動再読み込み用**であり、対象 worktree の成果物を比較・検証するときだけ使う。以下は、`verify-vault/.obsidian/plugins/time-tracker` が実ディレクトリで、`main.js`・`manifest.json`・`styles.css` が既存のシンボリックリンクであることを前提とする。
+`verify-vault/.obsidian/plugins/time-tracker` は `dist/` へのディレクトリシンボリックリンクである（[docs/tech-stack.md](docs/tech-stack.md) 6.2）。worktree 間の切替はリンク先を張り替えるだけでよい。
+
+⚠️ **`data.json`（プラグイン設定）は `dist/` に同居するため、worktree を切り替えるとリンク先の `dist/data.json` に切り替わり、設定も一緒に変わる。** `logFilePath` や `targetFolder` を検証用にカスタマイズしている場合、worktree 切替後は各 `dist/data.json` を手動でそろえるか、切替のたびに設定タブで入力し直す。
+
+⚠️ **`time-tracker` が既にシンボリックリンクであることを確認してから実行する。** `ln -sfn` は既存のシンボリックリンクなら置き換えられるが、実ディレクトリの場合はその中に入れ子でリンクを作ってしまい、切替が黙って失敗する。`test -L time-tracker` が失敗する場合は、上の「検証 vault を使う」手順2のとおりディレクトリシンボリックリンクへ作り直してから進める。
 
 対象 worktree の名前を `WORKTREE_NAME` に入れ、リポジトリルートで次を実行する。
 
@@ -85,45 +89,26 @@ WORKTREE_NAME="<worktree名>"
 cd ".wt/$WORKTREE_NAME"
 npm run build
 for artifact in main.js manifest.json styles.css; do
-  test -f "$artifact"
+  test -f "dist/$artifact"
 done
 
-cd ../../verify-vault/.obsidian/plugins/time-tracker
-for artifact in main.js manifest.json styles.css; do
-  test -L "$artifact"
-  readlink "$artifact"
-done
-
-for artifact in main.js manifest.json styles.css; do
-  unlink "$artifact"
-  ln -s "../../../../.wt/$WORKTREE_NAME/$artifact" "$artifact"
-done
-
-for artifact in main.js manifest.json styles.css; do
-  readlink "$artifact"
-  test -f "$artifact"
-done
+cd ../../verify-vault/.obsidian/plugins
+test -L time-tracker
+ln -sfn "../../../.wt/$WORKTREE_NAME/dist" time-tracker
+readlink time-tracker
+test -f time-tracker/main.js
 ```
 
-`../../../../.wt/<worktree名>/<成果物>` は、`verify-vault/.obsidian/plugins/time-tracker` から見た相対リンク先である。`readlink` で3リンクが対象 worktree を指し、`test -f` で実体を解決できることを確認してから、macOS ホストの Obsidian で `verify-vault` を開く。Hot-Reload はファイルリンクを監視しないため、time-tracker を無効化→有効化するか、Obsidian を再起動してから受け入れ基準を確認する。
+`../../../.wt/<worktree名>/dist` は、`verify-vault/.obsidian/plugins` から見た相対リンク先である。`readlink` でリンクが対象 worktree の `dist/` を指し、`test -f` で実体を解決できることを確認してから、macOS ホストの Obsidian で `verify-vault` を開く。Hot-Reload 未導入のため、time-tracker を無効化→有効化するか、Obsidian を再起動してから受け入れ基準を確認する。
 
 main の成果物へ戻す場合は、同じディレクトリで次を実行する。
 
 ```bash
 set -eu
-for artifact in main.js manifest.json styles.css; do
-  test -f "../../../../$artifact"
-done
-
-for artifact in main.js manifest.json styles.css; do
-  unlink "$artifact"
-  ln -s "../../../../$artifact" "$artifact"
-done
-
-for artifact in main.js manifest.json styles.css; do
-  readlink "$artifact"
-  test -f "$artifact"
-done
+test -L time-tracker
+ln -sfn ../../../dist time-tracker
+readlink time-tracker
+test -f time-tracker/main.js
 ```
 
 ⚠️ `time-log.md` は作業記録の唯一の正本であり、リンク切り替えの対象ではない。削除・初期化しない。

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import esbuild from 'esbuild';
 import process from 'process';
 import builtins from 'builtin-modules';
@@ -10,11 +11,17 @@ if you want to view the source, please visit the github repository of this plugi
 
 const prod = process.argv[2] === 'production';
 
+const outdir = 'dist';
+
+// dist/ は丸ごと削除しない（Obsidian が書く data.json が同居するため）
+fs.mkdirSync(outdir, { recursive: true });
+fs.copyFileSync('manifest.json', `${outdir}/manifest.json`);
+
 const context = await esbuild.context({
   banner: {
     js: banner,
   },
-  entryPoints: ['src/main.ts'],
+  entryPoints: ['src/main.ts', 'src/styles.css'],
   bundle: true,
   external: [
     'obsidian',
@@ -37,7 +44,8 @@ const context = await esbuild.context({
   logLevel: 'info',
   sourcemap: prod ? false : 'inline',
   treeShaking: true,
-  outfile: 'main.js',
+  outdir,
+  loader: { '.css': 'copy' },
   minify: prod,
 });
 

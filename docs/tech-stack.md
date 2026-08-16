@@ -28,7 +28,7 @@
 | --- | --- |
 | TypeScript | 公式が型定義 `obsidian.d.ts` を配布しており、代替の現実的な選択肢がない |
 | esbuild | 公式サンプルプラグインが `esbuild.config.mjs` を採用。0.x 系のため完全固定する（5.3） |
-| 出力形式 | `main.js` / `manifest.json` / `styles.css` の3点。Obsidian 側の仕様であり変更不可 |
+| 出力形式 | `main.js` / `manifest.json` / `styles.css` の3点。Obsidian 側の仕様であり変更不可。ビルド成果物は `dist/` に集約する（6.4） |
 | モジュール形式 | `main.js` は **CJS**。`obsidian` / `electron` / Node 組み込みは external にしてバンドルしない |
 | Node.js | Obsidian 公式の要求は v18 以上。どの版を使うかは「5. 依存バージョンの固定方針」で判断する |
 
@@ -223,30 +223,30 @@ Obsidian は `main.js` をプラグイン有効化時に一度読むだけのた
 > Hot-Reload は**ファイルのシンボリックリンクをサポートしない**（ディレクトリのリンクは動作する）。`main.js` だけをリンクする構成にすると変更が検知されない。
 
 ```
-検証vault/.obsidian/plugins/time-tracker  →(ディレクトリsymlink)→  リポジトリルート
+検証vault/.obsidian/plugins/time-tracker  →(ディレクトリsymlink)→  dist/
 ```
 
-リポジトリルートを指せば `.git` がその場にあるため、`.hotreload` ファイルの作成は不要。
+`dist/` はビルド成果物（`main.js` / `manifest.json` / `styles.css`）に加え、Obsidian が書く `data.json` も同居する自己完結したディレクトリである（6.4）。worktree 検証時もこのリンク先を張り替えるだけでよく、ファイル単位のリンクへの切替は不要（[AGENTS.md](../AGENTS.md) 参照）。
 
-Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `verify-vault` だけは bind mount の範囲に含まれるが、worktree 切替時は次項の相対ファイルリンクと手動再読み込みを使う。
+`dist/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `dist/.hotreload` を空ファイルで作成し、対象判定を通す（[AGENTS.md](../AGENTS.md) 参照）。`dist/` はビルドのたびに丸ごと削除しないため（6.4）、一度作成すれば再ビルドで消えない。
 
-### 6.2.1 worktree 切替用のファイルリンク（手動再読み込み）
-
-worktree 間で検証対象を切り替えるときだけ、`verify-vault/.obsidian/plugins/time-tracker` 配下の次の3成果物をファイル単位のシンボリックリンクにする。
-
-```text
-main.js       → ../../../../.wt/<worktree名>/main.js
-manifest.json → ../../../../.wt/<worktree名>/manifest.json
-styles.css    → ../../../../.wt/<worktree名>/styles.css
-```
-
-ここでの `../../../../` は、`verify-vault/.obsidian/plugins/time-tracker` からリポジトリルートへ戻る相対階層である。リポジトリの bind mount（[`.devcontainer/compose.yaml`](../.devcontainer/compose.yaml)）によってコンテナ側で生成した成果物も同じ相対階層でホストから解決できるため、環境固有の絶対リンクは使わない。
-
-このファイルリンク構成は Hot-Reload 用ではなく、**リンク切替後に Obsidian を手動で再読み込みするための構成**である。Hot-Reload はファイルリンクをサポートしないため、通常の開発では 6.2 のディレクトリリンクへ戻す。具体的な切替コマンドと main へ戻す手順は [AGENTS.md](../AGENTS.md) を参照する。
+Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `verify-vault` だけは bind mount の範囲に含まれる。
 
 ### 6.3 `onunload()` の後始末が試される
 
 disable → enable が繰り返されるため、`onunload()` での片付けが不十分だと多重登録が起きる。本プラグインはステータスバーの経過時間タイマー（[spec.md](spec.md) 2.5）とログのファイル監視（[spec.md](spec.md) 2.2）を持つため要注意だが、裏を返せば**リークが開発中に早期に露見する**利点でもある。
+
+### 6.4 ビルド成果物を `dist/` に集約する
+
+`main.js` / `styles.css` は `src/main.ts` / `src/styles.css` から esbuild が生成し `dist/` に出力する（[`esbuild.config.mjs`](../esbuild.config.mjs)）。`manifest.json` だけは次の理由でリポジトリルートに正本を置き、ビルド時に `dist/manifest.json` へ実ファイルとしてコピーする。
+
+| 項目 | 決定 | 根拠 |
+| --- | --- | --- |
+| `manifest.json` の置き場所 | ルート据え置き | `package.json` / `tsconfig.json` と同じリポジトリレベルのメタデータであり、`src/` の実装ファイルとは性質が異なる。加えて `eslint-plugin-obsidianmd` が `fs.readFileSync("manifest.json")` と cwd 決め打ちで読むため（`node_modules/eslint-plugin-obsidianmd/dist/lib/manifest.js:8`）、移動すると読み込みに失敗する |
+| `dist/manifest.json` の実体 | symlink ではなく実ファイル | `dist/` の外へ出るリンクが1本でもあると `cp -R` / `rsync` / `zip` での持ち出しが壊れ、「配布されるプラグインフォルダと同一内容の自己完結したディレクトリ」という `dist/` の目的を損なう。手書きの正本はルートの1つだけなので二重管理にはならない |
+| `dist/` のクリーン | ビルドのたびに丸ごと削除しない | Obsidian の `saveData()`（`src/main.ts`）が書く `data.json` が `dist/` に同居するため。削除するとビルドのたびに検証 vault 側の設定が消える |
+
+`manifest.json` の実装への反映はビルド開始時の1回のみ（`esbuild.config.mjs` 冒頭で `fs.copyFileSync` を実行）。`npm run dev`（watch）起動中に編集した場合は再起動が必要になるが、5 のとおり運用上 `version` はバンプしないため編集頻度は事実上ゼロであり、既知の制約として許容する。
 
 ---
 
