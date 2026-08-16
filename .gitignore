@@ -19,3 +19,6 @@ dist/
 
 # obsidian-time-tracker 検証用vault（ローカル動作確認専用、Git追跡対象外）
 verify-vault/
+
+# obsidian-time-tracker worktree（AGENTS.md の worktree 運用規約、Git追跡対象外）
+.wt/

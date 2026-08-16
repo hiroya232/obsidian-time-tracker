@@ -5,7 +5,6 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
-  normalizeLog,
   planStartTracking,
   parseLogRows,
   serializeLogRows,
@@ -18,10 +17,17 @@ import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './dura
 import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
 import { pausedStatusFor, STATUS_COMPLETED, STATUS_IN_PROGRESS } from './status';
 import {
+  createOperationHistory,
   createUndoHistory,
+  frontmatterUpdatesForSnapshot,
+  OperationHistory,
   pruneUndoHistory,
+  recordOperation,
   recordUndo,
+  takeOperation,
   takeRedo,
+  TrackedOperation,
+  TrackedOperationKind,
   UndoFrontmatterSnapshot,
   UndoHistory,
 } from './undo';
@@ -34,11 +40,10 @@ interface ActiveSession {
   noteLink: string;
 }
 
-interface CompletionUndoState {
-  beforeLog: string;
-  afterLog: string;
-  beforeFrontmatter: UndoFrontmatterSnapshot;
-  afterFrontmatter: UndoFrontmatterSnapshot;
+/** processFrontMatter 1回分の、書き換え前後のスナップショット対。 */
+interface FrontmatterSnapshotPair {
+  before: UndoFrontmatterSnapshot;
+  after: UndoFrontmatterSnapshot;
 }
 
 export default class TimeTrackerPlugin extends Plugin {
@@ -49,9 +54,10 @@ export default class TimeTrackerPlugin extends Plugin {
   private debounceTimeoutId: number | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
+  /** 直前の取り消しをやり直す（redo）用の履歴。 */
   private undoHistory: UndoHistory = createUndoHistory();
-  /** 完了が最終エントリ以外を変更した場合も、直後のundoで対象を復元できるよう保持する。 */
-  private lastCompletionUndo: CompletionUndoState | null = null;
+  /** 開始・停止・完了の各操作を、直前のセッションを取り消す（undo）用にLIFOで積んだスタック。 */
+  private operationHistory: OperationHistory = createOperationHistory();
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -123,7 +129,7 @@ export default class TimeTrackerPlugin extends Plugin {
       this.debounceTimeoutId = null;
     }
     this.undoHistory = createUndoHistory();
-    this.lastCompletionUndo = null;
+    this.operationHistory = createOperationHistory();
   }
 
   private async loadSettings(): Promise<void> {
@@ -142,7 +148,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
   invalidateUndoSnapshot(): void {
     this.undoHistory = createUndoHistory();
-    this.lastCompletionUndo = null;
+    this.operationHistory = createOperationHistory();
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -219,12 +225,29 @@ export default class TimeTrackerPlugin extends Plugin {
     );
   }
 
+  private snapshotFrontmatter(
+    notePath: string,
+    frontmatter: Record<string, unknown>,
+  ): UndoFrontmatterSnapshot {
+    return {
+      notePath,
+      status: frontmatter[this.settings.statusProperty],
+      startDate: frontmatter[this.settings.startDateProperty],
+      completeDate: frontmatter[this.settings.completeDateProperty],
+      actualHours: frontmatter[this.settings.actualHoursProperty],
+    };
+  }
+
+  /** frontmatter を書き換え、書き換え前後のスナップショットを返す（取り消し・やり直し用）。 */
   private async applyFrontmatterUpdates(
     file: TFile,
     updates: Record<string, unknown>,
     removeKeys: string[] = [],
-  ): Promise<void> {
+  ): Promise<FrontmatterSnapshotPair> {
+    let before!: UndoFrontmatterSnapshot;
+    let after!: UndoFrontmatterSnapshot;
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+      before = this.snapshotFrontmatter(file.path, frontmatter);
       for (const [key, value] of Object.entries(updates)) {
         // ステータスプロパティがリスト型（配列）の場合、文字列定数を書く箇所でも要素数1の配列という形を保つ。
         // undo/redoの復元のように既にスナップショットの形（配列を含む）で渡された値はそのまま書く。
@@ -241,7 +264,9 @@ export default class TimeTrackerPlugin extends Plugin {
       for (const key of removeKeys) {
         delete frontmatter[key];
       }
+      after = this.snapshotFrontmatter(file.path, frontmatter);
     });
+    return { before, after };
   }
 
   /**
@@ -249,8 +274,14 @@ export default class TimeTrackerPlugin extends Plugin {
    * ステータスの判定は processFrontMatter のコールバック内で行う。metadataCache は書き込み直後の
    * 反映に遅延があり、直前の開始・完了操作の値を読み落として誤判定する可能性があるため。
    */
-  private async applyStopFrontmatterUpdates(file: TFile, hours: number): Promise<void> {
+  private async applyStopFrontmatterUpdates(
+    file: TFile,
+    hours: number,
+  ): Promise<FrontmatterSnapshotPair> {
+    let before!: UndoFrontmatterSnapshot;
+    let after!: UndoFrontmatterSnapshot;
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+      before = this.snapshotFrontmatter(file.path, frontmatter);
       frontmatter[this.settings.actualHoursProperty] = hours;
       const currentStatus = frontmatter[this.settings.statusProperty];
       const paused = pausedStatusFor(currentStatus);
@@ -260,7 +291,51 @@ export default class TimeTrackerPlugin extends Plugin {
           ? [paused]
           : paused;
       }
+      after = this.snapshotFrontmatter(file.path, frontmatter);
     });
+    return { before, after };
+  }
+
+  /**
+   * 実績プロパティをログから再計算した値へ同期する。ログに記録が無い場合（null）は、
+   * 既存の値を持っていないノートに新規で 0 を生やさない。既に値を持つノートは 0 に巻き戻す。
+   */
+  private async syncActualHours(
+    file: TFile,
+    entries: TimeLogEntry[],
+    logFile: TFile,
+  ): Promise<void> {
+    const hours = this.lookupHoursForFile(file, entries, logFile);
+    if (hours !== null) {
+      await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: hours });
+      return;
+    }
+    const hasValue =
+      this.app.metadataCache.getFileCache(file)?.frontmatter?.[
+        this.settings.actualHoursProperty
+      ] !== undefined;
+    if (hasValue) {
+      await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: 0 });
+    }
+  }
+
+  /** 開始・停止・完了の操作を操作スタックへ積み、redo履歴を無効化する（以降のログ変更と整合しなくなるため）。 */
+  private recordTrackedOperation(
+    kind: TrackedOperationKind,
+    logBefore: string,
+    logAfter: string,
+    beforeFrontmatters: UndoFrontmatterSnapshot[],
+    afterFrontmatters: UndoFrontmatterSnapshot[],
+  ): void {
+    this.operationHistory = recordOperation(this.operationHistory, {
+      kind,
+      logBefore,
+      logAfter,
+      beforeFrontmatters,
+      afterFrontmatters,
+      recordedAt: Date.now(),
+    });
+    this.undoHistory = createUndoHistory();
   }
 
   // --- コマンド: 計測を開始 ---
@@ -288,24 +363,28 @@ export default class TimeTrackerPlugin extends Plugin {
     const now = new Date();
     const start = formatDateTime(now);
     const noteLink = this.noteLinkFor(file, logFile.path);
+    const logBefore = serializeLogRows(rows);
 
     const plan = planStartTracking(rows, start, noteLink, (entry) =>
       this.isSameNoteAs(entry, file, logFile),
     );
     if (plan.kind === 'noop') return;
 
+    const beforeFrontmatters: UndoFrontmatterSnapshot[] = [];
+    const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
+
     if (plan.kind === 'switched') {
       const previousFile = this.resolveNoteFile(plan.previous.noteLink, logFile);
       if (previousFile) {
         const planEntries = this.entriesOf(plan.rows);
         const hours = this.hoursForFile(previousFile, planEntries, logFile);
-        if (this.hasOpenEntryForFile(planEntries, previousFile, logFile)) {
-          await this.applyFrontmatterUpdates(previousFile, {
-            [this.settings.actualHoursProperty]: hours,
-          });
-        } else {
-          await this.applyStopFrontmatterUpdates(previousFile, hours);
-        }
+        const pair = this.hasOpenEntryForFile(planEntries, previousFile, logFile)
+          ? await this.applyFrontmatterUpdates(previousFile, {
+              [this.settings.actualHoursProperty]: hours,
+            })
+          : await this.applyStopFrontmatterUpdates(previousFile, hours);
+        beforeFrontmatters.push(pair.before);
+        afterFrontmatters.push(pair.after);
       }
     }
 
@@ -318,9 +397,20 @@ export default class TimeTrackerPlugin extends Plugin {
     if (!hasStartDate) {
       updates[this.settings.startDateProperty] = formatDate(now);
     }
-    await this.applyFrontmatterUpdates(file, updates, [this.settings.completeDateProperty]);
+    const targetPair = await this.applyFrontmatterUpdates(file, updates, [
+      this.settings.completeDateProperty,
+    ]);
+    beforeFrontmatters.push(targetPair.before);
+    afterFrontmatters.push(targetPair.after);
 
     this.refreshActiveSession(this.entriesOf(plan.rows));
+    this.recordTrackedOperation(
+      'start',
+      logBefore,
+      serializeLogRows(plan.rows),
+      beforeFrontmatters,
+      afterFrontmatters,
+    );
   }
 
   // --- コマンド: 計測を停止 ---
@@ -334,23 +424,33 @@ export default class TimeTrackerPlugin extends Plugin {
       return;
     }
     const target = entries[openIndex];
+    const logBefore = serializeLogRows(rows);
     const closedRows = closeLastOpenRow(rows, formatDateTime(new Date()), false);
     await this.writeLog(logFile, closedRows);
     const closedEntries = this.entriesOf(closedRows);
 
+    const beforeFrontmatters: UndoFrontmatterSnapshot[] = [];
+    const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
     const noteFile = this.resolveNoteFile(target.noteLink, logFile);
     if (noteFile) {
       const hours = this.hoursForFile(noteFile, closedEntries, logFile);
-      if (this.hasOpenEntryForFile(closedEntries, noteFile, logFile)) {
-        // 同一ノートの別の未終了行がまだ残っている場合、そのノートは依然計測中とみなし保留にしない。
-        await this.applyFrontmatterUpdates(noteFile, {
-          [this.settings.actualHoursProperty]: hours,
-        });
-      } else {
-        await this.applyStopFrontmatterUpdates(noteFile, hours);
-      }
+      // 同一ノートの別の未終了行がまだ残っている場合、そのノートは依然計測中とみなし保留にしない。
+      const pair = this.hasOpenEntryForFile(closedEntries, noteFile, logFile)
+        ? await this.applyFrontmatterUpdates(noteFile, {
+            [this.settings.actualHoursProperty]: hours,
+          })
+        : await this.applyStopFrontmatterUpdates(noteFile, hours);
+      beforeFrontmatters.push(pair.before);
+      afterFrontmatters.push(pair.after);
     }
     this.refreshActiveSession(closedEntries);
+    this.recordTrackedOperation(
+      'stop',
+      logBefore,
+      serializeLogRows(closedRows),
+      beforeFrontmatters,
+      afterFrontmatters,
+    );
   }
 
   // --- コマンド: タスクを完了 ---
@@ -380,7 +480,6 @@ export default class TimeTrackerPlugin extends Plugin {
     const { file: logFile, rows } = await this.readLog();
     const now = new Date();
     const logBefore = serializeLogRows(rows);
-    const beforeFrontmatter = this.frontmatterSnapshot(file);
 
     let workingRows = rows;
     const openRowIndex = this.findOpenRowIndexForFile(rows, file, logFile);
@@ -398,164 +497,132 @@ export default class TimeTrackerPlugin extends Plugin {
     if (hours !== null) {
       updates[this.settings.actualHoursProperty] = hours;
     }
-    await this.applyFrontmatterUpdates(file, updates);
+    const { before, after } = await this.applyFrontmatterUpdates(file, updates);
 
-    this.undoHistory = createUndoHistory();
-    this.lastCompletionUndo = {
-      beforeLog: logBefore,
-      afterLog: serializeLogRows(workingRows),
-      beforeFrontmatter,
-      afterFrontmatter: {
-        notePath: file.path,
-        status: STATUS_COMPLETED,
-        completeDate: formatDate(now),
-        actualHours: hours ?? beforeFrontmatter.actualHours,
-      },
-    };
     this.refreshActiveSession(workingEntries);
+    this.recordTrackedOperation(
+      'completion',
+      logBefore,
+      serializeLogRows(workingRows),
+      [before],
+      [after],
+    );
   }
 
   // --- コマンド: 直前のセッションを取り消す ---
 
-  private frontmatterSnapshot(file: TFile): UndoFrontmatterSnapshot {
-    const current = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    return {
-      notePath: file.path,
-      status: current?.[this.settings.statusProperty],
-      completeDate: current?.[this.settings.completeDateProperty],
-      actualHours: current?.[this.settings.actualHoursProperty],
-    };
+  private undoNoticeFor(operation: TrackedOperation, primaryFile: TFile | null): string {
+    const label = primaryFile ? `「${primaryFile.basename}」の` : '';
+    switch (operation.kind) {
+      case 'start':
+        return `${label}開始を取り消しました`;
+      case 'stop':
+        return `${label}終了を取り消し、計測を再開しました`;
+      case 'completion':
+        return `${label}完了を取り消しました`;
+    }
   }
 
-  private async undoCompletedTask(logFile: TFile, completion: CompletionUndoState): Promise<void> {
-    const restoredRows = parseLogRows(completion.beforeLog);
+  /** 操作スタックのエントリを1件、frontmatterごと完全に取り消す。 */
+  private async undoTrackedOperation(logFile: TFile, operation: TrackedOperation): Promise<void> {
+    const restoredRows = parseLogRows(operation.logBefore);
     await this.writeLog(logFile, restoredRows);
     const restoredEntries = this.entriesOf(restoredRows);
 
-    const noteFile = this.app.vault.getAbstractFileByPath(completion.beforeFrontmatter.notePath);
-    if (noteFile instanceof TFile) {
-      const updates: Record<string, unknown> = {};
-      const removeKeys: string[] = [];
-      if (completion.beforeFrontmatter.status === undefined) {
-        removeKeys.push(this.settings.statusProperty);
-      } else {
-        updates[this.settings.statusProperty] = completion.beforeFrontmatter.status;
-      }
-      if (completion.beforeFrontmatter.completeDate === undefined) {
-        removeKeys.push(this.settings.completeDateProperty);
-      } else {
-        updates[this.settings.completeDateProperty] = completion.beforeFrontmatter.completeDate;
-      }
-      if (Object.prototype.hasOwnProperty.call(completion.beforeFrontmatter, 'actualHours')) {
-        if (completion.beforeFrontmatter.actualHours === undefined) {
-          removeKeys.push(this.settings.actualHoursProperty);
-        } else {
-          updates[this.settings.actualHoursProperty] = completion.beforeFrontmatter.actualHours;
-        }
-      }
+    let primaryFile: TFile | null = null;
+    for (const snapshot of operation.beforeFrontmatters) {
+      const noteFile = this.app.vault.getAbstractFileByPath(snapshot.notePath);
+      if (!(noteFile instanceof TFile)) continue;
+      primaryFile = noteFile;
+      const { updates, removeKeys } = frontmatterUpdatesForSnapshot(snapshot, {
+        status: this.settings.statusProperty,
+        startDate: this.settings.startDateProperty,
+        completeDate: this.settings.completeDateProperty,
+      });
       await this.applyFrontmatterUpdates(noteFile, updates, removeKeys);
+      await this.syncActualHours(noteFile, restoredEntries, logFile);
     }
 
     this.undoHistory = recordUndo(
       this.undoHistory,
-      completion.afterLog,
-      completion.afterLog,
-      completion.beforeLog,
-      completion.afterFrontmatter,
+      operation.logAfter,
+      operation.logAfter,
+      operation.logBefore,
+      operation.afterFrontmatters,
       Date.now(),
-      'completion',
-      completion.beforeFrontmatter,
+      operation,
     );
-    this.lastCompletionUndo = null;
+
     this.refreshActiveSession(restoredEntries);
-    new Notice(`「${completion.beforeFrontmatter.notePath}」の完了を取り消しました`);
+    new Notice(this.undoNoticeFor(operation, primaryFile));
   }
 
-  private async undoLastSessionCommand(): Promise<void> {
-    const { file: logFile, rows } = await this.readLog();
-    const logBefore = serializeLogRows(rows);
-    if (
-      this.lastCompletionUndo &&
-      normalizeLog(logBefore) === normalizeLog(this.lastCompletionUndo.afterLog)
-    ) {
-      const completion = this.lastCompletionUndo;
-      await this.undoCompletedTask(logFile, completion);
-      return;
-    }
-    this.lastCompletionUndo = null;
+  /**
+   * 操作スタックに対応するエントリが無い場合のフォールバック。ログの巻き戻しと実績の再計算のみ行い、
+   * status・start_date・completion_date は推測で書き換えない（2.6 既知の制約）。
+   */
+  private async undoWithoutSnapshot(
+    logFile: TFile,
+    rows: LogRow[],
+    currentLog: string,
+  ): Promise<void> {
     const result = undoLastAction(rows);
     if (result.kind === 'none') {
       new Notice('取り消す操作がありません');
       return;
     }
     const logAfter = serializeLogRows(result.rows);
-    let frontmatter: UndoFrontmatterSnapshot | null = null;
-    if (result.kind === 'reopened') {
-      const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
-      if (noteFile) {
-        // metadataCache は直前の停止操作の反映が遅延する可能性があるが、undo/redoの操作間隔なら
-        // 実用上問題にならないため許容する（停止本体の判定はprocessFrontMatter内で行い遅延を避けている）。
-        const current = this.app.metadataCache.getFileCache(noteFile)?.frontmatter;
-        frontmatter = {
-          notePath: noteFile.path,
-          status: current?.[this.settings.statusProperty],
-          completeDate: current?.[this.settings.completeDateProperty],
-        };
-      }
-    }
-
     await this.writeLog(logFile, result.rows);
     const newEntries = this.entriesOf(result.rows);
 
+    const suffix = '（記録が無いため status・start_date・completion_date は変更していません）';
     if (result.kind === 'reopened') {
       const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
       if (noteFile) {
-        await this.applyFrontmatterUpdates(
-          noteFile,
-          {
-            [this.settings.actualHoursProperty]: this.hoursForFile(noteFile, newEntries, logFile),
-            [this.settings.statusProperty]: STATUS_IN_PROGRESS,
-          },
-          [this.settings.completeDateProperty],
-        );
+        await this.syncActualHours(noteFile, newEntries, logFile);
       }
-      new Notice(`「${result.entry.noteLink}」の終了を取り消し、計測を再開しました`);
-      this.refreshActiveSession(newEntries);
+      new Notice(`「${result.entry.noteLink}」の終了を取り消し、計測を再開しました${suffix}`);
     } else {
       const removedFile = this.resolveNoteFile(result.entry.noteLink, logFile);
       if (removedFile) {
-        await this.applyFrontmatterUpdates(removedFile, {
-          [this.settings.actualHoursProperty]: this.hoursForFile(removedFile, newEntries, logFile),
-        });
+        await this.syncActualHours(removedFile, newEntries, logFile);
       }
 
       if (result.reopened) {
         const reopenedFile = this.resolveNoteFile(result.reopened.noteLink, logFile);
         if (reopenedFile && reopenedFile.path !== removedFile?.path) {
-          // 自動切替前のノートの計測が再開するため、保留のままにせず着手中へ戻す。
-          await this.applyFrontmatterUpdates(reopenedFile, {
-            [this.settings.actualHoursProperty]: this.hoursForFile(
-              reopenedFile,
-              newEntries,
-              logFile,
-            ),
-            [this.settings.statusProperty]: STATUS_IN_PROGRESS,
-          });
+          await this.syncActualHours(reopenedFile, newEntries, logFile);
         }
       }
 
-      new Notice(`「${result.entry.noteLink}」の開始を取り消しました`);
-      this.refreshActiveSession(newEntries);
+      new Notice(`「${result.entry.noteLink}」の開始を取り消しました${suffix}`);
     }
+    this.refreshActiveSession(newEntries);
 
     this.undoHistory = recordUndo(
       this.undoHistory,
-      logBefore,
-      logBefore,
+      currentLog,
+      currentLog,
       logAfter,
-      frontmatter,
+      [],
       Date.now(),
     );
+  }
+
+  private async undoLastSessionCommand(): Promise<void> {
+    const { file: logFile, rows } = await this.readLog();
+    const currentLog = serializeLogRows(rows);
+    const now = Date.now();
+
+    const opResult = takeOperation(this.operationHistory, currentLog, now);
+    this.operationHistory = opResult.history;
+
+    if (opResult.kind === 'ready') {
+      await this.undoTrackedOperation(logFile, opResult.operation);
+      return;
+    }
+
+    await this.undoWithoutSnapshot(logFile, rows, currentLog);
   }
 
   // --- コマンド: 直前の取り消しをやり直す ---
@@ -592,45 +659,23 @@ export default class TimeTrackerPlugin extends Plugin {
     await this.app.vault.modify(abstractFile, result.entry.logBefore);
     await this.recalculateAll();
 
-    if (result.entry.frontmatter) {
-      const abstractFile = this.app.vault.getAbstractFileByPath(result.entry.frontmatter.notePath);
-      if (abstractFile instanceof TFile) {
-        const updates: Record<string, unknown> = {};
-        const removeKeys: string[] = [];
-        if (result.entry.frontmatter.status === undefined) {
-          removeKeys.push(this.settings.statusProperty);
-        } else {
-          updates[this.settings.statusProperty] = result.entry.frontmatter.status;
-        }
-        if (result.entry.frontmatter.completeDate === undefined) {
-          removeKeys.push(this.settings.completeDateProperty);
-        } else {
-          updates[this.settings.completeDateProperty] = result.entry.frontmatter.completeDate;
-        }
-        if (Object.prototype.hasOwnProperty.call(result.entry.frontmatter, 'actualHours')) {
-          if (result.entry.frontmatter.actualHours === undefined) {
-            removeKeys.push(this.settings.actualHoursProperty);
-          } else {
-            updates[this.settings.actualHoursProperty] = result.entry.frontmatter.actualHours;
-          }
-        }
-        await this.applyFrontmatterUpdates(abstractFile, updates, removeKeys);
-      }
+    for (const snapshot of result.entry.frontmatters) {
+      const noteFile = this.app.vault.getAbstractFileByPath(snapshot.notePath);
+      if (!(noteFile instanceof TFile)) continue;
+      const { updates, removeKeys } = frontmatterUpdatesForSnapshot(snapshot, {
+        status: this.settings.statusProperty,
+        startDate: this.settings.startDateProperty,
+        completeDate: this.settings.completeDateProperty,
+      });
+      await this.applyFrontmatterUpdates(noteFile, updates, removeKeys);
     }
 
-    if (
-      result.entry.action === 'completion' &&
-      result.entry.frontmatter &&
-      result.entry.frontmatterBefore
-    ) {
-      this.lastCompletionUndo = {
-        beforeLog: result.entry.logAfter,
-        afterLog: result.entry.logBefore,
-        beforeFrontmatter: result.entry.frontmatterBefore,
-        afterFrontmatter: result.entry.frontmatter,
-      };
-    } else {
-      this.lastCompletionUndo = null;
+    if (result.entry.operation) {
+      // 積み直した操作は「たった今記録された」ものとして扱い、24時間の有効期限を仕切り直す。
+      this.operationHistory = recordOperation(this.operationHistory, {
+        ...result.entry.operation,
+        recordedAt: now,
+      });
     }
     this.undoHistory = result.history;
     new Notice('取り消しをやり直しました');
