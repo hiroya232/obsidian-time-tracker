@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createOperationHistory,
   createUndoHistory,
+  frontmatterUpdatesForSnapshot,
+  pruneOperationHistory,
+  recordOperation,
   recordUndo,
+  takeOperation,
   takeRedo,
+  TrackedOperation,
   UNDO_HISTORY_MAX_AGE_MS,
   UNDO_HISTORY_MAX_ENTRIES,
+  UndoFrontmatterSnapshot,
   UndoHistory,
 } from './undo';
 import { normalizeLog, NormalizedLog } from './log';
@@ -13,7 +20,38 @@ import { normalizeLog, NormalizedLog } from './log';
  * 履歴の比較は正規形どうしで行う（正規化は vault から読んだ文字列に対して呼び出し側が1度だけ行う）。
  * テストでも同じ約束に合わせ、ログ文字列は normalizeLog を通してから渡す。
  */
-const log = (value: string) => normalizeLog(value);
+const log = (value: string): NormalizedLog => normalizeLog(value);
+
+const KEYS = { status: 'status', startDate: 'start_date', completeDate: 'completion_date' };
+
+function snapshot(overrides: Partial<UndoFrontmatterSnapshot> = {}): UndoFrontmatterSnapshot {
+  return {
+    notePath: 'task.md',
+    status: undefined,
+    startDate: undefined,
+    completeDate: undefined,
+    actualHours: undefined,
+    ...overrides,
+  };
+}
+
+function operation(
+  overrides: Partial<Omit<TrackedOperation, 'logBefore' | 'logAfter'>> & {
+    logBefore?: string;
+    logAfter?: string;
+  } = {},
+): TrackedOperation {
+  const { logBefore = 'before', logAfter = 'after', ...rest } = overrides;
+  return {
+    kind: 'start',
+    beforeFrontmatters: [],
+    afterFrontmatters: [],
+    recordedAt: 0,
+    ...rest,
+    logBefore: log(logBefore),
+    logAfter: log(logAfter),
+  };
+}
 
 function pushUndo(
   history: UndoHistory,
@@ -22,63 +60,144 @@ function pushUndo(
   logAfter: string,
   undoneAt: number,
 ): UndoHistory {
-  return recordUndo(history, log(currentLog), log(logBefore), log(logAfter), null, undoneAt);
+  return recordUndo(history, log(currentLog), log(logBefore), log(logAfter), [], undoneAt);
 }
+
+describe('frontmatterUpdatesForSnapshot', () => {
+  it('値があるプロパティは更新指示になる', () => {
+    const result = frontmatterUpdatesForSnapshot(
+      snapshot({ status: 'Doing', startDate: '2026-08-01', completeDate: '2026-08-10' }),
+      KEYS,
+    );
+    expect(result).toEqual({
+      updates: { status: 'Doing', start_date: '2026-08-01', completion_date: '2026-08-10' },
+      removeKeys: [],
+    });
+  });
+
+  it('undefined のプロパティは削除指示になる', () => {
+    const result = frontmatterUpdatesForSnapshot(
+      snapshot({ status: 'Doing', startDate: undefined, completeDate: undefined }),
+      KEYS,
+    );
+    expect(result).toEqual({
+      updates: { status: 'Doing' },
+      removeKeys: ['start_date', 'completion_date'],
+    });
+  });
+
+  it('リスト型（要素数1の配列）の値もそのまま更新指示になる', () => {
+    const result = frontmatterUpdatesForSnapshot(snapshot({ status: ['Doing'] }), KEYS);
+    expect(result.updates.status).toEqual(['Doing']);
+  });
+});
+
+describe('操作スタック', () => {
+  it('積んだ操作を最新から1件ずつ取り出す', () => {
+    let history = createOperationHistory();
+    history = recordOperation(history, operation({ logBefore: 'state-0', logAfter: 'state-1' }));
+    history = recordOperation(history, operation({ logBefore: 'state-1', logAfter: 'state-2' }));
+
+    const first = takeOperation(history, log('state-2'), 0);
+    expect(first.kind).toBe('ready');
+    if (first.kind !== 'ready') return;
+    expect(first.operation.logBefore).toBe(log('state-1'));
+
+    const second = takeOperation(first.history, log('state-1'), 0);
+    expect(second.kind).toBe('ready');
+    if (second.kind !== 'ready') return;
+    expect(second.operation.logBefore).toBe(log('state-0'));
+
+    expect(takeOperation(second.history, log('state-0'), 0)).toEqual({
+      kind: 'none',
+      history: createOperationHistory(),
+    });
+  });
+
+  it('現在ログが最上位の操作後ログと一致しなければ全消去する', () => {
+    let history = createOperationHistory();
+    history = recordOperation(history, operation({ logBefore: 'state-0', logAfter: 'state-1' }));
+
+    expect(takeOperation(history, log('changed'), 0)).toEqual({
+      kind: 'none',
+      history: createOperationHistory(),
+    });
+  });
+
+  it('ログの表記ゆれだけなら一致とみなす', () => {
+    const before = '| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n';
+    const after = '|開始|終了|分|ノート|切替|\n| :--- | ---: | --- | --- | :--- |\n';
+    let history = createOperationHistory();
+    history = recordOperation(history, operation({ logBefore: before, logAfter: after }));
+
+    expect(takeOperation(history, log(after), 0).kind).toBe('ready');
+  });
+
+  it('21件目を積むと最古の操作を削除し、20件を保持する', () => {
+    let history = createOperationHistory();
+    for (let i = 0; i < UNDO_HISTORY_MAX_ENTRIES + 1; i += 1) {
+      history = recordOperation(
+        history,
+        operation({ logBefore: `state-${i}`, logAfter: `state-${i + 1}`, recordedAt: i }),
+      );
+    }
+    expect(history.entries).toHaveLength(UNDO_HISTORY_MAX_ENTRIES);
+    expect(history.entries[0].logBefore).toBe(log('state-1'));
+  });
+
+  it('記録から24時間以上経過した操作は失効する', () => {
+    const now = 100_000_000;
+    let history = createOperationHistory();
+    history = recordOperation(
+      history,
+      operation({
+        logBefore: 'state-0',
+        logAfter: 'state-1',
+        recordedAt: now - UNDO_HISTORY_MAX_AGE_MS,
+      }),
+    );
+    expect(pruneOperationHistory(history, now).entries).toHaveLength(0);
+
+    let stillValid = createOperationHistory();
+    stillValid = recordOperation(
+      stillValid,
+      operation({
+        logBefore: 'state-0',
+        logAfter: 'state-1',
+        recordedAt: now - UNDO_HISTORY_MAX_AGE_MS + 1,
+      }),
+    );
+    expect(pruneOperationHistory(stillValid, now).entries).toHaveLength(1);
+  });
+});
 
 describe('Undo履歴', () => {
   it('連続undoをredoで新しい順に1段ずつ復元する', () => {
+    const doneSnapshot = snapshot({ status: 'Done', completeDate: '2026-08-14' });
+    const doingSnapshot = snapshot({ status: 'Doing' });
+
     let history = createUndoHistory();
-    history = recordUndo(
-      history,
-      log('state-3'),
-      log('state-3'),
-      log('state-2'),
-      {
-        notePath: 'task.md',
-        status: 'Done',
-        completeDate: '2026-08-14',
-      },
-      1,
-    );
-    history = recordUndo(
-      history,
-      log('state-2'),
-      log('state-2'),
-      log('state-1'),
-      {
-        notePath: 'task.md',
-        status: 'Doing',
-        completeDate: undefined,
-      },
-      2,
-    );
-    history = recordUndo(history, log('state-1'), log('state-1'), log('state-0'), null, 3);
+    history = recordUndo(history, log('state-3'), log('state-3'), log('state-2'), [doneSnapshot], 1);
+    history = recordUndo(history, log('state-2'), log('state-2'), log('state-1'), [doingSnapshot], 2);
+    history = recordUndo(history, log('state-1'), log('state-1'), log('state-0'), [], 3);
 
     const first = takeRedo(history, log('state-0'), 4);
     expect(first.kind).toBe('ready');
     if (first.kind !== 'ready') return;
     expect(first.entry.logBefore).toBe(log('state-1'));
-    expect(first.entry.frontmatter).toBeNull();
+    expect(first.entry.frontmatters).toEqual([]);
 
     const second = takeRedo(first.history, log('state-1'), 4);
     expect(second.kind).toBe('ready');
     if (second.kind !== 'ready') return;
     expect(second.entry.logBefore).toBe(log('state-2'));
-    expect(second.entry.frontmatter).toEqual({
-      notePath: 'task.md',
-      status: 'Doing',
-      completeDate: undefined,
-    });
+    expect(second.entry.frontmatters).toEqual([doingSnapshot]);
 
     const third = takeRedo(second.history, log('state-2'), 4);
     expect(third.kind).toBe('ready');
     if (third.kind !== 'ready') return;
     expect(third.entry.logBefore).toBe(log('state-3'));
-    expect(third.entry.frontmatter).toEqual({
-      notePath: 'task.md',
-      status: 'Done',
-      completeDate: '2026-08-14',
-    });
+    expect(third.entry.frontmatters).toEqual([doneSnapshot]);
     expect(third.history).toEqual(createUndoHistory());
   });
 
@@ -166,53 +285,48 @@ describe('Undo履歴', () => {
 
   it('ログの表記ゆれだけなら履歴を継続できる', () => {
     let history = createUndoHistory();
-    history = recordUndo(
-      history,
-      log('| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n'),
-      log('before'),
-      log('| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n'),
-      null,
-      1,
-    );
+    const canonical = '| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n';
+    history = recordUndo(history, log(canonical), log('before'), log(canonical), [], 1);
     const variant = '|開始|終了|分|ノート|切替|\n| :--- | ---: | --- | --- | :--- |\n';
-    const next = recordUndo(history, log(variant), log('after'), log('next'), null, 2);
+    const next = recordUndo(history, log(variant), log('after'), log('next'), [], 2);
     expect(next.entries).toHaveLength(2);
   });
 
-  it('非最終行を閉じる完了操作は、redo後のundo用に前後の状態を保持する', () => {
-    const beforeFrontmatter = {
-      notePath: 'task-a.md',
-      status: 'Doing',
-      completeDate: undefined,
-      actualHours: 1.5,
-    };
-    const afterFrontmatter = {
-      notePath: 'task-a.md',
+  it('操作つきで記録したエントリは、redo取り出し時に操作をそのまま返す', () => {
+    const beforeFrontmatter = snapshot({ status: 'Doing', actualHours: 1.5 });
+    const afterFrontmatter = snapshot({
       status: 'Done',
       completeDate: '2026-08-14',
       actualHours: 2,
-    };
+    });
+    const completion = operation({
+      kind: 'completion',
+      logBefore: 'before-completion',
+      logAfter: 'after-completion',
+      beforeFrontmatters: [beforeFrontmatter],
+      afterFrontmatters: [afterFrontmatter],
+      recordedAt: 1,
+    });
+
     let history = createUndoHistory();
     history = recordUndo(
       history,
       log('after-completion'),
       log('after-completion'),
       log('before-completion'),
-      afterFrontmatter,
+      [beforeFrontmatter],
       1,
-      'completion',
-      beforeFrontmatter,
+      completion,
     );
 
     const redone = takeRedo(history, log('before-completion'), 2);
     expect(redone.kind).toBe('ready');
     if (redone.kind !== 'ready') return;
     expect(redone.entry).toMatchObject({
-      action: 'completion',
       logBefore: log('after-completion'),
       logAfter: log('before-completion'),
-      frontmatter: afterFrontmatter,
-      frontmatterBefore: beforeFrontmatter,
+      frontmatters: [beforeFrontmatter],
+      operation: completion,
     });
   });
 });

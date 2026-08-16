@@ -8,26 +8,124 @@ import type { NormalizedLog } from './log';
 export const UNDO_HISTORY_MAX_ENTRIES = 20;
 export const UNDO_HISTORY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/** 取り消し／やり直しの対象となる frontmatter の値。プロパティが存在しなかった場合は undefined。 */
 export interface UndoFrontmatterSnapshot {
   notePath: string;
   status: unknown;
+  startDate: unknown;
   completeDate: unknown;
-  actualHours?: unknown;
+  actualHours: unknown;
 }
 
-export type UndoActionKind = 'session' | 'completion';
+export interface FrontmatterPropertyKeys {
+  status: string;
+  startDate: string;
+  completeDate: string;
+}
+
+/**
+ * スナップショットを frontmatter への適用指示へ変換する。値が undefined のプロパティは
+ * 「操作前に存在しなかった」ことを意味するため削除対象にする。`actual_workload` は対象外
+ * （常にログから再計算するため、main.ts 側で個別に扱う）。
+ */
+export function frontmatterUpdatesForSnapshot(
+  snapshot: UndoFrontmatterSnapshot,
+  keys: FrontmatterPropertyKeys,
+): { updates: Record<string, unknown>; removeKeys: string[] } {
+  const updates: Record<string, unknown> = {};
+  const removeKeys: string[] = [];
+  const assign = (key: string, value: unknown): void => {
+    if (value === undefined) {
+      removeKeys.push(key);
+    } else {
+      updates[key] = value;
+    }
+  };
+  assign(keys.status, snapshot.status);
+  assign(keys.startDate, snapshot.startDate);
+  assign(keys.completeDate, snapshot.completeDate);
+  return { updates, removeKeys };
+}
+
+export type TrackedOperationKind = 'start' | 'stop' | 'completion';
+
+/**
+ * 「計測を開始」「計測を停止」「タスクを完了」の1回分の操作。
+ * 影響を受けた全ノート分の操作前・操作後スナップショットを持つ（自動切替を伴う開始は前ノート分も含む）。
+ */
+export interface TrackedOperation {
+  kind: TrackedOperationKind;
+  logBefore: NormalizedLog;
+  logAfter: NormalizedLog;
+  beforeFrontmatters: UndoFrontmatterSnapshot[];
+  afterFrontmatters: UndoFrontmatterSnapshot[];
+  recordedAt: number;
+}
+
+export interface OperationHistory {
+  /** 古い操作から新しい操作の順に保持する。取り消しは末尾から取り出す。 */
+  entries: TrackedOperation[];
+}
+
+export function createOperationHistory(): OperationHistory {
+  return { entries: [] };
+}
+
+export function pruneOperationHistory(history: OperationHistory, now: number): OperationHistory {
+  const validEntries = history.entries
+    .filter((entry) => now - entry.recordedAt < UNDO_HISTORY_MAX_AGE_MS)
+    .slice(-UNDO_HISTORY_MAX_ENTRIES);
+  return { entries: validEntries };
+}
+
+export function recordOperation(
+  history: OperationHistory,
+  operation: TrackedOperation,
+): OperationHistory {
+  return { entries: [...history.entries, operation].slice(-UNDO_HISTORY_MAX_ENTRIES) };
+}
+
+export type TakeOperationResult =
+  | { kind: 'none'; history: OperationHistory }
+  | { kind: 'ready'; history: OperationHistory; operation: TrackedOperation };
+
+/**
+ * 「直前のセッションを取り消す」用に操作スタックの最上位を1件取り出す。
+ * 最上位の操作後ログが現在ログと一致する場合のみ成功する。不一致（ログを手修正した、
+ * スナップショットの無いフォールバック undo を挟んだ、など）なら、下位の履歴も現在の
+ * ログには到達できないためスタックを全消去する。
+ */
+export function takeOperation(
+  history: OperationHistory,
+  currentLog: NormalizedLog,
+  now: number,
+): TakeOperationResult {
+  const pruned = pruneOperationHistory(history, now);
+  if (pruned.entries.length === 0) {
+    return { kind: 'none', history: pruned };
+  }
+
+  const top = pruned.entries[pruned.entries.length - 1];
+  if (top.logAfter !== currentLog) {
+    return { kind: 'none', history: createOperationHistory() };
+  }
+
+  return {
+    kind: 'ready',
+    history: { entries: pruned.entries.slice(0, -1) },
+    operation: top,
+  };
+}
 
 export interface UndoHistoryEntry {
   /** undo 前のログ全文。redo でこの内容を書き戻す。 */
   logBefore: NormalizedLog;
-  /** undo 後のログ全文。完了操作をredoした後のundoに使う。 */
+  /** undo 後のログ全文。 */
   logAfter: NormalizedLog;
-  /** undo によって変更された frontmatter の undo 前の値。 */
-  frontmatter: UndoFrontmatterSnapshot | null;
-  /** 完了操作の実行前に戻すfrontmatter。通常のセッションundoではnull。 */
-  frontmatterBefore: UndoFrontmatterSnapshot | null;
-  /** 通常のセッション操作か、非最終行を変更し得る完了操作か。 */
-  action: UndoActionKind;
+  /** redo によって frontmatter へ書き戻す、undo 前の値（影響ノートごと）。 */
+  frontmatters: UndoFrontmatterSnapshot[];
+  /** redo 後に操作スタックへ積み直す操作。スナップショットの無いフォールバック undo では null。 */
+  operation: TrackedOperation | null;
   /** undo を実行した時刻（エポックミリ秒）。 */
   undoneAt: number;
 }
@@ -63,17 +161,16 @@ export function recordUndo(
   currentLog: NormalizedLog,
   logBefore: NormalizedLog,
   logAfter: NormalizedLog,
-  frontmatter: UndoFrontmatterSnapshot | null,
+  frontmatters: UndoFrontmatterSnapshot[],
   undoneAt: number,
-  action: UndoActionKind = 'session',
-  frontmatterBefore: UndoFrontmatterSnapshot | null = null,
+  operation: TrackedOperation | null = null,
 ): UndoHistory {
   const pruned = pruneUndoHistory(history, undoneAt);
   const canContinue = pruned.entries.length > 0 && pruned.expectedLog === currentLog;
   const base = canContinue ? pruned : createUndoHistory();
   const entries = [
     ...base.entries,
-    { logBefore, logAfter, frontmatter, frontmatterBefore, action, undoneAt },
+    { logBefore, logAfter, frontmatters, operation, undoneAt },
   ].slice(-UNDO_HISTORY_MAX_ENTRIES);
 
   return {
