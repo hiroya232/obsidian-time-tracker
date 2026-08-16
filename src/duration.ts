@@ -42,10 +42,6 @@ export function parseDateTimeMs(value: string): number | null {
   return date.getTime();
 }
 
-export function isValidDateTime(value: string): boolean {
-  return parseDateTimeMs(value) !== null;
-}
-
 export function diffMinutes(start: string, end: string): number {
   const ms = parseDateTime(end).getTime() - parseDateTime(start).getTime();
   return Math.round(ms / 60000);

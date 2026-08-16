@@ -4,7 +4,6 @@ import {
   formatDate,
   formatDateTime,
   formatElapsed,
-  isValidDateTime,
   minutesToHours,
   parseDateTime,
   parseDateTimeMs,
@@ -71,28 +70,6 @@ describe('parseDateTimeMs', () => {
     expect(parseDateTimeMs('2026-08-09')).toBeNull();
     expect(parseDateTimeMs('2026-08-09 09:15:00')).toBeNull();
     expect(parseDateTimeMs('')).toBeNull();
-  });
-});
-
-describe('isValidDateTime', () => {
-  it('形式が正しく実在する日時はtrue', () => {
-    expect(isValidDateTime('2026-08-09 09:15')).toBe(true);
-  });
-
-  it('存在しない日（2月31日）はfalse', () => {
-    expect(isValidDateTime('2026-02-31 09:00')).toBe(false);
-  });
-
-  it('存在しない月（13月）はfalse', () => {
-    expect(isValidDateTime('2026-13-01 09:00')).toBe(false);
-  });
-
-  it('範囲外の時刻（25時）はfalse', () => {
-    expect(isValidDateTime('2026-08-09 25:00')).toBe(false);
-  });
-
-  it('形式自体が違う文字列はfalse', () => {
-    expect(isValidDateTime('not-a-date')).toBe(false);
   });
 });
 
