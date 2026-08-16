@@ -1,5 +1,10 @@
-import { normalizeLog } from './log';
+import type { NormalizedLog } from './log';
 
+/**
+ * ここで扱うログ全文はすべて正規形（NormalizedLog）である。書式のゆらぎの吸収は
+ * ファイルから読んだ文字列を normalizeLog に通す呼び出し側の責務とし、
+ * このモジュールでは正規化し直さない（ログが大きいほど正規化は高くつくため）。
+ */
 export const UNDO_HISTORY_MAX_ENTRIES = 20;
 export const UNDO_HISTORY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -50,8 +55,8 @@ export type TrackedOperationKind = 'start' | 'stop' | 'completion';
  */
 export interface TrackedOperation {
   kind: TrackedOperationKind;
-  logBefore: string;
-  logAfter: string;
+  logBefore: NormalizedLog;
+  logAfter: NormalizedLog;
   beforeFrontmatters: UndoFrontmatterSnapshot[];
   afterFrontmatters: UndoFrontmatterSnapshot[];
   recordedAt: number;
@@ -92,7 +97,7 @@ export type TakeOperationResult =
  */
 export function takeOperation(
   history: OperationHistory,
-  currentLog: string,
+  currentLog: NormalizedLog,
   now: number,
 ): TakeOperationResult {
   const pruned = pruneOperationHistory(history, now);
@@ -101,7 +106,7 @@ export function takeOperation(
   }
 
   const top = pruned.entries[pruned.entries.length - 1];
-  if (normalizeLog(top.logAfter) !== normalizeLog(currentLog)) {
+  if (top.logAfter !== currentLog) {
     return { kind: 'none', history: createOperationHistory() };
   }
 
@@ -114,9 +119,9 @@ export function takeOperation(
 
 export interface UndoHistoryEntry {
   /** undo 前のログ全文。redo でこの内容を書き戻す。 */
-  logBefore: string;
+  logBefore: NormalizedLog;
   /** undo 後のログ全文。 */
-  logAfter: string;
+  logAfter: NormalizedLog;
   /** redo によって frontmatter へ書き戻す、undo 前の値（影響ノートごと）。 */
   frontmatters: UndoFrontmatterSnapshot[];
   /** redo 後に操作スタックへ積み直す操作。スナップショットの無いフォールバック undo では null。 */
@@ -127,7 +132,7 @@ export interface UndoHistoryEntry {
 
 export interface UndoHistory {
   /** 現在のログがこの正規形と一致するときだけ、次の redo を許可する。 */
-  expectedLog: string | null;
+  expectedLog: NormalizedLog | null;
   /** 古い履歴から新しい履歴の順に保持する。redo は末尾から取り出す。 */
   entries: UndoHistoryEntry[];
 }
@@ -153,16 +158,15 @@ export function pruneUndoHistory(history: UndoHistory, now: number): UndoHistory
 /** Undoを履歴へ積む。既存履歴と現在ログが不一致なら、そこから新しい履歴を開始する。 */
 export function recordUndo(
   history: UndoHistory,
-  currentLog: string,
-  logBefore: string,
-  logAfter: string,
+  currentLog: NormalizedLog,
+  logBefore: NormalizedLog,
+  logAfter: NormalizedLog,
   frontmatters: UndoFrontmatterSnapshot[],
   undoneAt: number,
   operation: TrackedOperation | null = null,
 ): UndoHistory {
   const pruned = pruneUndoHistory(history, undoneAt);
-  const normalizedCurrent = normalizeLog(currentLog);
-  const canContinue = pruned.entries.length > 0 && pruned.expectedLog === normalizedCurrent;
+  const canContinue = pruned.entries.length > 0 && pruned.expectedLog === currentLog;
   const base = canContinue ? pruned : createUndoHistory();
   const entries = [
     ...base.entries,
@@ -170,19 +174,23 @@ export function recordUndo(
   ].slice(-UNDO_HISTORY_MAX_ENTRIES);
 
   return {
-    expectedLog: normalizeLog(logAfter),
+    expectedLog: logAfter,
     entries,
   };
 }
 
 /** 次のredoを1段だけ取得する。失敗時は入力履歴を変更せず、ログ不一致時だけ全消去する。 */
-export function takeRedo(history: UndoHistory, currentLog: string, now: number): TakeRedoResult {
+export function takeRedo(
+  history: UndoHistory,
+  currentLog: NormalizedLog,
+  now: number,
+): TakeRedoResult {
   const pruned = pruneUndoHistory(history, now);
   if (pruned.entries.length === 0) {
     return { kind: 'none', history: pruned };
   }
 
-  if (pruned.expectedLog !== normalizeLog(currentLog)) {
+  if (pruned.expectedLog !== currentLog) {
     return { kind: 'mismatch', history: createUndoHistory() };
   }
 
@@ -195,7 +203,7 @@ export function takeRedo(history: UndoHistory, currentLog: string, now: number):
   return {
     kind: 'ready',
     history: {
-      expectedLog: normalizeLog(entry.logBefore),
+      expectedLog: entry.logBefore,
       entries: remainingEntries,
     },
     entry,

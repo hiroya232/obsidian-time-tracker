@@ -17,20 +17,29 @@ export function parseDateTime(value: string): Date {
 
 const DATE_TIME_FORMAT_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
-/** `new Date(...)` はオーバーフローした暦日を自動繰り上げるため、往復比較で実在する日時か検証する。 */
-export function isValidDateTime(value: string): boolean {
-  if (!DATE_TIME_FORMAT_RE.test(value)) return false;
-  const [datePart, timePart] = value.split(' ');
-  const [year, month, day] = datePart.split('-').map(Number);
-  const [hour, minute] = timePart.split(':').map(Number);
+/**
+ * 妥当なら「ローカル日時のエポックミリ秒」、形式不正または実在しない日時なら null を返す。
+ * `new Date(...)` はオーバーフローした暦日を自動繰り上げるため、往復比較で実在する日時か検証する。
+ * ログのパースは行数に比例して呼ばれるため、検証と値の取得を Date 生成1回でまかなう。
+ */
+export function parseDateTimeMs(value: string): number | null {
+  if (!DATE_TIME_FORMAT_RE.test(value)) return null;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  const hour = Number(value.slice(11, 13));
+  const minute = Number(value.slice(14, 16));
   const date = new Date(year, month - 1, day, hour, minute);
-  return (
-    date.getFullYear() === year &&
-    date.getMonth() === month - 1 &&
-    date.getDate() === day &&
-    date.getHours() === hour &&
-    date.getMinutes() === minute
-  );
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return date.getTime();
 }
 
 export function diffMinutes(start: string, end: string): number {

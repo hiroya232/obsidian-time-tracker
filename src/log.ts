@@ -1,4 +1,4 @@
-import { diffMinutes, isValidDateTime } from './duration';
+import { diffMinutes, parseDateTimeMs } from './duration';
 
 export interface TimeLogEntry {
   start: string;
@@ -11,6 +11,15 @@ export interface TimeLogEntry {
 
 export type LogRow = { type: 'entry'; entry: TimeLogEntry } | { type: 'raw'; line: string };
 type EntryRow = Extract<LogRow, { type: 'entry' }>;
+
+declare const normalizedLogBrand: unique symbol;
+
+/**
+ * 正規形（parse → serialize を通した状態）のログ全文。書式のゆらぎを吸収済みのため、
+ * この型どうしなら単純な文字列比較で内容の一致を判定できる。
+ * 生の文字列から作れるのは normalizeLog だけなので、正規化の回数が型で追える。
+ */
+export type NormalizedLog = string & { readonly [normalizedLogBrand]: true };
 
 export type UndoLastActionResult =
   | { kind: 'none' }
@@ -52,21 +61,28 @@ function isSeparatorRow(cells: string[]): boolean {
 function parseEntryCells(cells: string[]): TimeLogEntry | null {
   if (cells.length !== 4 && cells.length !== 5) return null;
 
+  // 日時のパースは1行あたりのコストがそのまま全体のコストになるため、開始・終了とも1回だけ解析し、
+  // 妥当性の判定と分の算出の両方にその結果を使う。
   const [startRaw, endRaw, , noteRaw, endReasonRaw] = cells;
-  if (!isValidDateTime(startRaw)) return null;
+  const startMs = parseDateTimeMs(startRaw);
+  if (startMs === null) return null;
 
   const noteMatch = noteRaw.match(/^\[\[(.+)\]\]$/);
   if (!noteMatch) return null;
 
-  if (endRaw !== '' && !isValidDateTime(endRaw)) return null;
   const end = endRaw === '' ? null : endRaw;
-  if (end !== null && diffMinutes(startRaw, end) < 0) return null;
+  let minutes: number | null = null;
+  if (end !== null) {
+    const endMs = parseDateTimeMs(end);
+    if (endMs === null) return null;
+    minutes = Math.round((endMs - startMs) / 60000);
+    if (minutes < 0) return null;
+  }
 
   if (endReasonRaw !== undefined && endReasonRaw !== '' && !isAutoSwitchReason(endReasonRaw)) {
     return null;
   }
 
-  const minutes = end === null ? null : diffMinutes(startRaw, end);
   return {
     start: startRaw,
     end,
@@ -116,17 +132,17 @@ function serializeEntryRow(entry: TimeLogEntry): string {
   return `| ${entry.start} | ${end} | ${minutes} | [[${entry.noteLink}]] | ${endReason} |`;
 }
 
-export function serializeLogRows(rows: LogRow[]): string {
+export function serializeLogRows(rows: LogRow[]): NormalizedLog {
   const lines = rows.map((row) => (row.type === 'entry' ? serializeEntryRow(row.entry) : row.line));
-  return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
+  return ([HEADER, SEPARATOR, ...lines].join('\n') + '\n') as NormalizedLog;
 }
 
-/** ログ内容を正規形へそろえ、書式ゆらぎを無視した比較に使う。 */
-export function normalizeLog(content: string): string {
+/** 生のログ内容を正規形へそろえる。ファイルから読んだ文字列を比較に使う前に1度だけ通す。 */
+export function normalizeLog(content: string): NormalizedLog {
   return serializeLogRows(parseLogRows(content));
 }
 
-export function serializeTimeLog(entries: TimeLogEntry[]): string {
+export function serializeTimeLog(entries: TimeLogEntry[]): NormalizedLog {
   return serializeLogRows(entries.map((entry) => ({ type: 'entry', entry })));
 }
 

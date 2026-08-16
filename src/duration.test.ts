@@ -4,9 +4,9 @@ import {
   formatDate,
   formatDateTime,
   formatElapsed,
-  isValidDateTime,
   minutesToHours,
   parseDateTime,
+  parseDateTimeMs,
 } from './duration';
 
 describe('formatDateTime', () => {
@@ -44,25 +44,32 @@ describe('parseDateTime / diffMinutes', () => {
   });
 });
 
-describe('isValidDateTime', () => {
-  it('形式が正しく実在する日時はtrue', () => {
-    expect(isValidDateTime('2026-08-09 09:15')).toBe(true);
+describe('parseDateTimeMs', () => {
+  it('ローカル日時のエポックミリ秒を返す', () => {
+    expect(parseDateTimeMs('2026-08-09 09:15')).toBe(new Date(2026, 7, 9, 9, 15).getTime());
   });
 
-  it('存在しない日（2月31日）はfalse', () => {
-    expect(isValidDateTime('2026-02-31 09:00')).toBe(false);
+  it('差分を分に換算できる（parseDateTime 経由と一致する）', () => {
+    const start = parseDateTimeMs('2026-08-09 23:50');
+    const end = parseDateTimeMs('2026-08-10 00:10');
+    expect(start).not.toBeNull();
+    expect(end).not.toBeNull();
+    expect(Math.round(((end as number) - (start as number)) / 60000)).toBe(
+      diffMinutes('2026-08-09 23:50', '2026-08-10 00:10'),
+    );
   });
 
-  it('存在しない月（13月）はfalse', () => {
-    expect(isValidDateTime('2026-13-01 09:00')).toBe(false);
+  it('存在しない日時は null', () => {
+    expect(parseDateTimeMs('2026-02-31 09:00')).toBeNull();
+    expect(parseDateTimeMs('2026-13-01 09:00')).toBeNull();
+    expect(parseDateTimeMs('2026-08-09 25:00')).toBeNull();
   });
 
-  it('範囲外の時刻（25時）はfalse', () => {
-    expect(isValidDateTime('2026-08-09 25:00')).toBe(false);
-  });
-
-  it('形式自体が違う文字列はfalse', () => {
-    expect(isValidDateTime('not-a-date')).toBe(false);
+  it('形式が違う文字列は null', () => {
+    expect(parseDateTimeMs('not-a-date')).toBeNull();
+    expect(parseDateTimeMs('2026-08-09')).toBeNull();
+    expect(parseDateTimeMs('2026-08-09 09:15:00')).toBeNull();
+    expect(parseDateTimeMs('')).toBeNull();
   });
 });
 

@@ -14,7 +14,13 @@ import {
   UndoFrontmatterSnapshot,
   UndoHistory,
 } from './undo';
-import { normalizeLog } from './log';
+import { normalizeLog, NormalizedLog } from './log';
+
+/**
+ * 履歴の比較は正規形どうしで行う（正規化は vault から読んだ文字列に対して呼び出し側が1度だけ行う）。
+ * テストでも同じ約束に合わせ、ログ文字列は normalizeLog を通してから渡す。
+ */
+const log = (value: string): NormalizedLog => normalizeLog(value);
 
 const KEYS = { status: 'status', startDate: 'start_date', completeDate: 'completion_date' };
 
@@ -29,15 +35,21 @@ function snapshot(overrides: Partial<UndoFrontmatterSnapshot> = {}): UndoFrontma
   };
 }
 
-function operation(overrides: Partial<TrackedOperation> = {}): TrackedOperation {
+function operation(
+  overrides: Partial<Omit<TrackedOperation, 'logBefore' | 'logAfter'>> & {
+    logBefore?: string;
+    logAfter?: string;
+  } = {},
+): TrackedOperation {
+  const { logBefore = 'before', logAfter = 'after', ...rest } = overrides;
   return {
     kind: 'start',
-    logBefore: 'before',
-    logAfter: 'after',
     beforeFrontmatters: [],
     afterFrontmatters: [],
     recordedAt: 0,
-    ...overrides,
+    ...rest,
+    logBefore: log(logBefore),
+    logAfter: log(logAfter),
   };
 }
 
@@ -48,7 +60,7 @@ function pushUndo(
   logAfter: string,
   undoneAt: number,
 ): UndoHistory {
-  return recordUndo(history, currentLog, logBefore, logAfter, [], undoneAt);
+  return recordUndo(history, log(currentLog), log(logBefore), log(logAfter), [], undoneAt);
 }
 
 describe('frontmatterUpdatesForSnapshot', () => {
@@ -86,17 +98,17 @@ describe('操作スタック', () => {
     history = recordOperation(history, operation({ logBefore: 'state-0', logAfter: 'state-1' }));
     history = recordOperation(history, operation({ logBefore: 'state-1', logAfter: 'state-2' }));
 
-    const first = takeOperation(history, 'state-2', 0);
+    const first = takeOperation(history, log('state-2'), 0);
     expect(first.kind).toBe('ready');
     if (first.kind !== 'ready') return;
-    expect(first.operation.logBefore).toBe('state-1');
+    expect(first.operation.logBefore).toBe(log('state-1'));
 
-    const second = takeOperation(first.history, 'state-1', 0);
+    const second = takeOperation(first.history, log('state-1'), 0);
     expect(second.kind).toBe('ready');
     if (second.kind !== 'ready') return;
-    expect(second.operation.logBefore).toBe('state-0');
+    expect(second.operation.logBefore).toBe(log('state-0'));
 
-    expect(takeOperation(second.history, 'state-0', 0)).toEqual({
+    expect(takeOperation(second.history, log('state-0'), 0)).toEqual({
       kind: 'none',
       history: createOperationHistory(),
     });
@@ -106,7 +118,7 @@ describe('操作スタック', () => {
     let history = createOperationHistory();
     history = recordOperation(history, operation({ logBefore: 'state-0', logAfter: 'state-1' }));
 
-    expect(takeOperation(history, 'changed', 0)).toEqual({
+    expect(takeOperation(history, log('changed'), 0)).toEqual({
       kind: 'none',
       history: createOperationHistory(),
     });
@@ -118,7 +130,7 @@ describe('操作スタック', () => {
     let history = createOperationHistory();
     history = recordOperation(history, operation({ logBefore: before, logAfter: after }));
 
-    expect(takeOperation(history, after, 0).kind).toBe('ready');
+    expect(takeOperation(history, log(after), 0).kind).toBe('ready');
   });
 
   it('21件目を積むと最古の操作を削除し、20件を保持する', () => {
@@ -130,7 +142,7 @@ describe('操作スタック', () => {
       );
     }
     expect(history.entries).toHaveLength(UNDO_HISTORY_MAX_ENTRIES);
-    expect(history.entries[0].logBefore).toBe('state-1');
+    expect(history.entries[0].logBefore).toBe(log('state-1'));
   });
 
   it('記録から24時間以上経過した操作は失効する', () => {
@@ -165,26 +177,26 @@ describe('Undo履歴', () => {
     const doingSnapshot = snapshot({ status: 'Doing' });
 
     let history = createUndoHistory();
-    history = recordUndo(history, 'state-3', 'state-3', 'state-2', [doneSnapshot], 1);
-    history = recordUndo(history, 'state-2', 'state-2', 'state-1', [doingSnapshot], 2);
-    history = recordUndo(history, 'state-1', 'state-1', 'state-0', [], 3);
+    history = recordUndo(history, log('state-3'), log('state-3'), log('state-2'), [doneSnapshot], 1);
+    history = recordUndo(history, log('state-2'), log('state-2'), log('state-1'), [doingSnapshot], 2);
+    history = recordUndo(history, log('state-1'), log('state-1'), log('state-0'), [], 3);
 
-    const first = takeRedo(history, 'state-0', 4);
+    const first = takeRedo(history, log('state-0'), 4);
     expect(first.kind).toBe('ready');
     if (first.kind !== 'ready') return;
-    expect(first.entry.logBefore).toBe('state-1');
+    expect(first.entry.logBefore).toBe(log('state-1'));
     expect(first.entry.frontmatters).toEqual([]);
 
-    const second = takeRedo(first.history, 'state-1', 4);
+    const second = takeRedo(first.history, log('state-1'), 4);
     expect(second.kind).toBe('ready');
     if (second.kind !== 'ready') return;
-    expect(second.entry.logBefore).toBe('state-2');
+    expect(second.entry.logBefore).toBe(log('state-2'));
     expect(second.entry.frontmatters).toEqual([doingSnapshot]);
 
-    const third = takeRedo(second.history, 'state-2', 4);
+    const third = takeRedo(second.history, log('state-2'), 4);
     expect(third.kind).toBe('ready');
     if (third.kind !== 'ready') return;
-    expect(third.entry.logBefore).toBe('state-3');
+    expect(third.entry.logBefore).toBe(log('state-3'));
     expect(third.entry.frontmatters).toEqual([doneSnapshot]);
     expect(third.history).toEqual(createUndoHistory());
   });
@@ -196,9 +208,9 @@ describe('Undo履歴', () => {
     }
 
     expect(history.entries).toHaveLength(UNDO_HISTORY_MAX_ENTRIES);
-    expect(history.entries[0].logBefore).toBe('state-1');
+    expect(history.entries[0].logBefore).toBe(log('state-1'));
 
-    let currentLog = 'state-21';
+    let currentLog = log('state-21');
     let redoCount = 0;
     while (true) {
       const result = takeRedo(history, currentLog, 21);
@@ -209,7 +221,7 @@ describe('Undo履歴', () => {
     }
 
     expect(redoCount).toBe(UNDO_HISTORY_MAX_ENTRIES);
-    expect(currentLog).toBe('state-1');
+    expect(currentLog).toBe(log('state-1'));
   });
 
   it('undoから24時間未満は有効で、24時間以上は失効する', () => {
@@ -217,12 +229,12 @@ describe('Undo履歴', () => {
     let history = createUndoHistory();
     history = pushUndo(history, 'state-1', 'state-1', 'state-0', now - UNDO_HISTORY_MAX_AGE_MS + 1);
 
-    const valid = takeRedo(history, 'state-0', now);
+    const valid = takeRedo(history, log('state-0'), now);
     expect(valid.kind).toBe('ready');
 
     history = createUndoHistory();
     history = pushUndo(history, 'state-1', 'state-1', 'state-0', now - UNDO_HISTORY_MAX_AGE_MS);
-    const expired = takeRedo(history, 'state-0', now);
+    const expired = takeRedo(history, log('state-0'), now);
     expect(expired).toEqual({ kind: 'none', history: createUndoHistory() });
   });
 
@@ -230,7 +242,7 @@ describe('Undo履歴', () => {
     let history = createUndoHistory();
     history = pushUndo(history, 'state-1', 'state-1', 'state-0', 1);
 
-    expect(takeRedo(history, 'changed', 2)).toEqual({
+    expect(takeRedo(history, log('changed'), 2)).toEqual({
       kind: 'mismatch',
       history: createUndoHistory(),
     });
@@ -242,8 +254,8 @@ describe('Undo履歴', () => {
     history = pushUndo(history, 'unrelated', 'unrelated', 'new-state', 2);
 
     expect(history.entries).toHaveLength(1);
-    expect(history.entries[0].logBefore).toBe('unrelated');
-    expect(history.expectedLog).toBe(normalizeLog('new-state'));
+    expect(history.entries[0].logBefore).toBe(log('unrelated'));
+    expect(history.expectedLog).toBe(log('new-state'));
   });
 
   it('一部redo後の新しいundoは残りの履歴と両立する', () => {
@@ -252,13 +264,13 @@ describe('Undo履歴', () => {
     history = pushUndo(history, 'state-2', 'state-2', 'state-1', 2);
     history = pushUndo(history, 'state-1', 'state-1', 'state-0', 3);
 
-    const redone = takeRedo(history, 'state-0', 4);
+    const redone = takeRedo(history, log('state-0'), 4);
     expect(redone.kind).toBe('ready');
     if (redone.kind !== 'ready') return;
 
     history = pushUndo(redone.history, 'state-1', 'state-1', 'state-new', 5);
-    let currentLog = 'state-new';
-    const restored: string[] = [];
+    let currentLog = log('state-new');
+    const restored: NormalizedLog[] = [];
     while (true) {
       const result = takeRedo(history, currentLog, 6);
       if (result.kind !== 'ready') break;
@@ -267,22 +279,16 @@ describe('Undo履歴', () => {
       history = result.history;
     }
 
-    expect(restored).toEqual(['state-1', 'state-2', 'state-3']);
-    expect(currentLog).toBe('state-3');
+    expect(restored).toEqual([log('state-1'), log('state-2'), log('state-3')]);
+    expect(currentLog).toBe(log('state-3'));
   });
 
   it('ログの表記ゆれだけなら履歴を継続できる', () => {
     let history = createUndoHistory();
-    history = recordUndo(
-      history,
-      '| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n',
-      'before',
-      '| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n',
-      [],
-      1,
-    );
+    const canonical = '| 開始 | 終了 | 分 | ノート | 切替 |\n| --- | --- | --- | --- | --- |\n';
+    history = recordUndo(history, log(canonical), log('before'), log(canonical), [], 1);
     const variant = '|開始|終了|分|ノート|切替|\n| :--- | ---: | --- | --- | :--- |\n';
-    const next = recordUndo(history, variant, 'after', 'next', [], 2);
+    const next = recordUndo(history, log(variant), log('after'), log('next'), [], 2);
     expect(next.entries).toHaveLength(2);
   });
 
@@ -305,20 +311,20 @@ describe('Undo履歴', () => {
     let history = createUndoHistory();
     history = recordUndo(
       history,
-      'after-completion',
-      'after-completion',
-      'before-completion',
+      log('after-completion'),
+      log('after-completion'),
+      log('before-completion'),
       [beforeFrontmatter],
       1,
       completion,
     );
 
-    const redone = takeRedo(history, 'before-completion', 2);
+    const redone = takeRedo(history, log('before-completion'), 2);
     expect(redone.kind).toBe('ready');
     if (redone.kind !== 'ready') return;
     expect(redone.entry).toMatchObject({
-      logBefore: 'after-completion',
-      logAfter: 'before-completion',
+      logBefore: log('after-completion'),
+      logAfter: log('before-completion'),
       frontmatters: [beforeFrontmatter],
       operation: completion,
     });
