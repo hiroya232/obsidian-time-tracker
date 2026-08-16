@@ -12,6 +12,15 @@ export interface TimeLogEntry {
 export type LogRow = { type: 'entry'; entry: TimeLogEntry } | { type: 'raw'; line: string };
 type EntryRow = Extract<LogRow, { type: 'entry' }>;
 
+declare const normalizedLogBrand: unique symbol;
+
+/**
+ * 正規形（parse → serialize を通した状態）のログ全文。書式のゆらぎを吸収済みのため、
+ * この型どうしなら単純な文字列比較で内容の一致を判定できる。
+ * 生の文字列から作れるのは normalizeLog だけなので、正規化の回数が型で追える。
+ */
+export type NormalizedLog = string & { readonly [normalizedLogBrand]: true };
+
 export type UndoLastActionResult =
   | { kind: 'none' }
   /** 最終行を再オープンした（終了の取り消し） */
@@ -123,17 +132,17 @@ function serializeEntryRow(entry: TimeLogEntry): string {
   return `| ${entry.start} | ${end} | ${minutes} | [[${entry.noteLink}]] | ${endReason} |`;
 }
 
-export function serializeLogRows(rows: LogRow[]): string {
+export function serializeLogRows(rows: LogRow[]): NormalizedLog {
   const lines = rows.map((row) => (row.type === 'entry' ? serializeEntryRow(row.entry) : row.line));
-  return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
+  return ([HEADER, SEPARATOR, ...lines].join('\n') + '\n') as NormalizedLog;
 }
 
-/** ログ内容を正規形へそろえ、書式ゆらぎを無視した比較に使う。 */
-export function normalizeLog(content: string): string {
+/** 生のログ内容を正規形へそろえる。ファイルから読んだ文字列を比較に使う前に1度だけ通す。 */
+export function normalizeLog(content: string): NormalizedLog {
   return serializeLogRows(parseLogRows(content));
 }
 
-export function serializeTimeLog(entries: TimeLogEntry[]): string {
+export function serializeTimeLog(entries: TimeLogEntry[]): NormalizedLog {
   return serializeLogRows(entries.map((entry) => ({ type: 'entry', entry })));
 }
 

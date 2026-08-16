@@ -5,6 +5,7 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
+  NormalizedLog,
   normalizeLog,
   planStartTracking,
   parseLogRows,
@@ -36,8 +37,8 @@ interface ActiveSession {
 }
 
 interface CompletionUndoState {
-  beforeLog: string;
-  afterLog: string;
+  beforeLog: NormalizedLog;
+  afterLog: NormalizedLog;
   beforeFrontmatter: UndoFrontmatterSnapshot;
   afterFrontmatter: UndoFrontmatterSnapshot;
 }
@@ -497,10 +498,8 @@ export default class TimeTrackerPlugin extends Plugin {
     const { file: logFile, rows } = await this.readLog();
     const resolver = this.createResolver(logFile);
     const logBefore = serializeLogRows(rows);
-    if (
-      this.lastCompletionUndo &&
-      normalizeLog(logBefore) === normalizeLog(this.lastCompletionUndo.afterLog)
-    ) {
+    // どちらも serializeLogRows を通した正規形なので、そのまま比較できる。
+    if (this.lastCompletionUndo && logBefore === this.lastCompletionUndo.afterLog) {
       const completion = this.lastCompletionUndo;
       await this.undoCompletedTask(logFile, completion);
       return;
@@ -600,7 +599,8 @@ export default class TimeTrackerPlugin extends Plugin {
       return;
     }
 
-    const currentLog = await this.app.vault.read(abstractFile);
+    // ファイルから読んだ生の内容が、書式のゆらぎを吸収する唯一の入口。ここで1度だけ正規化する。
+    const currentLog = normalizeLog(await this.app.vault.read(abstractFile));
     const result = takeRedo(prunedHistory, currentLog, now);
     if (result.kind === 'none') {
       this.undoHistory = result.history;
