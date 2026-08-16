@@ -737,15 +737,18 @@ export default class TimeTrackerPlugin extends Plugin {
       return;
     }
 
+    const resolver = this.createResolver(abstractFile);
     await this.writeLogContent(abstractFile, result.entry.logBefore);
     // フォールバックUndoには影響ノートのスナップショットが無いため、ここだけvault全体を再計算する。
     // 通常の操作は直後に全影響ノートを復元できるので、不要な全ノート走査を避ける。
+    let restoredTotals: Map<string, number> | null = null;
     if (result.entry.operation === null) {
       await this.recalculateAll();
     } else {
       const restoredEntries = this.entriesOf(parseLogRows(result.entry.logBefore));
       this.warnIfMultipleOpenEntries(restoredEntries);
       this.refreshActiveSession(restoredEntries);
+      restoredTotals = this.totalsByNote(restoredEntries, resolver);
     }
 
     for (const snapshot of result.entry.frontmatters) {
@@ -757,6 +760,11 @@ export default class TimeTrackerPlugin extends Plugin {
         completeDate: this.settings.completeDateProperty,
       });
       await this.applyFrontmatterUpdates(noteFile, updates, removeKeys);
+      // frontmatterUpdatesForSnapshot は actual_workload を対象外にしているため、
+      // 復元後のログから改めて同期する（undoTrackedOperation と同じ扱い）。
+      if (restoredTotals) {
+        await this.syncActualHours(noteFile, restoredTotals, resolver);
+      }
     }
 
     if (result.entry.operation) {
