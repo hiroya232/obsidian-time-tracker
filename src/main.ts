@@ -26,6 +26,7 @@ import {
   UndoHistory,
 } from './undo';
 import { isWithinTargetFolder, normalizeTargetFolder } from './target-folder';
+import { createLinkResolver, LinkResolver } from './link-resolver';
 
 const DEBOUNCE_MS = 4000;
 
@@ -174,48 +175,60 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   private entriesOf(rows: LogRow[]): TimeLogEntry[] {
-    return rows.flatMap((row) => (row.type === 'entry' ? [row.entry] : []));
+    const entries: TimeLogEntry[] = [];
+    for (const row of rows) {
+      if (row.type === 'entry') entries.push(row.entry);
+    }
+    return entries;
   }
 
-  private resolveNoteFile(noteLink: string, logFile: TFile): TFile | null {
-    const dest = this.app.metadataCache.getFirstLinkpathDest(noteLink, logFile.path);
-    return dest instanceof TFile ? dest : null;
-  }
-
-  /** 同名ノートが複数フォルダに存在する場合はフルパスへ自動的にフォールバックする（Obsidian標準の解決規則）。 */
-  private noteLinkFor(file: TFile, sourcePath: string): string {
-    return this.app.metadataCache.fileToLinktext(file, sourcePath, true);
-  }
-
-  private isSameNoteAs(entry: TimeLogEntry, file: TFile, logFile: TFile): boolean {
-    const resolved = this.resolveNoteFile(entry.noteLink, logFile);
-    if (resolved !== null) return resolved.path === file.path;
-    return entry.noteLink === this.noteLinkFor(file, logFile.path);
-  }
-
-  /** 同一ノートへの異なるリンク表記（例: `[[Task]]` と `[[Task.md]]`）を解決先ファイル基準の表記へ統一する。解決できないリンクはそのまま扱う。 */
-  private canonicalizeEntries(entries: TimeLogEntry[], logFile: TFile): TimeLogEntry[] {
-    return entries.map((entry) => {
-      const file = this.resolveNoteFile(entry.noteLink, logFile);
-      return file ? { ...entry, noteLink: this.noteLinkFor(file, logFile.path) } : entry;
+  /**
+   * ログ内のリンク表記を解決する。同じノートへのリンクが何十行も並ぶため、メモ化しないと
+   * 行数ぶんの問い合わせが metadataCache へ飛ぶ。リネーム・移動で結果が変わるので、
+   * 使い回さずコマンド1回ごとに作り直す。
+   */
+  private createResolver(logFile: TFile): LinkResolver<TFile> {
+    return createLinkResolver({
+      resolve: (link) => {
+        const dest = this.app.metadataCache.getFirstLinkpathDest(link, logFile.path);
+        return dest instanceof TFile ? dest : null;
+      },
+      // 同名ノートが複数フォルダに存在する場合はフルパスへ自動的にフォールバックする（Obsidian標準の解決規則）。
+      linktext: (file) => this.app.metadataCache.fileToLinktext(file, logFile.path, true),
     });
   }
 
-  private hoursForFile(file: TFile, entries: TimeLogEntry[], logFile: TFile): number {
-    return this.lookupHoursForFile(file, entries, logFile) ?? 0;
+  private isSameNoteAs(entry: TimeLogEntry, file: TFile, resolver: LinkResolver<TFile>): boolean {
+    const resolved = resolver.resolveFile(entry.noteLink);
+    if (resolved !== null) return resolved.path === file.path;
+    return entry.noteLink === resolver.canonicalLinkForFile(file);
+  }
+
+  /** ノート別の累計（時間）。同一ノートへの異なるリンク表記（例: `[[Task]]` と `[[Task.md]]`）は解決先ファイル基準の表記へ統一して合算する。 */
+  private totalsByNote(
+    entries: TimeLogEntry[],
+    resolver: LinkResolver<TFile>,
+  ): Map<string, number> {
+    return aggregateByNote(entries, (noteLink) => resolver.canonicalLink(noteLink));
   }
 
   /** ログに1件も記録がないノートは null を返す（実績を新規付与しないため 0 と区別する）。 */
-  private lookupHoursForFile(file: TFile, entries: TimeLogEntry[], logFile: TFile): number | null {
-    const totals = aggregateByNote(this.canonicalizeEntries(entries, logFile));
-    return totals.get(this.noteLinkFor(file, logFile.path)) ?? null;
+  private hoursFromTotals(
+    totals: Map<string, number>,
+    file: TFile,
+    resolver: LinkResolver<TFile>,
+  ): number | null {
+    return totals.get(resolver.canonicalLinkForFile(file)) ?? null;
   }
 
   /** 指定ノートに対応する未終了行がまだ残っているかを調べる。多重開始などの異常系で他の未終了行が残っている間は、そのノートを依然計測中とみなし保留にしない判定に使う。 */
-  private hasOpenEntryForFile(entries: TimeLogEntry[], file: TFile, logFile: TFile): boolean {
+  private hasOpenEntryForFile(
+    entries: TimeLogEntry[],
+    file: TFile,
+    resolver: LinkResolver<TFile>,
+  ): boolean {
     return entries.some(
-      (entry) =>
-        entry.end === null && this.resolveNoteFile(entry.noteLink, logFile)?.path === file.path,
+      (entry) => entry.end === null && resolver.resolveFile(entry.noteLink)?.path === file.path,
     );
   }
 
@@ -285,21 +298,23 @@ export default class TimeTrackerPlugin extends Plugin {
 
   private async startTracking(file: TFile): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
+    const resolver = this.createResolver(logFile);
     const now = new Date();
     const start = formatDateTime(now);
-    const noteLink = this.noteLinkFor(file, logFile.path);
+    const noteLink = resolver.canonicalLinkForFile(file);
 
     const plan = planStartTracking(rows, start, noteLink, (entry) =>
-      this.isSameNoteAs(entry, file, logFile),
+      this.isSameNoteAs(entry, file, resolver),
     );
     if (plan.kind === 'noop') return;
 
+    const planEntries = this.entriesOf(plan.rows);
     if (plan.kind === 'switched') {
-      const previousFile = this.resolveNoteFile(plan.previous.noteLink, logFile);
+      const previousFile = resolver.resolveFile(plan.previous.noteLink);
       if (previousFile) {
-        const planEntries = this.entriesOf(plan.rows);
-        const hours = this.hoursForFile(previousFile, planEntries, logFile);
-        if (this.hasOpenEntryForFile(planEntries, previousFile, logFile)) {
+        const totals = this.totalsByNote(planEntries, resolver);
+        const hours = this.hoursFromTotals(totals, previousFile, resolver) ?? 0;
+        if (this.hasOpenEntryForFile(planEntries, previousFile, resolver)) {
           await this.applyFrontmatterUpdates(previousFile, {
             [this.settings.actualHoursProperty]: hours,
           });
@@ -320,13 +335,14 @@ export default class TimeTrackerPlugin extends Plugin {
     }
     await this.applyFrontmatterUpdates(file, updates, [this.settings.completeDateProperty]);
 
-    this.refreshActiveSession(this.entriesOf(plan.rows));
+    this.refreshActiveSession(planEntries);
   }
 
   // --- コマンド: 計測を停止 ---
 
   private async stopTracking(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
+    const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
     const openIndex = findLastOpenEntryIndex(entries);
     if (openIndex === -1) {
@@ -338,10 +354,11 @@ export default class TimeTrackerPlugin extends Plugin {
     await this.writeLog(logFile, closedRows);
     const closedEntries = this.entriesOf(closedRows);
 
-    const noteFile = this.resolveNoteFile(target.noteLink, logFile);
+    const noteFile = resolver.resolveFile(target.noteLink);
     if (noteFile) {
-      const hours = this.hoursForFile(noteFile, closedEntries, logFile);
-      if (this.hasOpenEntryForFile(closedEntries, noteFile, logFile)) {
+      const totals = this.totalsByNote(closedEntries, resolver);
+      const hours = this.hoursFromTotals(totals, noteFile, resolver) ?? 0;
+      if (this.hasOpenEntryForFile(closedEntries, noteFile, resolver)) {
         // 同一ノートの別の未終了行がまだ残っている場合、そのノートは依然計測中とみなし保留にしない。
         await this.applyFrontmatterUpdates(noteFile, {
           [this.settings.actualHoursProperty]: hours,
@@ -356,11 +373,15 @@ export default class TimeTrackerPlugin extends Plugin {
   // --- コマンド: タスクを完了 ---
 
   /** アクティブノートに対応する未終了行を探す。ログ最下部に限らず、ノート自身の未終了行を対象にする。 */
-  private findOpenRowIndexForFile(rows: LogRow[], file: TFile, logFile: TFile): number {
+  private findOpenRowIndexForFile(
+    rows: LogRow[],
+    file: TFile,
+    resolver: LinkResolver<TFile>,
+  ): number {
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i];
       if (row.type !== 'entry' || row.entry.end !== null) continue;
-      const openFile = this.resolveNoteFile(row.entry.noteLink, logFile);
+      const openFile = resolver.resolveFile(row.entry.noteLink);
       if (openFile !== null && openFile.path === file.path) return i;
     }
     return -1;
@@ -378,12 +399,13 @@ export default class TimeTrackerPlugin extends Plugin {
     }
 
     const { file: logFile, rows } = await this.readLog();
+    const resolver = this.createResolver(logFile);
     const now = new Date();
     const logBefore = serializeLogRows(rows);
     const beforeFrontmatter = this.frontmatterSnapshot(file);
 
     let workingRows = rows;
-    const openRowIndex = this.findOpenRowIndexForFile(rows, file, logFile);
+    const openRowIndex = this.findOpenRowIndexForFile(rows, file, resolver);
     if (openRowIndex !== -1) {
       workingRows = closeOpenRowAt(workingRows, openRowIndex, formatDateTime(now), false);
       await this.writeLog(logFile, workingRows);
@@ -394,7 +416,7 @@ export default class TimeTrackerPlugin extends Plugin {
       [this.settings.statusProperty]: STATUS_COMPLETED,
       [this.settings.completeDateProperty]: formatDate(now),
     };
-    const hours = this.lookupHoursForFile(file, workingEntries, logFile);
+    const hours = this.hoursFromTotals(this.totalsByNote(workingEntries, resolver), file, resolver);
     if (hours !== null) {
       updates[this.settings.actualHoursProperty] = hours;
     }
@@ -473,6 +495,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
   private async undoLastSessionCommand(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
+    const resolver = this.createResolver(logFile);
     const logBefore = serializeLogRows(rows);
     if (
       this.lastCompletionUndo &&
@@ -491,7 +514,7 @@ export default class TimeTrackerPlugin extends Plugin {
     const logAfter = serializeLogRows(result.rows);
     let frontmatter: UndoFrontmatterSnapshot | null = null;
     if (result.kind === 'reopened') {
-      const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
+      const noteFile = resolver.resolveFile(result.entry.noteLink);
       if (noteFile) {
         // metadataCache は直前の停止操作の反映が遅延する可能性があるが、undo/redoの操作間隔なら
         // 実用上問題にならないため許容する（停止本体の判定はprocessFrontMatter内で行い遅延を避けている）。
@@ -506,14 +529,17 @@ export default class TimeTrackerPlugin extends Plugin {
 
     await this.writeLog(logFile, result.rows);
     const newEntries = this.entriesOf(result.rows);
+    // 取り消しでは最大2ノートの実績を書き直す。集計は同じエントリ列に対して1回だけ行い使い回す。
+    const totals = this.totalsByNote(newEntries, resolver);
 
     if (result.kind === 'reopened') {
-      const noteFile = this.resolveNoteFile(result.entry.noteLink, logFile);
+      const noteFile = resolver.resolveFile(result.entry.noteLink);
       if (noteFile) {
         await this.applyFrontmatterUpdates(
           noteFile,
           {
-            [this.settings.actualHoursProperty]: this.hoursForFile(noteFile, newEntries, logFile),
+            [this.settings.actualHoursProperty]:
+              this.hoursFromTotals(totals, noteFile, resolver) ?? 0,
             [this.settings.statusProperty]: STATUS_IN_PROGRESS,
           },
           [this.settings.completeDateProperty],
@@ -522,23 +548,21 @@ export default class TimeTrackerPlugin extends Plugin {
       new Notice(`「${result.entry.noteLink}」の終了を取り消し、計測を再開しました`);
       this.refreshActiveSession(newEntries);
     } else {
-      const removedFile = this.resolveNoteFile(result.entry.noteLink, logFile);
+      const removedFile = resolver.resolveFile(result.entry.noteLink);
       if (removedFile) {
         await this.applyFrontmatterUpdates(removedFile, {
-          [this.settings.actualHoursProperty]: this.hoursForFile(removedFile, newEntries, logFile),
+          [this.settings.actualHoursProperty]:
+            this.hoursFromTotals(totals, removedFile, resolver) ?? 0,
         });
       }
 
       if (result.reopened) {
-        const reopenedFile = this.resolveNoteFile(result.reopened.noteLink, logFile);
+        const reopenedFile = resolver.resolveFile(result.reopened.noteLink);
         if (reopenedFile && reopenedFile.path !== removedFile?.path) {
           // 自動切替前のノートの計測が再開するため、保留のままにせず着手中へ戻す。
           await this.applyFrontmatterUpdates(reopenedFile, {
-            [this.settings.actualHoursProperty]: this.hoursForFile(
-              reopenedFile,
-              newEntries,
-              logFile,
-            ),
+            [this.settings.actualHoursProperty]:
+              this.hoursFromTotals(totals, reopenedFile, resolver) ?? 0,
             [this.settings.statusProperty]: STATUS_IN_PROGRESS,
           });
         }
@@ -640,12 +664,13 @@ export default class TimeTrackerPlugin extends Plugin {
 
   private async recalculateAll(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
+    const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
-    const totals = aggregateByNote(this.canonicalizeEntries(entries, logFile));
+    const totals = this.totalsByNote(entries, resolver);
 
     const currentNotePaths = new Set<string>();
     for (const [noteLink, hours] of totals) {
-      const noteFile = this.resolveNoteFile(noteLink, logFile);
+      const noteFile = resolver.resolveFile(noteLink);
       if (!noteFile) continue;
       currentNotePaths.add(noteFile.path);
       const current = this.app.metadataCache.getFileCache(noteFile)?.frontmatter?.[
