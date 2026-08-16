@@ -54,6 +54,8 @@ export default class TimeTrackerPlugin extends Plugin {
   private undoHistory: UndoHistory = createUndoHistory();
   /** 完了が最終エントリ以外を変更した場合も、直後のundoで対象を復元できるよう保持する。 */
   private lastCompletionUndo: CompletionUndoState | null = null;
+  /** プラグイン自身が最後に書き込んだログ全文。ファイル監視による再計算を省けるかの判定に使う。 */
+  private lastWrittenLog: NormalizedLog | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -126,6 +128,7 @@ export default class TimeTrackerPlugin extends Plugin {
     }
     this.undoHistory = createUndoHistory();
     this.lastCompletionUndo = null;
+    this.lastWrittenLog = null;
   }
 
   private async loadSettings(): Promise<void> {
@@ -145,6 +148,9 @@ export default class TimeTrackerPlugin extends Plugin {
   invalidateUndoSnapshot(): void {
     this.undoHistory = createUndoHistory();
     this.lastCompletionUndo = null;
+    // ログファイルのパスが変わると、覚えている書き込み内容は別ファイルのものになる。
+    // 取りこぼしを避けるため、設定変更時はスキップ判定の材料も捨てる。
+    this.lastWrittenLog = null;
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -162,17 +168,35 @@ export default class TimeTrackerPlugin extends Plugin {
     const path = this.settings.logFilePath;
     const existing = this.app.vault.getAbstractFileByPath(path);
     if (existing instanceof TFile) return existing;
-    return this.app.vault.create(path, serializeTimeLog([]));
+    const content = serializeTimeLog([]);
+    const created = await this.app.vault.create(path, content);
+    this.lastWrittenLog = content;
+    return created;
   }
 
-  private async readLog(): Promise<{ file: TFile; rows: LogRow[] }> {
+  private async readLog(): Promise<{ file: TFile; content: string; rows: LogRow[] }> {
     const file = await this.getLogFile();
     const content = await this.app.vault.read(file);
-    return { file, rows: parseLogRows(content) };
+    return { file, content, rows: parseLogRows(content) };
   }
 
   private async writeLog(file: TFile, rows: LogRow[]): Promise<void> {
-    await this.app.vault.modify(file, serializeLogRows(rows));
+    await this.writeLogContent(file, serializeLogRows(rows));
+    // 自分の書き込みでは自動再計算をスキップするため、未終了行の重複検知はここで行う（spec 2.2）。
+    this.warnIfMultipleOpenEntries(this.entriesOf(rows));
+  }
+
+  /** ログへの書き込みはすべてここを通す。書いた内容を覚えて、自分の書き込みによる再計算を省く。 */
+  private async writeLogContent(file: TFile, content: NormalizedLog): Promise<void> {
+    await this.app.vault.modify(file, content);
+    this.lastWrittenLog = content;
+  }
+
+  /** 複数端末からのほぼ同時開始や手修正で未終了行が増えた状態を通知する（spec 2.2）。 */
+  private warnIfMultipleOpenEntries(entries: TimeLogEntry[]): void {
+    if (countOpenEntries(entries) >= 2) {
+      new Notice('⚠️ 未終了のセッションが複数あります。time-log.md を確認してください');
+    }
   }
 
   private entriesOf(rows: LogRow[]): TimeLogEntry[] {
@@ -613,7 +637,8 @@ export default class TimeTrackerPlugin extends Plugin {
       return;
     }
 
-    await this.app.vault.modify(abstractFile, result.entry.logBefore);
+    await this.writeLogContent(abstractFile, result.entry.logBefore);
+    // 復元したログ全体に対して累計を取り直す（この直後の監視イベントは自分の書き込みとしてスキップされる）。
     await this.recalculateAll();
 
     if (result.entry.frontmatter) {
@@ -662,8 +687,8 @@ export default class TimeTrackerPlugin extends Plugin {
 
   // --- コマンド: 累計を再計算 ---
 
-  private async recalculateAll(): Promise<void> {
-    const { file: logFile, rows } = await this.readLog();
+  private async recalculateAll(preloaded?: { file: TFile; rows: LogRow[] }): Promise<void> {
+    const { file: logFile, rows } = preloaded ?? (await this.readLog());
     const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
     const totals = this.totalsByNote(entries, resolver);
@@ -692,9 +717,7 @@ export default class TimeTrackerPlugin extends Plugin {
       await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: 0 });
     }
 
-    if (countOpenEntries(entries) >= 2) {
-      new Notice('⚠️ 未終了のセッションが複数あります。time-log.md を確認してください');
-    }
+    this.warnIfMultipleOpenEntries(entries);
 
     this.refreshActiveSession(entries);
   }
@@ -707,8 +730,20 @@ export default class TimeTrackerPlugin extends Plugin {
     }
     this.debounceTimeoutId = window.setTimeout(() => {
       this.debounceTimeoutId = null;
-      void this.enqueue(() => this.recalculateAll());
+      void this.enqueue(() => this.recalculateFromWatcher());
     }, DEBOUNCE_MS);
+  }
+
+  /**
+   * ファイル監視からの再計算。`vault.modify` は自分の書き込みでも modify イベントを発火させるため、
+   * 素通しにすると全コマンドがフル再計算（全行のパース・リンク解決・ボルト全走査）を1回ずつ余分に招く。
+   * 自分が書いた内容そのものならコマンド側で frontmatter を更新済みなので何もしない。
+   * 1文字でも違えば従来どおり再計算するので、手修正や他端末からの同期は取りこぼさない。
+   */
+  private async recalculateFromWatcher(): Promise<void> {
+    const { file, content, rows } = await this.readLog();
+    if (content === this.lastWrittenLog) return;
+    await this.recalculateAll({ file, rows });
   }
 
   // --- ステータスバー ---
