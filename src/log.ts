@@ -1,4 +1,4 @@
-import { diffMinutes, isValidDateTime } from './duration';
+import { diffMinutes, parseDateTimeMs } from './duration';
 
 export interface TimeLogEntry {
   start: string;
@@ -52,21 +52,28 @@ function isSeparatorRow(cells: string[]): boolean {
 function parseEntryCells(cells: string[]): TimeLogEntry | null {
   if (cells.length !== 4 && cells.length !== 5) return null;
 
+  // 日時のパースは1行あたりのコストがそのまま全体のコストになるため、開始・終了とも1回だけ解析し、
+  // 妥当性の判定と分の算出の両方にその結果を使う。
   const [startRaw, endRaw, , noteRaw, endReasonRaw] = cells;
-  if (!isValidDateTime(startRaw)) return null;
+  const startMs = parseDateTimeMs(startRaw);
+  if (startMs === null) return null;
 
   const noteMatch = noteRaw.match(/^\[\[(.+)\]\]$/);
   if (!noteMatch) return null;
 
-  if (endRaw !== '' && !isValidDateTime(endRaw)) return null;
   const end = endRaw === '' ? null : endRaw;
-  if (end !== null && diffMinutes(startRaw, end) < 0) return null;
+  let minutes: number | null = null;
+  if (end !== null) {
+    const endMs = parseDateTimeMs(end);
+    if (endMs === null) return null;
+    minutes = Math.round((endMs - startMs) / 60000);
+    if (minutes < 0) return null;
+  }
 
   if (endReasonRaw !== undefined && endReasonRaw !== '' && !isAutoSwitchReason(endReasonRaw)) {
     return null;
   }
 
-  const minutes = end === null ? null : diffMinutes(startRaw, end);
   return {
     start: startRaw,
     end,
