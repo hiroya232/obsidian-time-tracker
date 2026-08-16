@@ -70,13 +70,13 @@ export default class TimeTrackerPlugin extends Plugin {
     this.statusBarItem = this.addStatusBarItem();
     this.statusBarItem.addClass('time-tracker-status-bar-item');
     this.registerDomEvent(this.statusBarItem, 'click', () => {
-      void this.enqueue(() => this.stopTracking());
+      this.runUserOperation(() => this.stopTracking());
     });
 
     this.addRibbonIcon('timer', '計測の開始/停止を切り替え', () => {
       // 判定自体をキュー内で行う。キュー外で判定すると連打時に直前の操作の完了を待たずに
       // 両方が activeSession === null を見てしまい、開始が二重に積まれる。
-      void this.enqueue(() =>
+      this.runUserOperation(() =>
         this.activeSession ? this.stopTracking() : this.startTrackingActiveFile(),
       );
     });
@@ -84,32 +84,32 @@ export default class TimeTrackerPlugin extends Plugin {
     this.addCommand({
       id: 'start-tracking',
       name: '計測を開始',
-      callback: () => void this.enqueue(() => this.startTrackingActiveFile()),
+      callback: () => this.runUserOperation(() => this.startTrackingActiveFile()),
     });
     this.addCommand({
       id: 'stop-tracking',
       name: '計測を停止',
-      callback: () => void this.enqueue(() => this.stopTracking()),
+      callback: () => this.runUserOperation(() => this.stopTracking()),
     });
     this.addCommand({
       id: 'complete-task',
       name: 'タスクを完了',
-      callback: () => void this.enqueue(() => this.completeTask()),
+      callback: () => this.runUserOperation(() => this.completeTask()),
     });
     this.addCommand({
       id: 'undo-last-session',
       name: '直前のセッションを取り消す',
-      callback: () => void this.enqueue(() => this.undoLastSessionCommand()),
+      callback: () => this.runUserOperation(() => this.undoLastSessionCommand()),
     });
     this.addCommand({
       id: 'redo-last-undo',
       name: '直前の取り消しをやり直す',
-      callback: () => void this.enqueue(() => this.redoLastUndoCommand()),
+      callback: () => this.runUserOperation(() => this.redoLastUndoCommand()),
     });
     this.addCommand({
       id: 'recalculate-totals',
       name: '累計を再計算',
-      callback: () => void this.enqueue(() => this.recalculateAll()),
+      callback: () => this.runUserOperation(() => this.recalculateAll()),
     });
 
     this.addSettingTab(new TimeTrackerSettingTab(this.app, this));
@@ -167,6 +167,14 @@ export default class TimeTrackerPlugin extends Plugin {
       () => undefined,
     );
     return result;
+  }
+
+  /** UIから実行した操作の失敗を握りつぶさず、利用者がログやノートの状態を確認できるよう通知する。 */
+  private runUserOperation(operation: () => Promise<unknown>): void {
+    void this.enqueue(operation).catch((error: unknown) => {
+      console.error('Time Tracker command failed', error);
+      new Notice('Time tracker: 操作に失敗しました。開発者コンソールを確認してください');
+    });
   }
 
   // --- ログの読み書き ---
@@ -335,6 +343,41 @@ export default class TimeTrackerPlugin extends Plugin {
     return { before, after };
   }
 
+  /** metadataCache に頼らず、書き換え対象そのものを見て初回の着手日を設定する。 */
+  private async applyStartFrontmatterUpdates(
+    file: TFile,
+    startDate: string,
+  ): Promise<FrontmatterSnapshotPair> {
+    let before!: UndoFrontmatterSnapshot;
+    let after!: UndoFrontmatterSnapshot;
+    await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+      before = this.snapshotFrontmatter(file.path, frontmatter);
+      const currentStatus = frontmatter[this.settings.statusProperty];
+      frontmatter[this.settings.statusProperty] = Array.isArray(currentStatus)
+        ? [STATUS_IN_PROGRESS]
+        : STATUS_IN_PROGRESS;
+      if (!frontmatter[this.settings.startDateProperty]) {
+        frontmatter[this.settings.startDateProperty] = startDate;
+      }
+      delete frontmatter[this.settings.completeDateProperty];
+      after = this.snapshotFrontmatter(file.path, frontmatter);
+    });
+    return { before, after };
+  }
+
+  /** 終了後も同じノートの未終了行が残る異常系では Doing を保ち、そうでなければ Paused へ移す。 */
+  private async settleNoteAfterClose(
+    file: TFile,
+    entries: TimeLogEntry[],
+    resolver: LinkResolver<TFile>,
+  ): Promise<FrontmatterSnapshotPair> {
+    const totals = this.totalsByNote(entries, resolver);
+    const hours = this.hoursFromTotals(totals, file, resolver) ?? 0;
+    return this.hasOpenEntryForFile(entries, file, resolver)
+      ? this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: hours })
+      : this.applyStopFrontmatterUpdates(file, hours);
+  }
+
   /**
    * 実績プロパティをログから再計算した値へ同期する。ログに記録が無い場合（null）は、
    * 既存の値を持っていないノートに新規で 0 を生やさない。既に値を持つノートは 0 に巻き戻す。
@@ -414,33 +457,19 @@ export default class TimeTrackerPlugin extends Plugin {
     const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
     const planEntries = this.entriesOf(plan.rows);
 
+    // 明細ログが唯一の正本なので、派生値である frontmatter より先に確定する。
+    await this.writeLog(logFile, plan.rows);
+
     if (plan.kind === 'switched') {
       const previousFile = resolver.resolveFile(plan.previous.noteLink);
       if (previousFile) {
-        const totals = this.totalsByNote(planEntries, resolver);
-        const hours = this.hoursFromTotals(totals, previousFile, resolver) ?? 0;
-        const pair = this.hasOpenEntryForFile(planEntries, previousFile, resolver)
-          ? await this.applyFrontmatterUpdates(previousFile, {
-              [this.settings.actualHoursProperty]: hours,
-            })
-          : await this.applyStopFrontmatterUpdates(previousFile, hours);
+        const pair = await this.settleNoteAfterClose(previousFile, planEntries, resolver);
         beforeFrontmatters.push(pair.before);
         afterFrontmatters.push(pair.after);
       }
     }
 
-    await this.writeLog(logFile, plan.rows);
-
-    const hasStartDate = Boolean(
-      this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.startDateProperty],
-    );
-    const updates: Record<string, unknown> = { [this.settings.statusProperty]: STATUS_IN_PROGRESS };
-    if (!hasStartDate) {
-      updates[this.settings.startDateProperty] = formatDate(now);
-    }
-    const targetPair = await this.applyFrontmatterUpdates(file, updates, [
-      this.settings.completeDateProperty,
-    ]);
+    const targetPair = await this.applyStartFrontmatterUpdates(file, formatDate(now));
     beforeFrontmatters.push(targetPair.before);
     afterFrontmatters.push(targetPair.after);
 
@@ -475,14 +504,7 @@ export default class TimeTrackerPlugin extends Plugin {
     const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
     const noteFile = resolver.resolveFile(target.noteLink);
     if (noteFile) {
-      const totals = this.totalsByNote(closedEntries, resolver);
-      const hours = this.hoursFromTotals(totals, noteFile, resolver) ?? 0;
-      // 同一ノートの別の未終了行がまだ残っている場合、そのノートは依然計測中とみなし保留にしない。
-      const pair = this.hasOpenEntryForFile(closedEntries, noteFile, resolver)
-        ? await this.applyFrontmatterUpdates(noteFile, {
-            [this.settings.actualHoursProperty]: hours,
-          })
-        : await this.applyStopFrontmatterUpdates(noteFile, hours);
+      const pair = await this.settleNoteAfterClose(noteFile, closedEntries, resolver);
       beforeFrontmatters.push(pair.before);
       afterFrontmatters.push(pair.after);
     }
@@ -716,8 +738,15 @@ export default class TimeTrackerPlugin extends Plugin {
     }
 
     await this.writeLogContent(abstractFile, result.entry.logBefore);
-    // 復元したログ全体に対して累計を取り直す（この直後の監視イベントは自分の書き込みとしてスキップされる）。
-    await this.recalculateAll();
+    // フォールバックUndoには影響ノートのスナップショットが無いため、ここだけvault全体を再計算する。
+    // 通常の操作は直後に全影響ノートを復元できるので、不要な全ノート走査を避ける。
+    if (result.entry.operation === null) {
+      await this.recalculateAll();
+    } else {
+      const restoredEntries = this.entriesOf(parseLogRows(result.entry.logBefore));
+      this.warnIfMultipleOpenEntries(restoredEntries);
+      this.refreshActiveSession(restoredEntries);
+    }
 
     for (const snapshot of result.entry.frontmatters) {
       const noteFile = this.app.vault.getAbstractFileByPath(snapshot.notePath);
