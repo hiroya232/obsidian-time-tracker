@@ -401,6 +401,29 @@ export default class TimeTrackerPlugin extends Plugin {
     }
   }
 
+  /**
+   * ログ確定後の frontmatter 更新（settleNoteAfterClose 等）が失敗した場合の復旧。
+   * ログ（正本）は既に書き込み済みで自分の書き込みとして記録済みのため、監視側の自己修復は働かない。
+   * アクティブセッションをログに合わせて更新し、実績を再計算してから元の例外を再送出して
+   * runUserOperation の Notice/console.error へ委ねる。status・start_date・completion_date は
+   * recalculateAll の対象外のままで、これは既存のフォールバックUndo経路と同じ既知の制約。
+   */
+  private async recoverFromFrontmatterFailure(
+    error: unknown,
+    logFile: TFile,
+    rows: LogRow[],
+    entries: TimeLogEntry[],
+  ): Promise<never> {
+    console.error('Time tracker: frontmatter update failed after the log was committed', error);
+    this.refreshActiveSession(entries);
+    try {
+      await this.recalculateAll({ file: logFile, rows });
+    } catch (recalcError) {
+      console.error('Time tracker: recalculation after frontmatter failure also failed', recalcError);
+    }
+    throw error;
+  }
+
   /** 開始・停止・完了の操作を操作スタックへ積み、redo履歴を無効化する（以降のログ変更と整合しなくなるため）。 */
   private recordTrackedOperation(
     kind: TrackedOperationKind,
@@ -460,18 +483,22 @@ export default class TimeTrackerPlugin extends Plugin {
     // 明細ログが唯一の正本なので、派生値である frontmatter より先に確定する。
     await this.writeLog(logFile, plan.rows);
 
-    if (plan.kind === 'switched') {
-      const previousFile = resolver.resolveFile(plan.previous.noteLink);
-      if (previousFile) {
-        const pair = await this.settleNoteAfterClose(previousFile, planEntries, resolver);
-        beforeFrontmatters.push(pair.before);
-        afterFrontmatters.push(pair.after);
+    try {
+      if (plan.kind === 'switched') {
+        const previousFile = resolver.resolveFile(plan.previous.noteLink);
+        if (previousFile) {
+          const pair = await this.settleNoteAfterClose(previousFile, planEntries, resolver);
+          beforeFrontmatters.push(pair.before);
+          afterFrontmatters.push(pair.after);
+        }
       }
-    }
 
-    const targetPair = await this.applyStartFrontmatterUpdates(file, formatDate(now));
-    beforeFrontmatters.push(targetPair.before);
-    afterFrontmatters.push(targetPair.after);
+      const targetPair = await this.applyStartFrontmatterUpdates(file, formatDate(now));
+      beforeFrontmatters.push(targetPair.before);
+      afterFrontmatters.push(targetPair.after);
+    } catch (error) {
+      await this.recoverFromFrontmatterFailure(error, logFile, plan.rows, planEntries);
+    }
 
     this.refreshActiveSession(planEntries);
     this.recordTrackedOperation(
@@ -503,10 +530,14 @@ export default class TimeTrackerPlugin extends Plugin {
     const beforeFrontmatters: UndoFrontmatterSnapshot[] = [];
     const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
     const noteFile = resolver.resolveFile(target.noteLink);
-    if (noteFile) {
-      const pair = await this.settleNoteAfterClose(noteFile, closedEntries, resolver);
-      beforeFrontmatters.push(pair.before);
-      afterFrontmatters.push(pair.after);
+    try {
+      if (noteFile) {
+        const pair = await this.settleNoteAfterClose(noteFile, closedEntries, resolver);
+        beforeFrontmatters.push(pair.before);
+        afterFrontmatters.push(pair.after);
+      }
+    } catch (error) {
+      await this.recoverFromFrontmatterFailure(error, logFile, closedRows, closedEntries);
     }
     this.refreshActiveSession(closedEntries);
     this.recordTrackedOperation(
@@ -567,15 +598,24 @@ export default class TimeTrackerPlugin extends Plugin {
     if (hours !== null) {
       updates[this.settings.actualHoursProperty] = hours;
     }
-    const { before, after } = await this.applyFrontmatterUpdates(file, updates);
+
+    const beforeFrontmatters: UndoFrontmatterSnapshot[] = [];
+    const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
+    try {
+      const { before, after } = await this.applyFrontmatterUpdates(file, updates);
+      beforeFrontmatters.push(before);
+      afterFrontmatters.push(after);
+    } catch (error) {
+      await this.recoverFromFrontmatterFailure(error, logFile, workingRows, workingEntries);
+    }
 
     this.refreshActiveSession(workingEntries);
     this.recordTrackedOperation(
       'completion',
       logBefore,
       serializeLogRows(workingRows),
-      [before],
-      [after],
+      beforeFrontmatters,
+      afterFrontmatters,
     );
   }
 
