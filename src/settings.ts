@@ -9,6 +9,8 @@ export interface TimeTrackerSettings {
   statusProperty: string;
   startDateProperty: string;
   completeDateProperty: string;
+  dailyMinutesEnabled: boolean;
+  dailyMinutesProperty: string;
 }
 
 export const DEFAULT_SETTINGS: TimeTrackerSettings = {
@@ -19,6 +21,8 @@ export const DEFAULT_SETTINGS: TimeTrackerSettings = {
   statusProperty: 'task_status',
   startDateProperty: 'start_date',
   completeDateProperty: 'completion_date',
+  dailyMinutesEnabled: true,
+  dailyMinutesProperty: 'daily_minutes',
 };
 
 export class TimeTrackerSettingTab extends PluginSettingTab {
@@ -93,6 +97,28 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
       text.setValue(this.plugin.settings.completeDateProperty).onChange(async (value) => {
         this.plugin.settings.completeDateProperty =
           value.trim() || DEFAULT_SETTINGS.completeDateProperty;
+        this.plugin.invalidateUndoSnapshot();
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl)
+      .setName('日別の内訳を記録する')
+      .setDesc(
+        '日付ごとの作業分数を frontmatter に配列で書き込みます。日別・月別の集計に使えます。',
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.dailyMinutesEnabled).onChange(async (value) => {
+          this.plugin.settings.dailyMinutesEnabled = value;
+          this.plugin.invalidateUndoSnapshot();
+          await this.plugin.saveSettings();
+        }),
+      );
+
+    new Setting(containerEl).setName('日別内訳プロパティ名').addText((text) =>
+      text.setValue(this.plugin.settings.dailyMinutesProperty).onChange(async (value) => {
+        this.plugin.settings.dailyMinutesProperty =
+          value.trim() || DEFAULT_SETTINGS.dailyMinutesProperty;
         this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),

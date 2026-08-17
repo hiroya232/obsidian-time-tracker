@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { actualHoursUpdateFor, frontmatterPropertyValueFor } from './recalculate';
+import {
+  actualHoursUpdateFor,
+  dailyMinutesUpdateFor,
+  frontmatterListPropertyValueFor,
+  frontmatterPropertyValueFor,
+} from './recalculate';
 
 describe('frontmatterPropertyValueFor', () => {
   it('frontmatter内の数値プロパティを数値として読む', () => {
@@ -9,7 +14,9 @@ describe('frontmatterPropertyValueFor', () => {
   });
 
   it('nullや空値は存在するnullとして読む', () => {
-    expect(frontmatterPropertyValueFor('---\nactual_workload: null\n---', 'actual_workload')).toEqual({
+    expect(
+      frontmatterPropertyValueFor('---\nactual_workload: null\n---', 'actual_workload'),
+    ).toEqual({
       present: true,
       value: null,
     });
@@ -28,10 +35,7 @@ describe('frontmatterPropertyValueFor', () => {
 
   it('ネストしたYAMLキーをトップレベルのプロパティと誤認しない', () => {
     expect(
-      frontmatterPropertyValueFor(
-        '---\nnotes:\n  actual_workload: 1.33\n---',
-        'actual_workload',
-      ),
+      frontmatterPropertyValueFor('---\nnotes:\n  actual_workload: 1.33\n---', 'actual_workload'),
     ).toEqual({ present: false, value: undefined });
   });
 });
@@ -59,5 +63,103 @@ describe('actualHoursUpdateFor', () => {
   it('文字列などキャッシュ上の型が異なる値も数値へ正規化する', () => {
     expect(actualHoursUpdateFor('1.33', 1.33)).toBe(1.33);
     expect(actualHoursUpdateFor('0', null)).toBe(0);
+  });
+});
+
+describe('frontmatterListPropertyValueFor', () => {
+  it('ブロックシーケンス形式のリストを配列として読む', () => {
+    expect(
+      frontmatterListPropertyValueFor(
+        '---\ndaily_minutes:\n  - 2026-08-17 90\n  - 2026-08-16 45\n---\n本文',
+        'daily_minutes',
+      ),
+    ).toEqual({ present: true, value: ['2026-08-17 90', '2026-08-16 45'] });
+  });
+
+  it('プロパティがない場合は未存在として読む', () => {
+    expect(frontmatterListPropertyValueFor('---\nstatus: Done\n---', 'daily_minutes')).toEqual({
+      present: false,
+      value: [],
+    });
+  });
+
+  it('空配列は存在する空リストとして読む', () => {
+    expect(frontmatterListPropertyValueFor('---\ndaily_minutes: []\n---', 'daily_minutes')).toEqual(
+      { present: true, value: [] },
+    );
+  });
+
+  it('ネストしたYAMLキーをトップレベルのプロパティと誤認しない', () => {
+    expect(
+      frontmatterListPropertyValueFor(
+        '---\nnotes:\n  daily_minutes:\n    - 2026-08-17 90\n---',
+        'daily_minutes',
+      ),
+    ).toEqual({ present: false, value: [] });
+  });
+
+  it('スカラー値など解釈できない形式は存在するが空のリストとして読む（上書き対象になる）', () => {
+    expect(
+      frontmatterListPropertyValueFor('---\ndaily_minutes: broken\n---', 'daily_minutes'),
+    ).toEqual({ present: true, value: [] });
+  });
+
+  it('要素がクォートされていても中身を読む', () => {
+    expect(
+      frontmatterListPropertyValueFor(
+        '---\ndaily_minutes:\n  - "2026-08-17 90"\n  - \'2026-08-16 45\'\n---',
+        'daily_minutes',
+      ),
+    ).toEqual({ present: true, value: ['2026-08-17 90', '2026-08-16 45'] });
+  });
+
+  it('リスト項目でない行に到達したら読み取りを打ち切る', () => {
+    expect(
+      frontmatterListPropertyValueFor(
+        '---\ndaily_minutes:\n  - 2026-08-17 90\nactual_workload: 1.5\n---',
+        'daily_minutes',
+      ),
+    ).toEqual({ present: true, value: ['2026-08-17 90'] });
+  });
+});
+
+describe('dailyMinutesUpdateFor', () => {
+  it('ログの内訳と異なる配列は新しい配列へ更新する', () => {
+    expect(dailyMinutesUpdateFor(undefined, ['2026-08-17 90'])).toEqual({
+      action: 'set',
+      value: ['2026-08-17 90'],
+    });
+    expect(dailyMinutesUpdateFor(['2026-08-16 45'], ['2026-08-17 90'])).toEqual({
+      action: 'set',
+      value: ['2026-08-17 90'],
+    });
+  });
+
+  it('ログの内訳と同じ配列（順序も一致）なら更新しない', () => {
+    expect(
+      dailyMinutesUpdateFor(['2026-08-17 90', '2026-08-16 45'], ['2026-08-17 90', '2026-08-16 45']),
+    ).toEqual({ action: 'none' });
+  });
+
+  it('要素は同じでも順序が違えば更新する（正規の並びへ揃える）', () => {
+    expect(
+      dailyMinutesUpdateFor(['2026-08-16 45', '2026-08-17 90'], ['2026-08-17 90', '2026-08-16 45']),
+    ).toEqual({ action: 'set', value: ['2026-08-17 90', '2026-08-16 45'] });
+  });
+
+  it('ログにないノートの既存配列はプロパティごと削除する', () => {
+    expect(dailyMinutesUpdateFor(['2026-08-17 90'], null)).toEqual({ action: 'delete' });
+    expect(dailyMinutesUpdateFor([], null)).toEqual({ action: 'delete' });
+  });
+
+  it('ログにないノートへ新規作成しない', () => {
+    expect(dailyMinutesUpdateFor(undefined, null)).toEqual({ action: 'none' });
+  });
+
+  it('リストでない壊れた現在値も、ログに記録があれば上書きする', () => {
+    expect(dailyMinutesUpdateFor('broken', ['2026-08-17 90'])).toEqual({
+      action: 'set',
+      value: ['2026-08-17 90'],
+    });
   });
 });

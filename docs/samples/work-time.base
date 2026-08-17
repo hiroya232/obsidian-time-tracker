@@ -1,0 +1,74 @@
+# サンプル Base: 日別・月別の作業時間集計
+#
+# time-tracker プラグインが frontmatter に書き込む `daily_minutes`
+# （設定「日別内訳プロパティ名」のデフォルト値）を使って、
+# 「今日の合計＋内訳」「今月のタスク別時間」を表示する。
+#
+# 使い方: このファイルを vault にコピーし、拡張子 .base のまま好きな場所へ置く
+#（例: `_Tasks/work-time.base`）。設定でプロパティ名を変更した場合は、
+# 下記 formulas 内の `daily_minutes` をすべて置き換える。
+#
+# 注意: Bases の行は常に「1ファイル」であり、`daily_minutes` の要素を
+# 日ごとの行として並べる（＝日別の推移を見る）ことはできない
+# （docs/spec.md 3章参照）。ここで出せるのは「合計」までで、
+# 「8/1・8/2…を並べて比較する」のような期間推移は対象外。
+#
+# 検証時に確認すること（docs/spec.md 受け入れ基準 39）:
+#   - daily_minutes を持たないノート（未計測のタスク）で today_min / month_min が
+#     エラーにならず 0 になること（if() によるガード）
+#   - filter() / map() / reduce() の組み合わせが意図どおり動くこと
+#   もし動かない場合は、要素形式を YAML オブジェクトリスト
+#  （`- date: 2026-08-17` / `  minutes: 90`）に変更する代替案を検討する。
+
+filters:
+  and:
+    - file.inFolder("_Tasks")
+
+formulas:
+  # daily_minutes が無いノート（未計測のタスク）では 0 を返す。
+  today_min: 'if(daily_minutes, daily_minutes.filter(value.startsWith(today().format("YYYY-MM-DD"))).map(number(value.split(" ")[1])).reduce(acc + value, 0), 0)'
+  month_min: 'if(daily_minutes, daily_minutes.filter(value.startsWith(now().format("YYYY-MM"))).map(number(value.split(" ")[1])).reduce(acc + value, 0), 0)'
+  prev_month_min: 'if(daily_minutes, daily_minutes.filter(value.startsWith((now() - "1M").format("YYYY-MM"))).map(number(value.split(" ")[1])).reduce(acc + value, 0), 0)'
+  # Sum サマリーで使うため toFixed() ではなく round() を使う（toFixed() は文字列を返し、Sum の対象にできない）。
+  today_h: "(formula.today_min / 60).round(2)"
+  month_h: "(formula.month_min / 60).round(2)"
+  prev_month_h: "(formula.prev_month_min / 60).round(2)"
+
+properties:
+  formula.today_h:
+    displayName: 今日(h)
+  formula.month_h:
+    displayName: 今月(h)
+  formula.prev_month_h:
+    displayName: 先月(h)
+
+views:
+  # その日に実施した作業時間（合計＋どのタスクに何時間か）
+  - type: table
+    name: 今日
+    filters:
+      and:
+        - "formula.today_min > 0"
+    order: [file.name, task_status, formula.today_h]
+    summaries:
+      formula.today_h: Sum
+
+  # その月に実施したタスクごとの時間
+  - type: table
+    name: 今月のタスク別
+    filters:
+      and:
+        - "formula.month_min > 0"
+    order: [file.name, task_status, formula.month_h, actual_workload]
+    summaries:
+      formula.month_h: Sum
+
+  # 先月分（月初に前月の実績を確認する用）
+  - type: table
+    name: 先月のタスク別
+    filters:
+      and:
+        - "formula.prev_month_min > 0"
+    order: [file.name, task_status, formula.prev_month_h]
+    summaries:
+      formula.prev_month_h: Sum
