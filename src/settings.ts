@@ -41,6 +41,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
       text.setValue(this.plugin.settings.logFilePath).onChange(async (value) => {
         this.plugin.settings.logFilePath = value.trim() || DEFAULT_SETTINGS.logFilePath;
         this.plugin.invalidateUndoSnapshot();
+        this.plugin.invalidateLogFileWatch();
         await this.plugin.saveSettings();
         await this.plugin.refreshFromLogFile();
       }),

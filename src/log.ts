@@ -146,6 +146,18 @@ export function serializeTimeLog(entries: TimeLogEntry[]): NormalizedLog {
   return serializeLogRows(entries.map((entry) => ({ type: 'entry', entry })));
 }
 
+/**
+ * 再計算時にログを正規形へ書き戻すべきか判定する。書き戻すなら正規形を、不要なら null を返す。
+ * エントリ行が1件も無いファイルは対象外にする。設定タブのログファイルパス入力は1文字ごとに
+ * refreshFromLogFile を呼ぶため、入力途中のパスがたまたま既存ノートと一致すると、そのノートの
+ * 中身が丸ごとヘッダー付きの1行ずつの raw 行として書き換えられてしまう事故を防ぐ。
+ */
+export function logRewriteFor(content: string, rows: LogRow[]): NormalizedLog | null {
+  if (!rows.some((row) => row.type === 'entry')) return null;
+  const normalized = serializeLogRows(rows);
+  return normalized === content ? null : normalized;
+}
+
 export function startRow(rows: LogRow[], start: string, noteLink: string): LogRow[] {
   return [
     ...rows,

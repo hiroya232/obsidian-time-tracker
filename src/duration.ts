@@ -47,8 +47,8 @@ export function diffMinutes(start: string, end: string): number {
   return Math.round(ms / 60000);
 }
 
-export function minutesToHours(minutes: number): number {
-  return Math.round((minutes / 60) * 100) / 100;
+export function minutesToQuarterHours(minutes: number): number {
+  return Math.round(minutes / 15) / 4;
 }
 
 export function formatElapsed(ms: number): string {

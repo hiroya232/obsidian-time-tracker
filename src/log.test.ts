@@ -5,6 +5,7 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
+  logRewriteFor,
   normalizeLog,
   planStartTracking,
   parseLogRows,
@@ -984,5 +985,58 @@ describe('normalizeLog', () => {
     const content = `| 開始 | 終了 | 分 | 対象ノート | 終了理由 |\n${rawLine}`;
 
     expect(normalizeLog(content)).toContain(rawLine);
+  });
+});
+
+describe('logRewriteFor', () => {
+  it('内容がすでに正規形と一致する場合は null を返す', () => {
+    const rows = parseLogRows(VALID_LOG);
+    expect(logRewriteFor(VALID_LOG, rows)).toBeNull();
+  });
+
+  it('分列だけが古い場合は開始・終了から再算出した正規形を返す', () => {
+    const stale = `| 開始 | 終了 | 分 | 対象ノート | 終了理由 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:00 | 2026-08-09 10:00 | 999 | [[タスク1]] |  |
+`;
+    const rows = parseLogRows(stale);
+    const rewrite = logRewriteFor(stale, rows);
+    expect(rewrite).not.toBeNull();
+    expect(rewrite).toContain('| 2026-08-09 09:00 | 2026-08-09 10:00 | 60 | [[タスク1]] |  |');
+  });
+
+  it('エントリ行が1件も無いファイルは書き戻し対象にしない（raw行のみ）', () => {
+    const content = '# ただのノート\n\n本文だけで表が無い。';
+    const rows = parseLogRows(content);
+    expect(logRewriteFor(content, rows)).toBeNull();
+  });
+
+  it('エントリ行が1件も無いファイルは書き戻し対象にしない（空文字列）', () => {
+    expect(logRewriteFor('', parseLogRows(''))).toBeNull();
+  });
+
+  it('壊れた行が混在していても、書き戻す正規形にその行が原文のまま残る', () => {
+    const rawLine = '| not-a-date | 2026-08-09 10:00 | 60 | [[タスク1]] |  |';
+    const stale = `| 開始 | 終了 | 分 | 対象ノート | 終了理由 |
+| --- | --- | --- | --- | --- |
+${rawLine}
+| 2026-08-09 09:00 | 2026-08-09 10:00 | 999 | [[タスク2]] |  |
+`;
+    const rows = parseLogRows(stale);
+    const rewrite = logRewriteFor(stale, rows);
+    expect(rewrite).not.toBeNull();
+    expect(rewrite).toContain(rawLine);
+  });
+
+  it('返した正規形をもう一度通すと null になる（冪等）', () => {
+    const stale = `| 開始 | 終了 | 分 | 対象ノート | 終了理由 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 09:00 | 2026-08-09 10:00 | 999 | [[タスク1]] |  |
+`;
+    const rows = parseLogRows(stale);
+    const rewrite = logRewriteFor(stale, rows);
+    expect(rewrite).not.toBeNull();
+    const rewrittenRows = parseLogRows(rewrite as string);
+    expect(logRewriteFor(rewrite as string, rewrittenRows)).toBeNull();
   });
 });

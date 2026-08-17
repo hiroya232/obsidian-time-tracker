@@ -4,7 +4,7 @@ import {
   formatDate,
   formatDateTime,
   formatElapsed,
-  minutesToHours,
+  minutesToQuarterHours,
   parseDateTime,
   parseDateTimeMs,
 } from './duration';
@@ -73,17 +73,33 @@ describe('parseDateTimeMs', () => {
   });
 });
 
-describe('minutesToHours', () => {
-  it('時間・小数2桁に丸める', () => {
-    expect(minutesToHours(125)).toBe(2.08);
-  });
-
+describe('minutesToQuarterHours', () => {
   it('0分は0時間になる', () => {
-    expect(minutesToHours(0)).toBe(0);
+    expect(minutesToQuarterHours(0)).toBe(0);
   });
 
-  it('端数を四捨五入する', () => {
-    expect(minutesToHours(90)).toBe(1.5);
+  it('8分未満は0時間に切り捨てられる（四捨五入で0.25の半分未満）', () => {
+    expect(minutesToQuarterHours(7)).toBe(0);
+  });
+
+  it('8分は0.25時間に切り上がる', () => {
+    expect(minutesToQuarterHours(8)).toBe(0.25);
+  });
+
+  it('22分は0.25時間側に丸まる', () => {
+    expect(minutesToQuarterHours(22)).toBe(0.25);
+  });
+
+  it('23分は0.5時間側に丸まる', () => {
+    expect(minutesToQuarterHours(23)).toBe(0.5);
+  });
+
+  it('端数のない90分は1.5時間になる', () => {
+    expect(minutesToQuarterHours(90)).toBe(1.5);
+  });
+
+  it('125分は2時間に丸められる', () => {
+    expect(minutesToQuarterHours(125)).toBe(2);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   countOpenEntries,
   findLastOpenEntryIndex,
   LogRow,
+  logRewriteFor,
   NormalizedLog,
   normalizeLog,
   planStartTracking,
@@ -69,8 +70,21 @@ export default class TimeTrackerPlugin extends Plugin {
   private undoHistory: UndoHistory = createUndoHistory();
   /** 開始・停止・完了の各操作を、直前のセッションを取り消す（undo）用にLIFOで積んだスタック。 */
   private operationHistory: OperationHistory = createOperationHistory();
-  /** プラグイン自身が最後に書き込んだログ全文。ファイル監視による再計算を省けるかの判定に使う。 */
-  private lastWrittenLog: NormalizedLog | null = null;
+  /**
+   * プラグイン自身が最後に書き込んだログのパスと全文。ファイル監視による再計算を省けるかの判定に使う。
+   * パスも一緒に持つのは、ログファイルのパス設定を変更した直後に、変更前のパス宛ての書き込みが
+   * 遅れて完了した場合に備えるため。パスが違えば、内容がたまたま一致していても自分の書き込みとは
+   * 見なさない（設定変更後の別ファイルへの書き込みが、この目印を巻き添えで汚染しないようにする）。
+   */
+  private lastWrittenLog: { path: string; content: NormalizedLog } | null = null;
+  /**
+   * invalidateLogFileWatch() で1つ進める世代カウンタ。ファイル監視の再計算は
+   * デバウンス待機中・キュー待機中もこの世代を持ち回り、実行直前に現在の世代と一致するか確認する。
+   * 一致しなければ、待機中にログファイルのパスが変わり、発火時点の this.settings.logFilePath が
+   * もう元の modify イベントとは無関係なファイルを指し得る状態なので、その回の再計算
+   * （ログ本体の書き戻しを含む）を中止する。
+   */
+  private settingsGeneration = 0;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -117,7 +131,7 @@ export default class TimeTrackerPlugin extends Plugin {
     this.addCommand({
       id: 'recalculate-totals',
       name: '累計を再計算',
-      callback: () => this.runUserOperation(() => this.recalculateAll(undefined, true)),
+      callback: () => this.runUserOperation(() => this.recalculateAll(undefined, true, true)),
     });
 
     this.addSettingTab(new TimeTrackerSettingTab(this.app, this));
@@ -125,7 +139,7 @@ export default class TimeTrackerPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on('modify', (file) => {
         if (file.path === this.settings.logFilePath) {
-          this.scheduleDebouncedRecalc();
+          this.scheduleDebouncedRecalc(this.settingsGeneration);
         }
       }),
     );
@@ -168,6 +182,22 @@ export default class TimeTrackerPlugin extends Plugin {
     this.lastWrittenLog = null;
   }
 
+  /**
+   * ログファイルのパス設定が変わったときだけ呼ぶ。保留中の自動再計算タイマー・すでにキュー投入済みの
+   * ファイル監視タスクは、変更前のパス（modify イベント発生時点のファイル）を前提にしている。
+   * 発火・実行時点の this.settings.logFilePath は変更後の（無関係な）ファイルを指し得るため、
+   * 世代を進めてそれらを中止させ、タイマーも破棄する（settingsGeneration・recalculateFromWatcher 参照）。
+   * ログファイルのパス以外の設定変更では呼ばない。呼ぶと、変更と無関係なログ編集の
+   * 保留中の自動再計算まで巻き添えで失われてしまう。
+   */
+  invalidateLogFileWatch(): void {
+    this.settingsGeneration += 1;
+    if (this.debounceTimeoutId !== null) {
+      window.clearTimeout(this.debounceTimeoutId);
+      this.debounceTimeoutId = null;
+    }
+  }
+
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.queue.then(operation, operation);
     this.queue = result.then(
@@ -193,7 +223,7 @@ export default class TimeTrackerPlugin extends Plugin {
     if (existing instanceof TFile) return existing;
     const content = serializeTimeLog([]);
     const created = await this.app.vault.create(path, content);
-    this.lastWrittenLog = content;
+    this.lastWrittenLog = { path: created.path, content };
     return created;
   }
 
@@ -212,7 +242,7 @@ export default class TimeTrackerPlugin extends Plugin {
   /** ログへの書き込みはすべてここを通す。書いた内容を覚えて、自分の書き込みによる再計算を省く。 */
   private async writeLogContent(file: TFile, content: NormalizedLog): Promise<void> {
     await this.app.vault.modify(file, content);
-    this.lastWrittenLog = content;
+    this.lastWrittenLog = { path: file.path, content };
   }
 
   /** 複数端末からのほぼ同時開始や手修正で未終了行が増えた状態を通知する（spec 2.2）。 */
@@ -549,17 +579,20 @@ export default class TimeTrackerPlugin extends Plugin {
    * アクティブセッションをログに合わせて更新し、実績を再計算してから元の例外を再送出して
    * runUserOperation の Notice/console.error へ委ねる。status・start_date・completion_date は
    * recalculateAll の対象外のままで、これは既存のフォールバックUndo経路と同じ既知の制約。
+   *
+   * recalculateAll はファイルを再読み込みして呼ぶ（preloaded を渡さない）。呼び出し元によっては
+   * 直前に writeLog を呼んでいない場合があり（例: completeTask が未終了行を持たないとき）、
+   * その場合に渡せる rows はファイルの実際の内容と一致しないため。エラー復旧経路なので
+   * 再読み込み1回のコストは許容する。
    */
   private async recoverFromFrontmatterFailure(
     error: unknown,
-    logFile: TFile,
-    rows: LogRow[],
     entries: TimeLogEntry[],
   ): Promise<never> {
     console.error('Time tracker: frontmatter update failed after the log was committed', error);
     this.refreshActiveSession(entries);
     try {
-      await this.recalculateAll({ file: logFile, rows });
+      await this.recalculateAll();
     } catch (recalcError) {
       console.error(
         'Time tracker: recalculation after frontmatter failure also failed',
@@ -642,7 +675,7 @@ export default class TimeTrackerPlugin extends Plugin {
       beforeFrontmatters.push(targetPair.before);
       afterFrontmatters.push(targetPair.after);
     } catch (error) {
-      await this.recoverFromFrontmatterFailure(error, logFile, plan.rows, planEntries);
+      await this.recoverFromFrontmatterFailure(error, planEntries);
     }
 
     this.refreshActiveSession(planEntries);
@@ -682,7 +715,7 @@ export default class TimeTrackerPlugin extends Plugin {
         afterFrontmatters.push(pair.after);
       }
     } catch (error) {
-      await this.recoverFromFrontmatterFailure(error, logFile, closedRows, closedEntries);
+      await this.recoverFromFrontmatterFailure(error, closedEntries);
     }
     this.refreshActiveSession(closedEntries);
     this.recordTrackedOperation(
@@ -761,7 +794,7 @@ export default class TimeTrackerPlugin extends Plugin {
       beforeFrontmatters.push(before);
       afterFrontmatters.push(after);
     } catch (error) {
-      await this.recoverFromFrontmatterFailure(error, logFile, workingRows, workingEntries);
+      await this.recoverFromFrontmatterFailure(error, workingEntries);
     }
 
     this.refreshActiveSession(workingEntries);
@@ -985,11 +1018,36 @@ export default class TimeTrackerPlugin extends Plugin {
 
   // --- コマンド: 累計を再計算 ---
 
+  /**
+   * rewriteLog は、呼び出し元が「現在の設定に確定したログファイル」を扱っている場合だけ true にする
+   * （自動再計算・「累計を再計算」コマンド）。設定タブのログファイルパス入力は1文字ごとに
+   * refreshFromLogFile → recalculateAll を呼ぶため、確定前の入力途中でも既存ノートを解決してしまう。
+   * エントリ行が1件も無いファイルを除外するガード（logRewriteFor）だけでは、たまたま解決先が
+   * テーブル行を含む既存ノートだった場合の巻き添え書き換えを防げない。rewriteLog を既定 false にし、
+   * 未確定の入力からは呼ばれない経路にだけ明示的に true を渡すことで、この巻き添えを構造的に防ぐ。
+   */
   private async recalculateAll(
-    preloaded?: { file: TFile; rows: LogRow[] },
+    preloaded?: { file: TFile; content: string; rows: LogRow[] },
     notify = false,
+    rewriteLog = false,
   ): Promise<void> {
-    const { file: logFile, rows } = preloaded ?? (await this.readLog());
+    const { file: logFile, content, rows } = preloaded ?? (await this.readLog());
+    // 明細ログが唯一の正本なので、派生値である frontmatter より先にログ本体を正規形へそろえる
+    // （手修正で分列だけ古くなっている場合など）。差分が無ければ書き込みは走らない。
+    // rows は開始・終了から分をすでに再計算済み（parseEntryCells）のため、書き戻しに失敗しても
+    // 以降の集計・frontmatter反映は正しい値のまま続行できる。再計算をノート単位で失敗分離する
+    // 既存方針（AGENTS.md）に合わせ、書き戻し失敗で全体を止めない。
+    const rewrite = rewriteLog ? logRewriteFor(content, rows) : null;
+    let logRewriteFailed = false;
+    if (rewrite !== null) {
+      try {
+        await this.writeLogContent(logFile, rewrite);
+      } catch (error) {
+        logRewriteFailed = true;
+        console.error('Time tracker: failed to rewrite the log to its normalized form', error);
+      }
+    }
+
     const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
     const totals = this.totalsByNote(entries, resolver);
@@ -1042,21 +1100,22 @@ export default class TimeTrackerPlugin extends Plugin {
     if (notify) {
       const unresolved = unresolvedCount === 0 ? '' : `、未解決リンク ${unresolvedCount}件`;
       const failed = failedCount === 0 ? '' : `、更新失敗 ${failedCount}件`;
+      const logFailed = logRewriteFailed ? '、ログの書き戻し失敗' : '';
       new Notice(
-        `累計を再計算しました（更新 ${updatedCount}件、0へ戻した ${resetCount}件${unresolved}${failed}）`,
+        `累計を再計算しました（更新 ${updatedCount}件、0へ戻した ${resetCount}件${unresolved}${failed}${logFailed}）`,
       );
     }
   }
 
   // --- ログ監視のデバウンス ---
 
-  private scheduleDebouncedRecalc(): void {
+  private scheduleDebouncedRecalc(generation: number): void {
     if (this.debounceTimeoutId !== null) {
       window.clearTimeout(this.debounceTimeoutId);
     }
     this.debounceTimeoutId = window.setTimeout(() => {
       this.debounceTimeoutId = null;
-      void this.enqueue(() => this.recalculateFromWatcher());
+      void this.enqueue(() => this.recalculateFromWatcher(generation));
     }, DEBOUNCE_MS);
   }
 
@@ -1065,15 +1124,26 @@ export default class TimeTrackerPlugin extends Plugin {
    * 素通しにすると全コマンドがフル再計算（全行のパース・リンク解決・ボルト全走査）を1回ずつ余分に招く。
    * 自分が書いた内容そのものならコマンド側で frontmatter を更新済みなので何もしない。
    * 1文字でも違えば従来どおり再計算するので、手修正や他端末からの同期は取りこぼさない。
+   *
+   * generation は、この再計算のきっかけとなった modify イベント発生時点の settingsGeneration。
+   * デバウンス待機中・キュー待機中に設定（特にログファイルのパス）が変わると、実行時点の
+   * this.settings.logFilePath は元のイベントとは無関係なファイルを指し得るため、readLog の前後
+   * （await をまたいだ直後）で現在の世代と比較し、ずれていれば安全側でこの回を中止する。
    */
-  private async recalculateFromWatcher(): Promise<void> {
+  private async recalculateFromWatcher(generation: number): Promise<void> {
+    if (generation !== this.settingsGeneration) return;
     const { file, content, rows } = await this.readLog();
+    if (generation !== this.settingsGeneration) return;
     // 目印は監視イベント1回ぶんで使い切る。残したままにすると、手修正のあとエディタの取り消しや
     // Sync で同じ内容へ戻ったときに自分の書き込みと誤認し、frontmatter が手修正時点の値のまま取り残される。
-    const isOwnWrite = content === this.lastWrittenLog;
+    // パスも突き合わせるのは、ログファイルのパス変更と競合し、変更前のパス宛ての書き込みが
+    // 遅れて目印を立てた場合に、無関係な別ファイルの内容一致で誤判定しないようにするため。
+    const lastWritten = this.lastWrittenLog;
+    const isOwnWrite =
+      lastWritten !== null && lastWritten.path === file.path && lastWritten.content === content;
     this.lastWrittenLog = null;
     if (isOwnWrite) return;
-    await this.recalculateAll({ file, rows });
+    await this.recalculateAll({ file, content, rows }, false, true);
   }
 
   // --- ステータスバー ---

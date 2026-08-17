@@ -71,7 +71,7 @@ describe('aggregateByNote', () => {
     expect(aggregateByNote([]).size).toBe(0);
   });
 
-  it('時間・小数2桁に丸める', () => {
+  it('0.25時間刻みに丸める', () => {
     const entries: TimeLogEntry[] = [
       {
         start: '2026-08-09 09:00',
@@ -82,7 +82,24 @@ describe('aggregateByNote', () => {
       },
     ];
     const result = aggregateByNote(entries);
-    expect(result.get('タスク1')).toBe(1.08);
+    expect(result.get('タスク1')).toBe(1);
+  });
+
+  it('合計後に1回だけ丸める（セッションごとに丸めると値が過大になる）', () => {
+    const entries: TimeLogEntry[] = Array.from({ length: 6 }, (_, i) => {
+      const hour = String(9 + i).padStart(2, '0');
+      return {
+        start: `2026-08-09 ${hour}:00`,
+        end: `2026-08-09 ${hour}:10`,
+        minutes: 10,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      };
+    });
+    const result = aggregateByNote(entries);
+    // 10分刻みは単体では0.25時間側に丸まるが、6セッション合計60分は1時間ちょうど。
+    // セッションごとに丸めていれば 0.25 * 6 = 1.5 になってしまう。
+    expect(result.get('タスク1')).toBe(1);
   });
 });
 

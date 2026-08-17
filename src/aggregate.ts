@@ -1,8 +1,8 @@
 import { TimeLogEntry } from './log';
-import { minutesToHours } from './duration';
+import { minutesToQuarterHours } from './duration';
 
 /**
- * ノート単位の累計（時間・小数2桁）。未終了行は集計に含めない。
+ * ノート単位の累計（時間・0.25刻み）。未終了行は集計に含めない。
  * `canonicalLink` を渡すと、同一ノートへの異なるリンク表記を1件にまとめて集計する
  * （エントリ配列を作り直さずに済ませるため、正規化は集計時に行う）。
  */
@@ -19,7 +19,7 @@ export function aggregateByNote(
 
   const totalHours = new Map<string, number>();
   for (const [noteLink, minutes] of totalMinutes) {
-    totalHours.set(noteLink, minutesToHours(minutes));
+    totalHours.set(noteLink, minutesToQuarterHours(minutes));
   }
   return totalHours;
 }
