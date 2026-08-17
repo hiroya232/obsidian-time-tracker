@@ -34,7 +34,8 @@ import {
   UndoHistory,
 } from './undo';
 import { isWithinTargetFolder, normalizeTargetFolder } from './target-folder';
-import { createLinkResolver, LinkResolver } from './link-resolver';
+import { createLinkResolver, createVaultFileFallback, LinkResolver } from './link-resolver';
+import { actualHoursUpdateFor, frontmatterPropertyValueFor } from './recalculate';
 
 const DEBOUNCE_MS = 4000;
 
@@ -48,6 +49,8 @@ interface FrontmatterSnapshotPair {
   before: UndoFrontmatterSnapshot;
   after: UndoFrontmatterSnapshot;
 }
+
+type ActualHoursReconcileResult = 'updated' | 'unchanged' | 'failed';
 
 export default class TimeTrackerPlugin extends Plugin {
   settings!: TimeTrackerSettings;
@@ -109,7 +112,7 @@ export default class TimeTrackerPlugin extends Plugin {
     this.addCommand({
       id: 'recalculate-totals',
       name: '累計を再計算',
-      callback: () => this.runUserOperation(() => this.recalculateAll()),
+      callback: () => this.runUserOperation(() => this.recalculateAll(undefined, true)),
     });
 
     this.addSettingTab(new TimeTrackerSettingTab(this.app, this));
@@ -228,10 +231,14 @@ export default class TimeTrackerPlugin extends Plugin {
    * 使い回さずコマンド1回ごとに作り直す。
    */
   private createResolver(logFile: TFile): LinkResolver<TFile> {
+    const fallbackResolve = createVaultFileFallback(
+      this.app.vault.getMarkdownFiles(),
+      logFile.path,
+    );
     return createLinkResolver({
       resolve: (link) => {
         const dest = this.app.metadataCache.getFirstLinkpathDest(link, logFile.path);
-        return dest instanceof TFile ? dest : null;
+        return dest instanceof TFile ? dest : fallbackResolve(link);
       },
       // 同名ノートが複数フォルダに存在する場合はフルパスへ自動的にフォールバックする（Obsidian標準の解決規則）。
       linktext: (file) => this.app.metadataCache.fileToLinktext(file, logFile.path, true),
@@ -402,6 +409,44 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   /**
+   * 再計算時の actual_workload 同期。更新判定は metadataCache ではなく
+   * processFrontMatter のコールバック内で行う。移行直後や Sync 直後はキャッシュが
+   * ファイルの内容と一致しないことがあるため、キャッシュを根拠に更新を省略しない。
+   */
+  private async reconcileActualHours(
+    file: TFile,
+    expected: number | null,
+  ): Promise<ActualHoursReconcileResult> {
+    try {
+      const current = frontmatterPropertyValueFor(
+        await this.app.vault.read(file),
+        this.settings.actualHoursProperty,
+      );
+      const currentValue = current.present ? current.value : undefined;
+      if (actualHoursUpdateFor(currentValue, expected) === null) {
+        return 'unchanged';
+      }
+      let result: ActualHoursReconcileResult = 'unchanged';
+      await this.app.fileManager.processFrontMatter(
+        file,
+        (frontmatter: Record<string, unknown>) => {
+          const next = actualHoursUpdateFor(
+            frontmatter[this.settings.actualHoursProperty],
+            expected,
+          );
+          if (next === null) return;
+          frontmatter[this.settings.actualHoursProperty] = next;
+          result = 'updated';
+        },
+      );
+      return result;
+    } catch (error) {
+      console.error(`Time tracker: failed to reconcile ${file.path}`, error);
+      return 'failed';
+    }
+  }
+
+  /**
    * ログ確定後の frontmatter 更新（settleNoteAfterClose 等）が失敗した場合の復旧。
    * ログ（正本）は既に書き込み済みで自分の書き込みとして記録済みのため、監視側の自己修復は働かない。
    * アクティブセッションをログに合わせて更新し、実績を再計算してから元の例外を再送出して
@@ -419,7 +464,10 @@ export default class TimeTrackerPlugin extends Plugin {
     try {
       await this.recalculateAll({ file: logFile, rows });
     } catch (recalcError) {
-      console.error('Time tracker: recalculation after frontmatter failure also failed', recalcError);
+      console.error(
+        'Time tracker: recalculation after frontmatter failure also failed',
+        recalcError,
+      );
     }
     throw error;
   }
@@ -820,39 +868,63 @@ export default class TimeTrackerPlugin extends Plugin {
 
   // --- コマンド: 累計を再計算 ---
 
-  private async recalculateAll(preloaded?: { file: TFile; rows: LogRow[] }): Promise<void> {
+  private async recalculateAll(
+    preloaded?: { file: TFile; rows: LogRow[] },
+    notify = false,
+  ): Promise<void> {
     const { file: logFile, rows } = preloaded ?? (await this.readLog());
     const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
     const totals = this.totalsByNote(entries, resolver);
 
     const currentNotePaths = new Set<string>();
+    let updatedCount = 0;
+    let resetCount = 0;
+    let unresolvedCount = 0;
+    let failedCount = 0;
     for (const [noteLink, hours] of totals) {
       const noteFile = resolver.resolveFile(noteLink);
-      if (!noteFile) continue;
+      if (!noteFile) {
+        unresolvedCount += 1;
+        continue;
+      }
       currentNotePaths.add(noteFile.path);
-      const current = this.app.metadataCache.getFileCache(noteFile)?.frontmatter?.[
-        this.settings.actualHoursProperty
-      ] as number | undefined;
-      if (current === hours) continue;
-      await this.applyFrontmatterUpdates(noteFile, { [this.settings.actualHoursProperty]: hours });
+      const result = await this.reconcileActualHours(noteFile, hours);
+      if (result === 'updated') {
+        updatedCount += 1;
+      } else if (result === 'failed') {
+        failedCount += 1;
+      }
     }
 
     // ログから行が消えたノート（手修正で削除された等）は 実績 を 0 に巻き戻す。
-    // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体のfrontmatterキャッシュを確認する。
+    // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体を確認する。
     // この走査は意図的に vault 全体であり targetFolder とは独立（対象フォルダ外に紛れたノートの実績も巻き戻せるようにするため）。
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (currentNotePaths.has(file.path)) continue;
-      const current = this.app.metadataCache.getFileCache(file)?.frontmatter?.[
-        this.settings.actualHoursProperty
-      ] as number | undefined;
-      if (current === undefined || current === 0) continue;
-      await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: 0 });
+    // 未解決リンクがあると、ログに存在するノートを「ログにない」と誤認する可能性があるため、
+    // その回は安全側に倒して全体リセットを行わない。
+    if (unresolvedCount === 0) {
+      for (const file of this.app.vault.getMarkdownFiles()) {
+        if (currentNotePaths.has(file.path)) continue;
+        const result = await this.reconcileActualHours(file, null);
+        if (result === 'updated') {
+          resetCount += 1;
+        } else if (result === 'failed') {
+          failedCount += 1;
+        }
+      }
     }
 
     this.warnIfMultipleOpenEntries(entries);
 
     this.refreshActiveSession(entries);
+
+    if (notify) {
+      const unresolved = unresolvedCount === 0 ? '' : `、未解決リンク ${unresolvedCount}件`;
+      const failed = failedCount === 0 ? '' : `、更新失敗 ${failedCount}件`;
+      new Notice(
+        `累計を再計算しました（更新 ${updatedCount}件、0へ戻した ${resetCount}件${unresolved}${failed}）`,
+      );
+    }
   }
 
   // --- ログ監視のデバウンス ---

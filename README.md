@@ -8,7 +8,7 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 
 - 1セッション1行の明細を Markdown テーブル（`time-log.md`）に積み上げる
 - 各タスクノートの frontmatter に、明細から算出した累計時間を書き戻す
-- 累計を Bases のテーブルで集計することで、タグ等の任意の軸で「どの領域の作業に何時間かけたか」を把握できる
+- 累計を Bases のテーブルで表示・集計できる（タグ別のグループ化は今後の運用・拡張で扱う）
 
 集計軸をどう束ねるか（タグ／リンク／プロパティ）は運用側の判断とし、プラグインは「対象ノートに紐づく時間を正確に記録する」ことだけに責任を持つ。
 
@@ -23,12 +23,12 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 | [docs/spec.md](docs/spec.md) | 仕様 — データモデル・機能仕様・受け入れ基準 |
 | [docs/phases.md](docs/phases.md) | 実装フェーズ — MVP とフェーズ2以降の切り分け |
 | [docs/tech-stack.md](docs/tech-stack.md) | 技術選定 — 採用技術と選定理由 |
-| [CLAUDE.md](CLAUDE.md) | 開発ガイド — 環境構築・動作確認・テスト方針 |
+| [AGENTS.md](AGENTS.md) | 開発ガイド — 環境構築・動作確認・テスト方針 |
 | [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
 ## 開発
 
-Codespaces または Dev Container でこのリポジトリを開く。手順とワークフローは [CLAUDE.md](CLAUDE.md) を参照。
+Codespaces または Dev Container でこのリポジトリを開く。手順とワークフローは [AGENTS.md](AGENTS.md) を参照。
 
 ## 同梱ツール
 

@@ -22,11 +22,11 @@
 
 ## 現在のフェーズ
 
-**雛形作成・MVP実装（[docs/phases.md](docs/phases.md) 第1段階＋第2段階相当）まで完了。検証 vault での動作確認は未実施。**
+**MVP実装と再計算処理の修正まで完了。検証 vault での受け入れ確認は未実施。**
 
 - 技術スタックは [docs/tech-stack.md](docs/tech-stack.md) で確定済み（TypeScript / esbuild / Vitest / ESLint + eslint-plugin-obsidianmd / Prettier / npm）どおりに `package.json` を作成済み
-- `src/` にログのパース/シリアライズ・経過時間計算・集計（純粋関数、Vitestでテスト済み）と、Obsidian API依存部分（コマンド5種・ステータスバー・リボン・ログ監視デバウンス・設定タブ）を実装済み
-- `npm run build` / `npm test` / `npm run lint` はすべて通過済み。次のステップは検証 vault へのシンボリックリンク配置と受け入れ基準（[docs/spec.md](docs/spec.md) 4章）の手動確認
+- `src/` にログのパース/シリアライズ・経過時間計算・集計（純粋関数、Vitestでテスト済み）と、Obsidian API依存部分（コマンド6種・ステータスバー・リボン・ログ監視デバウンス・設定タブ）を実装済み
+- 2026-08-16 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ。次のステップは検証 vault へのシンボリックリンク配置と受け入れ基準（[docs/spec.md](docs/spec.md) 4章）の手動確認
 - 選定済みのスタックから外れる構成を勝手に導入しない。変更が必要なら [docs/tech-stack.md](docs/tech-stack.md) を先に更新する
 - ⚠️ **バージョンは [docs/tech-stack.md](docs/tech-stack.md) 5.3 の表どおりに指定する。`npm install -D <pkg>` で最新版を入れない。** TypeScript と ESLint は peerDependencies の都合で最新メジャーを採用できない（同 5.4）
 
@@ -133,7 +133,8 @@ test -f time-tracker/main.js
 
 ## 注意点
 
-- **明細ログ（`time-log.md`）が唯一の正本。** frontmatter の `実績` は派生値であり、ログから再計算できる状態を常に保つ。二重管理・手計算を発生させる実装にしない
+- **明細ログ（`time-log.md`）が唯一の正本。** frontmatter の `actual_workload` は派生値であり、ログから再計算できる状態を常に保つ。二重管理・手計算を発生させる実装にしない
+- **再計算はノート単位で失敗を分離する。** 1ノートのfrontmatterが壊れていても、他ノートの`actual_workload`更新を止めず、失敗件数を手動再計算の通知へ出す
 - **ファイル監視には必ずデバウンスを入れる。** Obsidian は約2秒ごとにオートセーブするため、編集途中の壊れた行を読んで累計を誤って上書きする
 - **ログのパーサは壊れた行を読み飛ばす。** 手修正での事故を許容する設計
 - **`onunload()` で確実に後始末する。** Hot-Reload が disable → enable を繰り返すため、タイマー・ファイル監視・ステータスバー要素を片付けないと多重登録される。`registerX()` 系メソッドを使えば自動で解放される（[docs/tech-stack.md](docs/tech-stack.md) 6.3）

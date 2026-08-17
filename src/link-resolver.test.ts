@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLinkResolver } from './link-resolver';
+import { createLinkResolver, createVaultFileFallback } from './link-resolver';
 
 interface FakeFile {
   path: string;
@@ -76,5 +76,55 @@ describe('createLinkResolver', () => {
     expect(resolver.canonicalLinkForFile({ path: '_Tasks/タスク1.md' })).toBe('_Tasks/タスク1');
 
     expect(calls.linktext).toBe(1);
+  });
+});
+
+describe('createVaultFileFallback', () => {
+  it('拡張子のない完全パス・拡張子付きパス・一意なbasenameを解決する', () => {
+    const task = { path: '_Tasks/タスク1.md' };
+    const resolve = createVaultFileFallback([task]);
+
+    expect(resolve('_Tasks/タスク1')).toBe(task);
+    expect(resolve('_Tasks/タスク1.md')).toBe(task);
+    expect(resolve('タスク1')).toBe(task);
+    expect(resolve('/_Tasks/タスク1')).toBe(task);
+  });
+
+  it('NBSPを含む移行リンクを通常スペースのファイル名へ解決する', () => {
+    const task = { path: '_Tasks/PBI：課題 #2686.md' };
+    const resolve = createVaultFileFallback([task]);
+
+    expect(resolve('PBI：課題\u00a0#2686')).toBe(task);
+  });
+
+  it('ネストしたログからの相対リンクを解決する', () => {
+    const task = { path: '_Tasks/タスク1.md' };
+    const resolve = createVaultFileFallback([task], 'logs/time-log.md');
+
+    expect(resolve('../_Tasks/タスク1')).toBe(task);
+  });
+
+  it('Unicode正規化で衝突するパスも元の表記どおりに解決する', () => {
+    const nbsp = { path: '_Tasks/課題\u00a0.md' };
+    const normal = { path: '_Tasks/課題.md' };
+    const resolve = createVaultFileFallback([nbsp, normal]);
+
+    expect(resolve('_Tasks/課題\u00a0')).toBe(nbsp);
+    expect(resolve('_Tasks/課題')).toBe(normal);
+  });
+
+  it('同名basenameが複数ある場合は曖昧なリンクを解決しない', () => {
+    const first = { path: '_Tasks/タスク1.md' };
+    const second = { path: 'Archive/タスク1.md' };
+    const resolve = createVaultFileFallback([first, second]);
+
+    expect(resolve('タスク1')).toBeNull();
+    expect(resolve('_Tasks/タスク1')).toBe(first);
+  });
+
+  it('存在しないリンクは解決しない', () => {
+    const resolve = createVaultFileFallback([{ path: '_Tasks/タスク1.md' }]);
+
+    expect(resolve('存在しないノート')).toBeNull();
   });
 });

@@ -16,7 +16,7 @@ export const DEFAULT_SETTINGS: TimeTrackerSettings = {
   targetFolder: '_Tasks/',
   maxSessionMinutes: 180,
   actualHoursProperty: 'actual_workload',
-  statusProperty: 'status',
+  statusProperty: 'task_status',
   startDateProperty: 'start_date',
   completeDateProperty: 'completion_date',
 };

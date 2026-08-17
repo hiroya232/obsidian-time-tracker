@@ -13,6 +13,74 @@ export interface LinkResolver<F> {
   canonicalLinkForFile(file: F): string;
 }
 
+function normalizeLookupValue(value: string): string {
+  return value.normalize('NFC').replace(/\u00a0/g, ' ');
+}
+
+function resolveRelativeVaultPath(link: string, sourcePath: string): string {
+  const segments = sourcePath.split('/');
+  segments.pop();
+  for (const segment of link.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return segments.join('/');
+}
+
+/**
+ * metadataCache でまだ索引化されていないノートも解決できるようにするフォールバック。
+ * パスが一意に一致する場合、または basename が vault 内で一意の場合だけ解決する。
+ * 同名ノートが複数ある場合は Obsidian の文脈依存解決を壊さないため null を返す。
+ */
+export function createVaultFileFallback<F extends { path: string }>(
+  files: F[],
+  sourcePath = '',
+): (link: string) => F | null {
+  const byRawPath = new Map<string, F>();
+  const byNormalizedPath = new Map<string, F[]>();
+  const byRawBasename = new Map<string, F[]>();
+  const byNormalizedBasename = new Map<string, F[]>();
+  const addCandidate = (map: Map<string, F[]>, key: string, file: F): void => {
+    const candidates = map.get(key) ?? [];
+    candidates.push(file);
+    map.set(key, candidates);
+  };
+  for (const file of files) {
+    const rawPath = file.path.replace(/\.md$/i, '');
+    const normalizedPath = normalizeLookupValue(rawPath);
+    const rawBasename = rawPath.slice(rawPath.lastIndexOf('/') + 1);
+    const normalizedBasename = normalizedPath.slice(normalizedPath.lastIndexOf('/') + 1);
+    byRawPath.set(rawPath, file);
+    addCandidate(byNormalizedPath, normalizedPath, file);
+    addCandidate(byRawBasename, rawBasename, file);
+    addCandidate(byNormalizedBasename, normalizedBasename, file);
+  }
+
+  return (link: string): F | null => {
+    const raw = link.replace(/^\/+/, '').replace(/\.md$/i, '');
+    const normalized = normalizeLookupValue(raw);
+    const pathCandidates = [raw];
+    if (sourcePath && (raw.startsWith('./') || raw.startsWith('../'))) {
+      pathCandidates.unshift(resolveRelativeVaultPath(raw, sourcePath));
+    }
+    for (const pathCandidate of pathCandidates) {
+      const exactPathMatch = byRawPath.get(pathCandidate);
+      if (exactPathMatch) return exactPathMatch;
+      const normalizedPathMatches = byNormalizedPath.get(normalizeLookupValue(pathCandidate)) ?? [];
+      if (normalizedPathMatches.length === 1) return normalizedPathMatches[0];
+    }
+    const exactBasenameMatches = byRawBasename.get(raw) ?? [];
+    if (exactBasenameMatches.length === 1) return exactBasenameMatches[0];
+    if (exactBasenameMatches.length > 1) return null;
+    const normalizedBasenameMatches = byNormalizedBasename.get(normalized) ?? [];
+    return normalizedBasenameMatches.length === 1 ? normalizedBasenameMatches[0] : null;
+  };
+}
+
 /**
  * リンク解決の結果をメモ化する。明細ログには同じノートへのリンクが何十行も並ぶため、
  * 素直に解決すると行数ぶんの問い合わせが Obsidian 側へ飛ぶ（3000行なら6000回）。
