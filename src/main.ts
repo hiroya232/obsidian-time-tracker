@@ -14,7 +14,7 @@ import {
   TimeLogEntry,
   undoLastAction,
 } from './log';
-import { aggregateByNote } from './aggregate';
+import { aggregateByNote, aggregateByNoteAndDate } from './aggregate';
 import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
 import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
 import { pausedStatusFor, STATUS_COMPLETED, STATUS_IN_PROGRESS } from './status';
@@ -35,7 +35,12 @@ import {
 } from './undo';
 import { isWithinTargetFolder, normalizeTargetFolder } from './target-folder';
 import { createLinkResolver, createVaultFileFallback, LinkResolver } from './link-resolver';
-import { actualHoursUpdateFor, frontmatterPropertyValueFor } from './recalculate';
+import {
+  actualHoursUpdateFor,
+  dailyMinutesUpdateFor,
+  frontmatterListPropertyValueFor,
+  frontmatterPropertyValueFor,
+} from './recalculate';
 
 const DEBOUNCE_MS = 4000;
 
@@ -268,6 +273,23 @@ export default class TimeTrackerPlugin extends Plugin {
     return totals.get(resolver.canonicalLinkForFile(file)) ?? null;
   }
 
+  /** ノート×日付の分内訳。設定でOFFの場合は呼び出し側で計算自体を省く。 */
+  private totalsByNoteAndDate(
+    entries: TimeLogEntry[],
+    resolver: LinkResolver<TFile>,
+  ): Map<string, string[]> {
+    return aggregateByNoteAndDate(entries, (noteLink) => resolver.canonicalLink(noteLink));
+  }
+
+  /** ログに1件も記録がないノートは null を返す（daily_minutes を新規付与しないため空配列と区別する）。 */
+  private dailyMinutesFor(
+    dailyTotals: Map<string, string[]>,
+    file: TFile,
+    resolver: LinkResolver<TFile>,
+  ): string[] | null {
+    return dailyTotals.get(resolver.canonicalLinkForFile(file)) ?? null;
+  }
+
   /** 指定ノートに対応する未終了行がまだ残っているかを調べる。多重開始などの異常系で他の未終了行が残っている間は、そのノートを依然計測中とみなし保留にしない判定に使う。 */
   private hasOpenEntryForFile(
     entries: TimeLogEntry[],
@@ -331,12 +353,16 @@ export default class TimeTrackerPlugin extends Plugin {
   private async applyStopFrontmatterUpdates(
     file: TFile,
     hours: number,
+    daily: string[] | null,
   ): Promise<FrontmatterSnapshotPair> {
     let before!: UndoFrontmatterSnapshot;
     let after!: UndoFrontmatterSnapshot;
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
       before = this.snapshotFrontmatter(file.path, frontmatter);
       frontmatter[this.settings.actualHoursProperty] = hours;
+      if (daily !== null) {
+        frontmatter[this.settings.dailyMinutesProperty] = daily;
+      }
       const currentStatus = frontmatter[this.settings.statusProperty];
       const paused = pausedStatusFor(currentStatus);
       if (paused !== null) {
@@ -380,63 +406,134 @@ export default class TimeTrackerPlugin extends Plugin {
   ): Promise<FrontmatterSnapshotPair> {
     const totals = this.totalsByNote(entries, resolver);
     const hours = this.hoursFromTotals(totals, file, resolver) ?? 0;
-    return this.hasOpenEntryForFile(entries, file, resolver)
-      ? this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: hours })
-      : this.applyStopFrontmatterUpdates(file, hours);
+    const daily = this.settings.dailyMinutesEnabled
+      ? this.dailyMinutesFor(this.totalsByNoteAndDate(entries, resolver), file, resolver)
+      : null;
+    if (this.hasOpenEntryForFile(entries, file, resolver)) {
+      const updates: Record<string, unknown> = { [this.settings.actualHoursProperty]: hours };
+      if (daily !== null) {
+        updates[this.settings.dailyMinutesProperty] = daily;
+      }
+      return this.applyFrontmatterUpdates(file, updates);
+    }
+    return this.applyStopFrontmatterUpdates(file, hours, daily);
   }
 
   /**
-   * 実績プロパティをログから再計算した値へ同期する。ログに記録が無い場合（null）は、
-   * 既存の値を持っていないノートに新規で 0 を生やさない。既に値を持つノートは 0 に巻き戻す。
+   * 実績プロパティと日別内訳をログから再計算した値へ同期する（undo/redo経路用）。
+   * ログに記録が無い場合（null）は、既存の値を持っていないノートに新規で生やさない。
+   * 既に値を持つノートは、実績は 0 に巻き戻し、日別内訳はプロパティごと削除する
+   * （空配列を残さない。daily_minutes に「0」に相当する空き値が無いため）。
+   * 2プロパティとも1回の processFrontMatter で書く（ノートを2回書かない）。
+   *
+   * 既存値の有無は metadataCache ではなくライブの frontmatter で判定する
+   * （reconcileActualHours と同じ理由。直前の操作で書き込んだ直後は
+   * metadataCache の反映が追いついていない可能性があり、それを根拠にすると
+   * 削除すべき値を削除し損ねて古い値が残ってしまう）。
    */
-  private async syncActualHours(
+  private async syncDerivedProperties(
     file: TFile,
     totals: Map<string, number>,
+    dailyTotals: Map<string, string[]> | null,
     resolver: LinkResolver<TFile>,
   ): Promise<void> {
+    const updates: Record<string, unknown> = {};
+    const removeKeys: string[] = [];
+
     const hours = this.hoursFromTotals(totals, file, resolver);
+    const daily = dailyTotals ? this.dailyMinutesFor(dailyTotals, file, resolver) : null;
+
+    // どちらも新しい値が確定している（=既存値の有無を確認する必要が無い）場合は読み込みを省く。
+    const needsLiveRead = hours === null || (dailyTotals !== null && daily === null);
+    const content = needsLiveRead ? await this.app.vault.read(file) : null;
+
     if (hours !== null) {
-      await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: hours });
-      return;
+      updates[this.settings.actualHoursProperty] = hours;
+    } else if (frontmatterPropertyValueFor(content!, this.settings.actualHoursProperty).present) {
+      updates[this.settings.actualHoursProperty] = 0;
     }
-    const hasValue =
-      this.app.metadataCache.getFileCache(file)?.frontmatter?.[
-        this.settings.actualHoursProperty
-      ] !== undefined;
-    if (hasValue) {
-      await this.applyFrontmatterUpdates(file, { [this.settings.actualHoursProperty]: 0 });
+
+    if (dailyTotals) {
+      if (daily !== null) {
+        updates[this.settings.dailyMinutesProperty] = daily;
+      } else if (
+        frontmatterListPropertyValueFor(content!, this.settings.dailyMinutesProperty).present
+      ) {
+        removeKeys.push(this.settings.dailyMinutesProperty);
+      }
+    }
+
+    if (Object.keys(updates).length > 0 || removeKeys.length > 0) {
+      await this.applyFrontmatterUpdates(file, updates, removeKeys);
     }
   }
 
   /**
-   * 再計算時の actual_workload 同期。更新判定は metadataCache ではなく
+   * 再計算時の actual_workload・daily_minutes 同期。更新判定は metadataCache ではなく
    * processFrontMatter のコールバック内で行う。移行直後や Sync 直後はキャッシュが
    * ファイルの内容と一致しないことがあるため、キャッシュを根拠に更新を省略しない。
+   * 2プロパティとも変更が無ければ processFrontMatter 自体を呼ばず、変更があれば
+   * 1回の processFrontMatter で両方を書く（ノートを2回書かない）。
+   * daily_minutes は設定でOFFの場合、読み取り・書き込みとも一切行わない
+   * （既存の値を勝手に削除しない）。
    */
   private async reconcileActualHours(
     file: TFile,
-    expected: number | null,
+    expectedHours: number | null,
+    expectedDaily: string[] | null,
   ): Promise<ActualHoursReconcileResult> {
     try {
-      const current = frontmatterPropertyValueFor(
-        await this.app.vault.read(file),
-        this.settings.actualHoursProperty,
-      );
-      const currentValue = current.present ? current.value : undefined;
-      if (actualHoursUpdateFor(currentValue, expected) === null) {
+      const content = await this.app.vault.read(file);
+      const currentHours = frontmatterPropertyValueFor(content, this.settings.actualHoursProperty);
+      const hoursNoop =
+        actualHoursUpdateFor(
+          currentHours.present ? currentHours.value : undefined,
+          expectedHours,
+        ) === null;
+
+      let dailyNoop = true;
+      if (this.settings.dailyMinutesEnabled) {
+        const currentDaily = frontmatterListPropertyValueFor(
+          content,
+          this.settings.dailyMinutesProperty,
+        );
+        dailyNoop =
+          dailyMinutesUpdateFor(
+            currentDaily.present ? currentDaily.value : undefined,
+            expectedDaily,
+          ).action === 'none';
+      }
+
+      if (hoursNoop && dailyNoop) {
         return 'unchanged';
       }
+
       let result: ActualHoursReconcileResult = 'unchanged';
       await this.app.fileManager.processFrontMatter(
         file,
         (frontmatter: Record<string, unknown>) => {
-          const next = actualHoursUpdateFor(
+          const nextHours = actualHoursUpdateFor(
             frontmatter[this.settings.actualHoursProperty],
-            expected,
+            expectedHours,
           );
-          if (next === null) return;
-          frontmatter[this.settings.actualHoursProperty] = next;
-          result = 'updated';
+          if (nextHours !== null) {
+            frontmatter[this.settings.actualHoursProperty] = nextHours;
+            result = 'updated';
+          }
+
+          if (this.settings.dailyMinutesEnabled) {
+            const dailyUpdate = dailyMinutesUpdateFor(
+              frontmatter[this.settings.dailyMinutesProperty],
+              expectedDaily,
+            );
+            if (dailyUpdate.action === 'set') {
+              frontmatter[this.settings.dailyMinutesProperty] = dailyUpdate.value;
+              result = 'updated';
+            } else if (dailyUpdate.action === 'delete') {
+              delete frontmatter[this.settings.dailyMinutesProperty];
+              result = 'updated';
+            }
+          }
         },
       );
       return result;
@@ -646,6 +743,16 @@ export default class TimeTrackerPlugin extends Plugin {
     if (hours !== null) {
       updates[this.settings.actualHoursProperty] = hours;
     }
+    if (this.settings.dailyMinutesEnabled) {
+      const daily = this.dailyMinutesFor(
+        this.totalsByNoteAndDate(workingEntries, resolver),
+        file,
+        resolver,
+      );
+      if (daily !== null) {
+        updates[this.settings.dailyMinutesProperty] = daily;
+      }
+    }
 
     const beforeFrontmatters: UndoFrontmatterSnapshot[] = [];
     const afterFrontmatters: UndoFrontmatterSnapshot[] = [];
@@ -692,6 +799,9 @@ export default class TimeTrackerPlugin extends Plugin {
     const restoredEntries = this.entriesOf(restoredRows);
     // 復元後のログに対する集計は、影響ノートが複数あっても1回で足りる。
     const totals = this.totalsByNote(restoredEntries, resolver);
+    const dailyTotals = this.settings.dailyMinutesEnabled
+      ? this.totalsByNoteAndDate(restoredEntries, resolver)
+      : null;
 
     let primaryFile: TFile | null = null;
     for (const snapshot of operation.beforeFrontmatters) {
@@ -704,7 +814,7 @@ export default class TimeTrackerPlugin extends Plugin {
         completeDate: this.settings.completeDateProperty,
       });
       await this.applyFrontmatterUpdates(noteFile, updates, removeKeys);
-      await this.syncActualHours(noteFile, totals, resolver);
+      await this.syncDerivedProperties(noteFile, totals, dailyTotals, resolver);
     }
 
     this.undoHistory = recordUndo(
@@ -740,24 +850,27 @@ export default class TimeTrackerPlugin extends Plugin {
     await this.writeLog(logFile, result.rows);
     const newEntries = this.entriesOf(result.rows);
     const totals = this.totalsByNote(newEntries, resolver);
+    const dailyTotals = this.settings.dailyMinutesEnabled
+      ? this.totalsByNoteAndDate(newEntries, resolver)
+      : null;
 
     const suffix = '（記録が無いため status・start_date・completion_date は変更していません）';
     if (result.kind === 'reopened') {
       const noteFile = resolver.resolveFile(result.entry.noteLink);
       if (noteFile) {
-        await this.syncActualHours(noteFile, totals, resolver);
+        await this.syncDerivedProperties(noteFile, totals, dailyTotals, resolver);
       }
       new Notice(`「${result.entry.noteLink}」の終了を取り消し、計測を再開しました${suffix}`);
     } else {
       const removedFile = resolver.resolveFile(result.entry.noteLink);
       if (removedFile) {
-        await this.syncActualHours(removedFile, totals, resolver);
+        await this.syncDerivedProperties(removedFile, totals, dailyTotals, resolver);
       }
 
       if (result.reopened) {
         const reopenedFile = resolver.resolveFile(result.reopened.noteLink);
         if (reopenedFile && reopenedFile.path !== removedFile?.path) {
-          await this.syncActualHours(reopenedFile, totals, resolver);
+          await this.syncDerivedProperties(reopenedFile, totals, dailyTotals, resolver);
         }
       }
 
@@ -830,6 +943,7 @@ export default class TimeTrackerPlugin extends Plugin {
     // フォールバックUndoには影響ノートのスナップショットが無いため、ここだけvault全体を再計算する。
     // 通常の操作は直後に全影響ノートを復元できるので、不要な全ノート走査を避ける。
     let restoredTotals: Map<string, number> | null = null;
+    let restoredDailyTotals: Map<string, string[]> | null = null;
     if (result.entry.operation === null) {
       await this.recalculateAll();
     } else {
@@ -837,6 +951,9 @@ export default class TimeTrackerPlugin extends Plugin {
       this.warnIfMultipleOpenEntries(restoredEntries);
       this.refreshActiveSession(restoredEntries);
       restoredTotals = this.totalsByNote(restoredEntries, resolver);
+      restoredDailyTotals = this.settings.dailyMinutesEnabled
+        ? this.totalsByNoteAndDate(restoredEntries, resolver)
+        : null;
     }
 
     for (const snapshot of result.entry.frontmatters) {
@@ -848,10 +965,10 @@ export default class TimeTrackerPlugin extends Plugin {
         completeDate: this.settings.completeDateProperty,
       });
       await this.applyFrontmatterUpdates(noteFile, updates, removeKeys);
-      // frontmatterUpdatesForSnapshot は actual_workload を対象外にしているため、
+      // frontmatterUpdatesForSnapshot は actual_workload・daily_minutes を対象外にしているため、
       // 復元後のログから改めて同期する（undoTrackedOperation と同じ扱い）。
       if (restoredTotals) {
-        await this.syncActualHours(noteFile, restoredTotals, resolver);
+        await this.syncDerivedProperties(noteFile, restoredTotals, restoredDailyTotals, resolver);
       }
     }
 
@@ -876,6 +993,9 @@ export default class TimeTrackerPlugin extends Plugin {
     const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
     const totals = this.totalsByNote(entries, resolver);
+    const dailyTotals = this.settings.dailyMinutesEnabled
+      ? this.totalsByNoteAndDate(entries, resolver)
+      : null;
 
     const currentNotePaths = new Set<string>();
     let updatedCount = 0;
@@ -889,7 +1009,8 @@ export default class TimeTrackerPlugin extends Plugin {
         continue;
       }
       currentNotePaths.add(noteFile.path);
-      const result = await this.reconcileActualHours(noteFile, hours);
+      const daily = dailyTotals ? (dailyTotals.get(noteLink) ?? null) : null;
+      const result = await this.reconcileActualHours(noteFile, hours, daily);
       if (result === 'updated') {
         updatedCount += 1;
       } else if (result === 'failed') {
@@ -897,7 +1018,7 @@ export default class TimeTrackerPlugin extends Plugin {
       }
     }
 
-    // ログから行が消えたノート（手修正で削除された等）は 実績 を 0 に巻き戻す。
+    // ログから行が消えたノート（手修正で削除された等）は 実績 を 0 に巻き戻し、日別内訳は削除する。
     // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体を確認する。
     // この走査は意図的に vault 全体であり targetFolder とは独立（対象フォルダ外に紛れたノートの実績も巻き戻せるようにするため）。
     // 未解決リンクがあると、ログに存在するノートを「ログにない」と誤認する可能性があるため、
@@ -905,7 +1026,7 @@ export default class TimeTrackerPlugin extends Plugin {
     if (unresolvedCount === 0) {
       for (const file of this.app.vault.getMarkdownFiles()) {
         if (currentNotePaths.has(file.path)) continue;
-        const result = await this.reconcileActualHours(file, null);
+        const result = await this.reconcileActualHours(file, null, null);
         if (result === 'updated') {
           resetCount += 1;
         } else if (result === 'failed') {

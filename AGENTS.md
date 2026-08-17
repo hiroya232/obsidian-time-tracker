@@ -22,11 +22,11 @@
 
 ## 現在のフェーズ
 
-**MVP実装と再計算処理の修正まで完了。検証 vault での受け入れ確認は未実施。**
+**MVP実装・再計算処理の修正・日別集計（`daily_minutes`）の追加まで完了。検証 vault での受け入れ確認は未実施。**
 
 - 技術スタックは [docs/tech-stack.md](docs/tech-stack.md) で確定済み（TypeScript / esbuild / Vitest / ESLint + eslint-plugin-obsidianmd / Prettier / npm）どおりに `package.json` を作成済み
-- `src/` にログのパース/シリアライズ・経過時間計算・集計（純粋関数、Vitestでテスト済み）と、Obsidian API依存部分（コマンド6種・ステータスバー・リボン・ログ監視デバウンス・設定タブ）を実装済み
-- 2026-08-16 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ。次のステップは検証 vault へのシンボリックリンク配置と受け入れ基準（[docs/spec.md](docs/spec.md) 4章）の手動確認
+- `src/` にログのパース/シリアライズ・経過時間計算・集計（ノート別・ノート×日付別、純粋関数、Vitestでテスト済み）と、Obsidian API依存部分（コマンド6種・ステータスバー・リボン・ログ監視デバウンス・設定タブ）を実装済み。Bases 向けサンプルを [docs/samples/work-time.base](docs/samples/work-time.base) に用意済み
+- 2026-08-17 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ。次のステップは検証 vault へのシンボリックリンク配置と受け入れ基準（[docs/spec.md](docs/spec.md) 4章、35〜39を含む）の手動確認
 - 選定済みのスタックから外れる構成を勝手に導入しない。変更が必要なら [docs/tech-stack.md](docs/tech-stack.md) を先に更新する
 - ⚠️ **バージョンは [docs/tech-stack.md](docs/tech-stack.md) 5.3 の表どおりに指定する。`npm install -D <pkg>` で最新版を入れない。** TypeScript と ESLint は peerDependencies の都合で最新メジャーを採用できない（同 5.4）
 
