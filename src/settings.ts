@@ -112,6 +112,11 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
           this.plugin.settings.dailyMinutesEnabled = value;
           this.plugin.invalidateUndoSnapshot();
           await this.plugin.saveSettings();
+          // OFFの間に記録したセッションは daily_minutes に反映されていないため、
+          // ONに戻した直後に全ノートを再計算して取りこぼしを埋める。
+          if (value) {
+            await this.plugin.refreshFromLogFile();
+          }
         }),
       );
 

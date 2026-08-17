@@ -425,6 +425,11 @@ export default class TimeTrackerPlugin extends Plugin {
    * 既に値を持つノートは、実績は 0 に巻き戻し、日別内訳はプロパティごと削除する
    * （空配列を残さない。daily_minutes に「0」に相当する空き値が無いため）。
    * 2プロパティとも1回の processFrontMatter で書く（ノートを2回書かない）。
+   *
+   * 既存値の有無は metadataCache ではなくライブの frontmatter で判定する
+   * （reconcileActualHours と同じ理由。直前の操作で書き込んだ直後は
+   * metadataCache の反映が追いついていない可能性があり、それを根拠にすると
+   * 削除すべき値を削除し損ねて古い値が残ってしまう）。
    */
   private async syncDerivedProperties(
     file: TFile,
@@ -436,30 +441,25 @@ export default class TimeTrackerPlugin extends Plugin {
     const removeKeys: string[] = [];
 
     const hours = this.hoursFromTotals(totals, file, resolver);
+    const daily = dailyTotals ? this.dailyMinutesFor(dailyTotals, file, resolver) : null;
+
+    // どちらも新しい値が確定している（=既存値の有無を確認する必要が無い）場合は読み込みを省く。
+    const needsLiveRead = hours === null || (dailyTotals !== null && daily === null);
+    const content = needsLiveRead ? await this.app.vault.read(file) : null;
+
     if (hours !== null) {
       updates[this.settings.actualHoursProperty] = hours;
-    } else {
-      const hasValue =
-        this.app.metadataCache.getFileCache(file)?.frontmatter?.[
-          this.settings.actualHoursProperty
-        ] !== undefined;
-      if (hasValue) {
-        updates[this.settings.actualHoursProperty] = 0;
-      }
+    } else if (frontmatterPropertyValueFor(content!, this.settings.actualHoursProperty).present) {
+      updates[this.settings.actualHoursProperty] = 0;
     }
 
     if (dailyTotals) {
-      const daily = this.dailyMinutesFor(dailyTotals, file, resolver);
       if (daily !== null) {
         updates[this.settings.dailyMinutesProperty] = daily;
-      } else {
-        const hasValue =
-          this.app.metadataCache.getFileCache(file)?.frontmatter?.[
-            this.settings.dailyMinutesProperty
-          ] !== undefined;
-        if (hasValue) {
-          removeKeys.push(this.settings.dailyMinutesProperty);
-        }
+      } else if (
+        frontmatterListPropertyValueFor(content!, this.settings.dailyMinutesProperty).present
+      ) {
+        removeKeys.push(this.settings.dailyMinutesProperty);
       }
     }
 
