@@ -4,7 +4,6 @@ import type TimeTrackerPlugin from './main';
 export interface TimeTrackerSettings {
   logFilePath: string;
   targetFolder: string;
-  maxSessionMinutes: number;
   actualHoursProperty: string;
   statusProperty: string;
   startDateProperty: string;
@@ -16,7 +15,6 @@ export interface TimeTrackerSettings {
 export const DEFAULT_SETTINGS: TimeTrackerSettings = {
   logFilePath: 'time-log.md',
   targetFolder: '_Tasks/',
-  maxSessionMinutes: 180,
   actualHoursProperty: 'actual_workload',
   statusProperty: 'task_status',
   startDateProperty: 'start_date',
@@ -58,16 +56,6 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }),
       );
-
-    new Setting(containerEl).setName('最大セッション長（分）').addText((text) =>
-      text.setValue(String(this.plugin.settings.maxSessionMinutes)).onChange(async (value) => {
-        const parsed = Number(value);
-        this.plugin.settings.maxSessionMinutes =
-          Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SETTINGS.maxSessionMinutes;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
 
     new Setting(containerEl).setName('実績プロパティ名').addText((text) =>
       text.setValue(this.plugin.settings.actualHoursProperty).onChange(async (value) => {

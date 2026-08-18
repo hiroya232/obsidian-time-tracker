@@ -62,7 +62,6 @@ export default class TimeTrackerPlugin extends Plugin {
   settings!: TimeTrackerSettings;
   private statusBarItem!: HTMLElement;
   private activeSession: ActiveSession | null = null;
-  private hasWarnedOverdue = false;
   private debounceTimeoutId: number | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
@@ -1154,12 +1153,6 @@ export default class TimeTrackerPlugin extends Plugin {
       this.activeSession = null;
     } else {
       const entry = entries[openIndex];
-      const isSameSession =
-        this.activeSession?.start === entry.start &&
-        this.activeSession?.noteLink === entry.noteLink;
-      if (!isSameSession) {
-        this.hasWarnedOverdue = false;
-      }
       this.activeSession = { start: entry.start, noteLink: entry.noteLink };
     }
     this.tick();
@@ -1169,24 +1162,10 @@ export default class TimeTrackerPlugin extends Plugin {
     if (!this.statusBarItem) return;
     if (!this.activeSession) {
       this.statusBarItem.setText('');
-      this.statusBarItem.removeClass('is-overdue');
       return;
     }
 
     const elapsedMs = Date.now() - parseDateTime(this.activeSession.start).getTime();
     this.statusBarItem.setText(`⏱ ${this.activeSession.noteLink} ${formatElapsed(elapsedMs)}`);
-
-    const elapsedMinutes = elapsedMs / 60000;
-    if (elapsedMinutes > this.settings.maxSessionMinutes) {
-      this.statusBarItem.addClass('is-overdue');
-      if (!this.hasWarnedOverdue) {
-        this.hasWarnedOverdue = true;
-        new Notice(
-          `⏱ ${this.activeSession.noteLink} の計測が最大セッション長（${this.settings.maxSessionMinutes}分）を超えています`,
-        );
-      }
-    } else {
-      this.statusBarItem.removeClass('is-overdue');
-    }
   }
 }
