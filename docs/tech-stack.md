@@ -233,7 +233,7 @@ Obsidian は `main.js` をプラグイン有効化時に一度読むだけのた
 
 `dist/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `dist/.hotreload` を空ファイルで作成し、対象判定を通す（[AGENTS.md](../AGENTS.md) 参照）。`dist/` はビルドのたびに丸ごと削除しないため（6.4）、一度作成すれば再ビルドで消えない。
 
-Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `verify-vault` だけは bind mount の範囲に含まれる。
+Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `vaults/dev` だけは bind mount の範囲に含まれる。
 
 ### 6.3 `onunload()` の後始末が試される
 

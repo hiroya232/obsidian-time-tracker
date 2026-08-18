@@ -17,8 +17,15 @@ apm_modules/
 # obsidian-time-tracker build artifacts
 dist/
 
-# obsidian-time-tracker 検証用vault（ローカル動作確認専用、Git追跡対象外）
+# obsidian-time-tracker 検証用vault・本番vaultへのsymlink（ローカル動作確認専用、Git追跡対象外）
+vaults/
+
+# 旧名（vaults/ 集約前）。移行前のチェックアウトやTime Machine復元等で残っている場合に備えて維持する
 verify-vault/
+prod-vault
+
+# obsidian-time-tracker 本番vault検証前のバックアップ（AGENTS.md の動作確認手順、Git追跡対象外）
+.backups/
 
 # obsidian-time-tracker worktree（AGENTS.md の worktree 運用規約、Git追跡対象外）
 .wt/
