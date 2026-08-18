@@ -114,6 +114,9 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 > [!warning]
 > **`package-lock.json` を必ずコミットする。** 実質の固定装置はこちらで、`package.json` の指定子はその上に乗る更新ポリシーにすぎない。`npm ci` は caret の有無にかかわらず lockfile どおりに入る。逆に lockfile が無ければ、どれだけ厳密に書いても再現性はない。
 
+> [!note]
+> `package.json` の `allowScripts` は、npm 11.15 以降の `npm approve-scripts` が管理する **install script の承認記録**であり、本プロジェクトではネイティブバイナリを取得する `esbuild@0.28.2` のみを承認している。現状 npm は未承認でも警告に留めるが、将来のリリースで未承認の install script がブロックされる可能性があるため、依存を追加・更新して承認が必要になったらこのフィールドも更新する。
+
 ### 5.1 Node.js を 24 系にする
 
 現行 LTS は **v24（Krypton）**、v22（Jod）は旧ライン。v26 は Current であり本番非推奨（[Node.js 公式](https://nodejs.org/en/about/previous-releases)）。

@@ -22,11 +22,13 @@
 
 ## 現在のフェーズ
 
-**MVP実装・再計算処理の修正・日別集計（`daily_minutes`）の追加まで完了。検証 vault での受け入れ確認は未実施。**
+**MVP実装・再計算処理の修正・日別集計（`daily_minutes`）の追加まで完了。検証 vault での受け入れ確認は第1〜2段階まで実施済みで、第3段階以降は未実施。**
 
 - 技術スタックは [docs/tech-stack.md](docs/tech-stack.md) で確定済み（TypeScript / esbuild / Vitest / ESLint + eslint-plugin-obsidianmd / Prettier / npm）どおりに `package.json` を作成済み
 - `src/` にログのパース/シリアライズ・経過時間計算・集計（ノート別・ノート×日付別、純粋関数、Vitestでテスト済み）と、Obsidian API依存部分（コマンド6種・ステータスバー・リボン・ログ監視デバウンス・設定タブ）を実装済み。Bases 向けサンプルを [docs/samples/work-time.base](docs/samples/work-time.base) に用意済み
-- 2026-08-17 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ。次のステップは検証 vault へのシンボリックリンク配置と受け入れ基準（[docs/spec.md](docs/spec.md) 4章、35〜39を含む）の手動確認
+- 検証 vault（`verify-vault/`）は構築済みで、`.obsidian/plugins/time-tracker` → `dist/` のシンボリックリンクも配置済み。2026-08-14〜15 の実測ログ（`verify-vault/time-log.md`）と受け入れ確認用のダミーノート（`verify-vault/_Tasks/`）が残っており、第1〜2段階の受け入れ基準はここで確認済み
+- ⚠️ **第3段階（`daily_minutes` の追加・`actual_workload` の0.25時間刻み化）は検証 vault で未確認。** ダミーノートに `daily_minutes` が無く `actual_workload` も0.25の倍数になっていない、`verify-vault/.obsidian/plugins/time-tracker/data.json` に `daily_minutes` 関連の設定キーが無い、というのが根拠（いずれも第3段階の実装より前の状態のまま）
+- 2026-08-17 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ。次のステップは第3段階の受け入れ基準（[docs/spec.md](docs/spec.md) 4章、35〜40）の手動確認
 - 選定済みのスタックから外れる構成を勝手に導入しない。変更が必要なら [docs/tech-stack.md](docs/tech-stack.md) を先に更新する
 - ⚠️ **バージョンは [docs/tech-stack.md](docs/tech-stack.md) 5.3 の表どおりに指定する。`npm install -D <pkg>` で最新版を入れない。** TypeScript と ESLint は peerDependencies の都合で最新メジャーを採用できない（同 5.4）
 
@@ -67,7 +69,8 @@ devcontainer up --workspace-folder .
 2. 検証 vault の `.obsidian/plugins/time-tracker` を、`dist/` への**ディレクトリ**シンボリックリンクにする
    - コンテナ内でビルドした成果物は bind mount 経由でホストにも現れるため、リンク先はコンテナとホストの両方で解決できる相対パスにする
    - ⚠️ `main.js` 単体のようなファイル単位のリンクにしない。Hot-Reload が変更を検知できない（[docs/tech-stack.md](docs/tech-stack.md) 6.2）
-3. 検証 vault に [Hot-Reload](https://github.com/pjeby/hot-reload) を入れる。リンク先の `dist/` には `.git` が無いため、`dist/.hotreload` を空ファイルで作成して対象判定を通す（[docs/tech-stack.md](docs/tech-stack.md) 6.2）。作成後はビルドのたびにプラグインが再読み込みされる
+3. （任意）検証 vault に [Hot-Reload](https://github.com/pjeby/hot-reload) を入れる。リンク先の `dist/` には `.git` が無いため、`dist/.hotreload` を空ファイルで作成して対象判定を通す（[docs/tech-stack.md](docs/tech-stack.md) 6.2）。導入すればビルドのたびにプラグインが再読み込みされる
+   - ⚠️ **現状の `verify-vault/` には未導入**（`.obsidian/plugins/` に hot-reload が無く、`dist/.hotreload` も存在しない）。導入するまでは、ビルドのたびに time-tracker を無効化→有効化するか、Obsidian を再起動して読み込み直す
 4. [docs/spec.md](docs/spec.md) の「受け入れ基準」を上から順に確認する
 
 ブラウザ操作が必要な場面では [agent-browser](https://agent-browser.dev/) を使う（`~/dev/CLAUDE.md` 準拠）。
@@ -99,7 +102,7 @@ readlink time-tracker
 test -f time-tracker/main.js
 ```
 
-`../../../.wt/<worktree名>/dist` は、`verify-vault/.obsidian/plugins` から見た相対リンク先である。`readlink` でリンクが対象 worktree の `dist/` を指し、`test -f` で実体を解決できることを確認してから、macOS ホストの Obsidian で `verify-vault` を開く。Hot-Reload 未導入のため、time-tracker を無効化→有効化するか、Obsidian を再起動してから受け入れ基準を確認する。
+`../../../.wt/<worktree名>/dist` は、`verify-vault/.obsidian/plugins` から見た相対リンク先である。`readlink` でリンクが対象 worktree の `dist/` を指し、`test -f` で実体を解決できることを確認してから、macOS ホストの Obsidian で `verify-vault` を開く。Hot-Reload は未導入のため（上の手順3）、time-tracker を無効化→有効化するか、Obsidian を再起動してから受け入れ基準を確認する。
 
 main の成果物へ戻す場合は、同じディレクトリで次を実行する。
 
