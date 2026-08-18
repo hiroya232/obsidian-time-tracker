@@ -50,7 +50,7 @@
 
 | ルール | 防げる事故 |
 | --- | --- |
-| `no-nodejs-modules` | Node 組み込みモジュールを `Platform.isDesktop` ガードなしで使うと検出。**iPhone から停止操作できる要件（[requirements.md](requirements.md) 4.2）を静かに壊す実装を防ぐ** |
+| `no-nodejs-modules` | Node 組み込みモジュールを `Platform.isDesktop` ガードなしで使うと検出。**iPhone から計測を開始・停止できる要件（[requirements.md](requirements.md) 4.2）を静かに壊す実装を防ぐ** |
 | `no-unsupported-api` | `manifest.json` の `minAppVersion` より新しい API の使用を検出 |
 | `vault/iterate` | 全ファイル走査を検出。「累計を再計算」コマンド（[spec.md](spec.md) 2.2）で踏みやすい |
 | `prefer-window-timers` / `no-global-this` | ステータスバーの経過時間タイマー実装での popout ウィンドウ非対応を防ぐ |
@@ -80,7 +80,7 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 | `version-bump.mjs` / `npm version` | **使わない。** 公式サンプルに同梱されているがリリース作業用のため削除する |
 | GitHub Releases への成果物アップロード | **行わない。** 検証 vault へシンボリックリンクで直接読ませる |
 | `manifest.json` の `version` | 必須フィールドのため `1.0.0` を入れて固定する。運用上バンプしない |
-| `manifest.json` の `minAppVersion` | **実際に使用している Obsidian の版を入れる**（[requirements.md](requirements.md) 5 の 1.12.7 相当） |
+| `manifest.json` の `minAppVersion` | **実際に使用している Obsidian の版を入れる**（[requirements.md](requirements.md) 5）。ただし 4.2 のとおり iPhone 側の版を上回らせない |
 
 ### 4.1 minAppVersion を低く設定しない
 
@@ -91,7 +91,7 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 ### 4.2 モバイルでロードされる条件
 
 > [!warning]
-> [requirements.md](requirements.md) 4.2 の「iPhone から止め忘れを停止できる」を満たすには、雛形作成時に次の2点を確認する。
+> [requirements.md](requirements.md) 4.2 の「iPhone からも計測を開始・停止できる」を満たすには、雛形作成時に次の2点を確認する。
 >
 > - `manifest.json` の `isDesktopOnly` を **`false`** にする。`true` だとモバイルで読み込まれない
 > - `minAppVersion` が **iPhone 側の Obsidian の版を上回らない**ようにする。Mac だけを見て設定すると iPhone でロードされない
