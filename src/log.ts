@@ -37,11 +37,6 @@ const HEADER_START_CELL = '開始';
 const HEADER = '| 開始 | 終了 | 分 | 対象ノート | 終了理由 |';
 const SEPARATOR = '| --- | --- | --- | --- | --- |';
 const AUTO_SWITCH_REASON = '自動切替';
-const LEGACY_AUTO_SWITCH_REASON = '自動';
-
-function isAutoSwitchReason(value: string | undefined): boolean {
-  return value === AUTO_SWITCH_REASON || value === LEGACY_AUTO_SWITCH_REASON;
-}
 
 function splitRow(line: string): string[] {
   const withoutOuterPipes = line.trim().replace(/^\|/, '').replace(/\|$/, '');
@@ -55,8 +50,7 @@ function isSeparatorRow(cells: string[]): boolean {
 /**
  * 1データ行を解析する。壊れている場合は null を返す（呼び出し側で生の行として保持する）。
  * 現行形式（5列）・旧形式（終了理由列がない4列）のどちらでもない列数、および終了理由列に
- * 空文字・`自動切替`・従来の `自動` 以外の値が入っている行は、余分な内容が書き戻し時に
- * 消えないよう null を返す。
+ * 空文字・`自動切替` 以外の値が入っている行は、余分な内容が書き戻し時に消えないよう null を返す。
  */
 function parseEntryCells(cells: string[]): TimeLogEntry | null {
   if (cells.length !== 4 && cells.length !== 5) return null;
@@ -79,7 +73,7 @@ function parseEntryCells(cells: string[]): TimeLogEntry | null {
     if (minutes < 0) return null;
   }
 
-  if (endReasonRaw !== undefined && endReasonRaw !== '' && !isAutoSwitchReason(endReasonRaw)) {
+  if (endReasonRaw !== undefined && endReasonRaw !== '' && endReasonRaw !== AUTO_SWITCH_REASON) {
     return null;
   }
 
@@ -88,7 +82,7 @@ function parseEntryCells(cells: string[]): TimeLogEntry | null {
     end,
     minutes,
     noteLink: noteMatch[1],
-    autoSwitched: isAutoSwitchReason(endReasonRaw),
+    autoSwitched: endReasonRaw === AUTO_SWITCH_REASON,
   };
 }
 
