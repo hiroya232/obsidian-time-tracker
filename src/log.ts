@@ -23,9 +23,9 @@ export type NormalizedLog = string & { readonly [normalizedLogBrand]: true };
 
 export type UndoLastActionResult =
   | { kind: 'none' }
-  /** 最終行を再オープンした（終了の取り消し） */
+  /** 最上部の行を再オープンした（終了の取り消し） */
   | { kind: 'reopened'; rows: LogRow[]; entry: TimeLogEntry }
-  /** 最終行を削除した（開始の取り消し）。reopened は切替により再開した前タスク */
+  /** 最上部の行を削除した（開始の取り消し）。reopened は切替により再開した前タスク */
   | { kind: 'removed'; rows: LogRow[]; entry: TimeLogEntry; reopened: TimeLogEntry | null };
 
 export type StartTrackingPlan =
@@ -152,15 +152,30 @@ export function logRewriteFor(content: string, rows: LogRow[]): NormalizedLog | 
   return normalized === content ? null : normalized;
 }
 
+/**
+ * エントリ行だけを開始時刻の降順（新しい順）に並べ替える。壊れた行は位置そのものが原文の情報
+ * なので、元のインデックスへ固定したままエントリ行のスロットだけを詰め直す。
+ * 開始時刻が同じ行は元の相対順を保つ（`Array.prototype.sort` は安定ソート）。並べ替え後の内容が
+ * 既に降順であれば出力は入力と一致し、再実行しても結果が変わらない（べき等）。
+ */
+export function sortEntriesDescending(rows: LogRow[]): LogRow[] {
+  const sorted = rows
+    .filter((row): row is EntryRow => row.type === 'entry')
+    .sort((a, b) => (a.entry.start < b.entry.start ? 1 : a.entry.start > b.entry.start ? -1 : 0));
+  let next = 0;
+  return rows.map((row) => (row.type === 'entry' ? sorted[next++] : row));
+}
+
 export function startRow(rows: LogRow[], start: string, noteLink: string): LogRow[] {
   return [
-    ...rows,
     { type: 'entry', entry: { start, end: null, minutes: null, noteLink, autoSwitched: false } },
+    ...rows,
   ];
 }
 
-function findLastOpenRowIndex(rows: LogRow[]): number {
-  for (let i = rows.length - 1; i >= 0; i--) {
+/** 未終了行のうち最も上にあるものを探す。新規行は先頭に追加されるため、直近の計測ほど上に来る。 */
+function findNewestOpenRowIndex(rows: LogRow[]): number {
+  for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (row.type === 'entry' && row.entry.end === null) return i;
   }
@@ -194,7 +209,7 @@ export function planStartTracking(
   noteLink: string,
   isTargetNote: (entry: TimeLogEntry) => boolean,
 ): StartTrackingPlan {
-  const openIndex = findLastOpenRowIndex(rows);
+  const openIndex = findNewestOpenRowIndex(rows);
   if (openIndex === -1) return { kind: 'started', rows: startRow(rows, start, noteLink) };
 
   const previous = (rows[openIndex] as EntryRow).entry;
@@ -204,14 +219,15 @@ export function planStartTracking(
   return { kind: 'switched', rows: startRow(closed, start, noteLink), previous };
 }
 
-export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
-  const index = findLastOpenRowIndex(rows);
+export function closeNewestOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
+  const index = findNewestOpenRowIndex(rows);
   if (index === -1) return rows;
   return closeOpenRowAt(rows, index, end, autoSwitched);
 }
 
-export function findLastOpenEntryIndex(entries: TimeLogEntry[]): number {
-  for (let i = entries.length - 1; i >= 0; i--) {
+/** 未終了エントリのうち最も上にあるものを探す。新規行は先頭に追加されるため、直近の計測ほど上に来る。 */
+export function findNewestOpenEntryIndex(entries: TimeLogEntry[]): number {
+  for (let i = 0; i < entries.length; i++) {
     if (entries[i].end === null) return i;
   }
   return -1;
@@ -222,22 +238,22 @@ export function countOpenEntries(entries: TimeLogEntry[]): number {
 }
 
 /**
- * 直前の操作を取り消す。raw行（壊れた行）はそのまま残し、最終エントリ行の状態で遷移を決める。
+ * 直前の操作を取り消す。壊れた行はそのまま残し、最上部のエントリ行の状態で遷移を決める。
  */
 export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
-  let lastIndex = -1;
-  for (let i = rows.length - 1; i >= 0; i--) {
+  let newestIndex = -1;
+  for (let i = 0; i < rows.length; i++) {
     if (rows[i].type === 'entry') {
-      lastIndex = i;
+      newestIndex = i;
       break;
     }
   }
-  if (lastIndex === -1) return { kind: 'none' };
+  if (newestIndex === -1) return { kind: 'none' };
 
-  const lastRow = rows[lastIndex] as EntryRow;
-  if (lastRow.entry.end !== null) {
+  const newestRow = rows[newestIndex] as EntryRow;
+  if (newestRow.entry.end !== null) {
     const reopened: TimeLogEntry = {
-      ...lastRow.entry,
+      ...newestRow.entry,
       end: null,
       minutes: null,
       autoSwitched: false,
@@ -245,13 +261,13 @@ export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
     const updated: EntryRow = { type: 'entry', entry: reopened };
     return {
       kind: 'reopened',
-      rows: rows.map((row, i) => (i === lastIndex ? updated : row)),
+      rows: rows.map((row, i) => (i === newestIndex ? updated : row)),
       entry: reopened,
     };
   }
 
   let previousIndex = -1;
-  for (let i = lastIndex - 1; i >= 0; i--) {
+  for (let i = newestIndex + 1; i < rows.length; i++) {
     if (rows[i].type === 'entry') {
       previousIndex = i;
       break;
@@ -276,8 +292,8 @@ export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
 
   return {
     kind: 'removed',
-    rows: workingRows.filter((_, i) => i !== lastIndex),
-    entry: lastRow.entry,
+    rows: workingRows.filter((_, i) => i !== newestIndex),
+    entry: newestRow.entry,
     reopened,
   };
 }

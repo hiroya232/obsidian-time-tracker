@@ -1,9 +1,9 @@
-import { Notice, Plugin, TFile } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile } from 'obsidian';
 import {
-  closeLastOpenRow,
+  closeNewestOpenRow,
   closeOpenRowAt,
   countOpenEntries,
-  findLastOpenEntryIndex,
+  findNewestOpenEntryIndex,
   LogRow,
   logRewriteFor,
   NormalizedLog,
@@ -12,6 +12,7 @@ import {
   parseLogRows,
   serializeLogRows,
   serializeTimeLog,
+  sortEntriesDescending,
   TimeLogEntry,
   undoLastAction,
 } from './log';
@@ -132,6 +133,11 @@ export default class TimeTrackerPlugin extends Plugin {
       name: '累計を再計算',
       callback: () => this.runUserOperation(() => this.recalculateAll(undefined, true, true)),
     });
+    this.addCommand({
+      id: 'sort-log-descending',
+      name: 'ログを新しい順に並べ替える',
+      callback: () => this.runUserOperation(() => this.sortLogDescending()),
+    });
 
     this.addSettingTab(new TimeTrackerSettingTab(this.app, this));
 
@@ -140,6 +146,27 @@ export default class TimeTrackerPlugin extends Plugin {
         if (file.path === this.settings.logFilePath) {
           this.scheduleDebouncedRecalc(this.settingsGeneration);
         }
+      }),
+    );
+
+    this.registerEvent(
+      this.app.workspace.on('file-open', (file) => {
+        if (!this.settings.openLogInSourceMode) return;
+        if (file?.path !== this.settings.logFilePath) return;
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        // file-open は埋め込み・ホバーポップオーバー経由でも発火しうる（obsidian.d.ts の file-open 説明）。
+        // アクティブビューが実際にこのファイルを表示しているときだけ切り替え、無関係なノートを巻き込まない。
+        if (!view || view.file?.path !== file.path) return;
+        const leaf = view.leaf;
+        const viewState = leaf.getViewState();
+        const state = viewState.state as { mode?: string; source?: boolean } | undefined;
+        // setViewState は file-open を再発火しうるため、既にソースモードなら何もしない。
+        if (state?.mode === 'source' && state.source === true) return;
+        void leaf
+          .setViewState({ ...viewState, state: { ...state, mode: 'source', source: true } })
+          .catch((error: unknown) => {
+            console.error('Time tracker: failed to switch the log to source mode', error);
+          });
       }),
     );
 
@@ -693,14 +720,14 @@ export default class TimeTrackerPlugin extends Plugin {
     const { file: logFile, rows } = await this.readLog();
     const resolver = this.createResolver(logFile);
     const entries = this.entriesOf(rows);
-    const openIndex = findLastOpenEntryIndex(entries);
+    const openIndex = findNewestOpenEntryIndex(entries);
     if (openIndex === -1) {
       new Notice('計測中のノートはありません');
       return;
     }
     const target = entries[openIndex];
     const logBefore = serializeLogRows(rows);
-    const closedRows = closeLastOpenRow(rows, formatDateTime(new Date()), false);
+    const closedRows = closeNewestOpenRow(rows, formatDateTime(new Date()), false);
     await this.writeLog(logFile, closedRows);
     const closedEntries = this.entriesOf(closedRows);
 
@@ -728,13 +755,13 @@ export default class TimeTrackerPlugin extends Plugin {
 
   // --- コマンド: タスクを完了 ---
 
-  /** アクティブノートに対応する未終了行を探す。ログ最下部に限らず、ノート自身の未終了行を対象にする。 */
+  /** アクティブノートに対応する未終了行を探す。ログ最上部に限らず、ノート自身の未終了行を対象にする。 */
   private findOpenRowIndexForFile(
     rows: LogRow[],
     file: TFile,
     resolver: LinkResolver<TFile>,
   ): number {
-    for (let i = rows.length - 1; i >= 0; i--) {
+    for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       if (row.type !== 'entry' || row.entry.end !== null) continue;
       const openFile = resolver.resolveFile(row.entry.noteLink);
@@ -1106,6 +1133,45 @@ export default class TimeTrackerPlugin extends Plugin {
     }
   }
 
+  // --- コマンド: ログを新しい順に並べ替える ---
+
+  /**
+   * エントリ行を開始時刻の降順へ並べ替える（spec 2.6）。並べ替え自体は集計に影響しない（合計は
+   * 順序に依存しない）が、書き込み後は必ず recalculateAll を通す。デバウンス待機中の手修正
+   * （例: 別行の終了時刻の書き換え）がこの書き込みの modify イベントに巻き込まれて
+   * デバウンスが1本化されると、後続の自動再計算は lastWrittenLog と内容が一致して
+   * 自分の書き込みとみなされスキップされてしまい、その手修正の反映が取りこぼされるため
+   * （spec 2.2 の自動再計算とは別に、ここで先取りして反映しておく）。
+   * writeLogContent を直接使い writeLog を経由しないのは、続く recalculateAll が
+   * warnIfMultipleOpenEntries と refreshActiveSession を行うため、二重に呼ばないようにするため
+   * （`累計を再計算` コマンド・redo のフォールバック経路と同じ形）。
+   * ログ全文が変わり操作前後ログとの照合が成立しなくなるため、操作スタック・Redo履歴は
+   * 消去する（このコマンド自体は「直前のセッションを取り消す」では戻せない）。
+   */
+  private async sortLogDescending(): Promise<void> {
+    const { file: logFile, content, rows } = await this.readLog();
+    // エントリ行が1件も無いファイルは対象外にする。logFilePath の設定ミスでログ以外の
+    // ノートを指していた場合に、その中身を表として書き換えてしまう事故を防ぐ（logRewriteFor と同じガード）。
+    if (!rows.some((row) => row.type === 'entry')) {
+      new Notice('並べ替える行がありません');
+      return;
+    }
+
+    const sorted = sortEntriesDescending(rows);
+    const after = serializeLogRows(sorted);
+    if (after === content) {
+      new Notice('すでに新しい順です');
+      return;
+    }
+
+    await this.writeLogContent(logFile, after);
+    await this.recalculateAll({ file: logFile, content: after, rows: sorted }, false, false);
+    this.operationHistory = createOperationHistory();
+    this.undoHistory = createUndoHistory();
+
+    new Notice(`${this.entriesOf(sorted).length}行を新しい順に並べ替えました`);
+  }
+
   // --- ログ監視のデバウンス ---
 
   private scheduleDebouncedRecalc(generation: number): void {
@@ -1148,7 +1214,7 @@ export default class TimeTrackerPlugin extends Plugin {
   // --- ステータスバー ---
 
   private refreshActiveSession(entries: TimeLogEntry[]): void {
-    const openIndex = findLastOpenEntryIndex(entries);
+    const openIndex = findNewestOpenEntryIndex(entries);
     if (openIndex === -1) {
       this.activeSession = null;
     } else {
