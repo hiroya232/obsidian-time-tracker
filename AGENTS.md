@@ -29,6 +29,7 @@
 - 検証 vault（`vaults/dev/`）は構築済みで、`.obsidian/plugins/time-tracker` → `dist/` のシンボリックリンクも配置済み。2026-08-14〜15 の実測ログ（`vaults/dev/time-log.md`）と受け入れ確認用のダミーノート（`vaults/dev/_Tasks/`）は第1〜2段階時点のまま残っており、以降更新していない
 - 本番 vault は `vaults/prd/` としてリポジトリからも辿れる（`~/obsidian` への絶対パスシンボリックリンク）。`~/obsidian/time-log.md` と `_Tasks/` 配下の `daily_minutes` / `actual_workload`（0.25時間刻み）が実データで確認できる状態
 - 2026-08-17 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ
+- 2026-08-19、本番ログが約3000行まで成長したことに伴う描画速度・並び順の改善について、**仕様のみ先行して更新した（実装は未着手）**。`time-log.md` の並び順を開始時刻の降順（新しい順が上）へ変更して新規行を最上部に追加する方針とし（自動ソートはしない。既存ログの並べ替えは「ログを新しい順に並べ替える」コマンドで一括反映）、あわせてログファイルを開いた際に自動でソースモードへ切り替える設定 `openLogInSourceMode`（デフォルトON）を追加する。検討したアクティブ＋月別アーカイブ方式は、集計・再計算が複数ファイル対応になる複雑さに見合わないため不採用（詳細は [docs/spec.md](docs/spec.md) 1.1・2.2・2.3・2.5〜2.7・4）
 - 選定済みのスタックから外れる構成を勝手に導入しない。変更が必要なら [docs/tech-stack.md](docs/tech-stack.md) を先に更新する
 - ⚠️ **バージョンは [docs/tech-stack.md](docs/tech-stack.md) 5.3 の表どおりに指定する。`npm install -D <pkg>` で最新版を入れない。** TypeScript と ESLint は peerDependencies の都合で最新メジャーを採用できない（同 5.4）
 
