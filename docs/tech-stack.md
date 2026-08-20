@@ -38,7 +38,7 @@
 
 ### 3.1 テストランナー: Vitest
 
-[AGENTS.md](../AGENTS.md) のテスト方針どおり、自動テストの対象は Obsidian API に依存しない純粋関数（ログのパース／シリアライズ、経過時間の計算、時間単位への丸め、ノート別の累計集計）に限る。DOM も Obsidian API のモックも不要。
+自動テストの対象は Obsidian API に依存しない純粋関数（ログのパース／シリアライズ、経過時間の計算、時間単位への丸め、ノート別の累計集計）に限る。DOM も Obsidian API のモックも不要。
 
 - 設定をほぼ書かずに TypeScript を直接テストでき、watch とカバレッジを内蔵している
 - 対抗馬の `node:test` は追加依存ゼロだが、TypeScript 実行が Node の type stripping 前提になり、watch・カバレッジの手当てが別途必要になる
@@ -229,9 +229,9 @@ Obsidian は `main.js` をプラグイン有効化時に一度読むだけのた
 検証vault/.obsidian/plugins/time-tracker  →(ディレクトリsymlink)→  dist/
 ```
 
-`dist/` はビルド成果物（`main.js` / `manifest.json` / `styles.css`）に加え、Obsidian が書く `data.json` も同居する自己完結したディレクトリである（6.4）。worktree 検証時もこのリンク先を張り替えるだけでよく、ファイル単位のリンクへの切替は不要（[AGENTS.md](../AGENTS.md) 参照）。
+`dist/` はビルド成果物（`main.js` / `manifest.json` / `styles.css`）に加え、Obsidian が書く `data.json` も同居する自己完結したディレクトリである（6.4）。worktree 検証時もこのリンク先を張り替えるだけでよく、ファイル単位のリンクへの切替は不要。
 
-`dist/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `dist/.hotreload` を空ファイルで作成し、対象判定を通す（[AGENTS.md](../AGENTS.md) 参照）。`dist/` はビルドのたびに丸ごと削除しないため（6.4）、一度作成すれば再ビルドで消えない。
+`dist/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `dist/.hotreload` を空ファイルで作成し、対象判定を通す。`dist/` はビルドのたびに丸ごと削除しないため（6.4）、一度作成すれば再ビルドで消えない。
 
 Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `vaults/dev` だけは bind mount の範囲に含まれる。
 

@@ -13,7 +13,7 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 集計軸をどう束ねるか（タグ／リンク／プロパティ）は運用側の判断とし、プラグインは「対象ノートに紐づく時間を正確に記録する」ことだけに責任を持つ。
 
 > [!note]
-> **MVP（第1〜2段階）は実装・検証vaultでの動作確認まで完了。`daily_minutes` 追加（第3段階）以降の受け入れ確認は未実施。** 現在の進捗と次の確認手順は [AGENTS.md](AGENTS.md) を参照。
+> 実装フェーズと現在の進捗は [docs/phases.md](docs/phases.md)、開発の進め方は [AGENTS.md](AGENTS.md) を参照。
 
 ## ドキュメント
 
@@ -21,14 +21,21 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 | --- | --- |
 | [docs/requirements.md](docs/requirements.md) | 要件定義 — 背景・スコープ・機能要求・制約 |
 | [docs/spec.md](docs/spec.md) | 仕様 — データモデル・機能仕様・受け入れ基準 |
-| [docs/phases.md](docs/phases.md) | 実装フェーズ — MVP とフェーズ2以降の切り分け |
+| [docs/phases.md](docs/phases.md) | 実装フェーズと進捗 — MVP とフェーズ2以降の切り分け・導入状況 |
 | [docs/tech-stack.md](docs/tech-stack.md) | 技術選定 — 採用技術と選定理由 |
-| [AGENTS.md](AGENTS.md) | 開発ガイド — 環境構築・動作確認・テスト方針 |
+| [AGENTS.md](AGENTS.md) | 開発ガイド — 実装上の不変条件・vault 運用 |
 | [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
 ## 開発
 
-Codespaces または Dev Container でこのリポジトリを開く。手順とワークフローは [AGENTS.md](AGENTS.md) を参照。
+Codespaces または Dev Container でこのリポジトリを開く。
+
+```bash
+devcontainer up --workspace-folder .
+# VS Code の場合: コマンドパレット → "Dev Containers: Reopen in Container"
+```
+
+開発の進め方は [AGENTS.md](AGENTS.md) を参照。
 
 ## 同梱ツール
 
