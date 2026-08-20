@@ -189,12 +189,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
     this.registerEvent(
       this.app.workspace.on('file-open', (file) => {
-        if (!this.settings.openLogInSourceMode) return;
-        if (file?.path !== this.settings.logFilePath) return;
-        // 同じファイルの再確認がすでに走っているなら任せる。setState が file-open を
-        // 再発火させても、ここで打ち切ることで再確認が無限に仕切り直されない。
-        if (this.sourceModeTargetPath === file.path) return;
-        this.startForcingSourceMode(file.path);
+        this.maybeStartForcingSourceMode(file?.path);
       }),
     );
 
@@ -215,6 +210,11 @@ export default class TimeTrackerPlugin extends Plugin {
         const { rows } = await this.readLog();
         if (this.disposed) return;
         this.refreshActiveSession(this.entriesOf(rows));
+        // プラグインの有効化・再読み込み時点で対象ログが既にアクティブタブとして開かれている
+        // 場合、そのタブへの file-open は（アクティブなファイルが変わっていないため）以後
+        // 発火しない。layout ready 後に現在のアクティブファイルを直接確認することで、
+        // 開き直すまで記憶済みの Live Preview のままになる抜け穴を塞ぐ（docs/spec.md 基準53）。
+        this.maybeStartForcingSourceMode(this.app.workspace.getActiveFile()?.path);
       })
       .catch((error: unknown) => {
         console.error('Time tracker: failed to read the initial log state', error);
@@ -332,6 +332,10 @@ export default class TimeTrackerPlugin extends Plugin {
   private async writeLogContent(file: TFile, content: NormalizedLog): Promise<void> {
     if (this.disposed) throw new PluginDisposedError();
     await this.app.vault.modify(file, content);
+    // vault.modify の await 中に unload されると、ここに戻ってきた時点で古いインスタンスの
+    // ままになっている。lastWrittenLog を更新して正常終了すると、呼び出し元はそのまま
+    // 続く frontmatter 更新（processFrontMatter）へ進んでしまうため、ここでも再確認する。
+    if (this.disposed) throw new PluginDisposedError();
     this.lastWrittenLog = { path: file.path, content };
   }
 
@@ -602,6 +606,10 @@ export default class TimeTrackerPlugin extends Plugin {
     expectedHours: number | null,
     expectedDaily: string[] | null,
   ): Promise<ActualHoursReconcileResult> {
+    // recalculateAll はこの関数をノート単位でループ呼び出しする（vault全体走査を含み得るため
+    // 長時間かかることがある）。ループの合間に unload されても次のノートで検知できるよう、
+    // 呼び出しのたびに確認する。
+    if (this.disposed) throw new PluginDisposedError();
     try {
       const content = await this.app.vault.read(file);
       const currentHours = frontmatterPropertyValueFor(content, this.settings.actualHoursProperty);
@@ -627,6 +635,11 @@ export default class TimeTrackerPlugin extends Plugin {
       if (hoursNoop && dailyNoop) {
         return 'unchanged';
       }
+
+      // vault.read の await をまたいだ後に unload された場合をここで検知する。冒頭のチェック
+      // だけでは、read中に disposed になったケースを見逃し、古いインスタンスのまま
+      // processFrontMatter が実行されてしまう（writeLogContent の await 後チェックと同じ理由）。
+      if (this.disposed) throw new PluginDisposedError();
 
       let result: ActualHoursReconcileResult = 'unchanged';
       await this.app.fileManager.processFrontMatter(
@@ -658,6 +671,9 @@ export default class TimeTrackerPlugin extends Plugin {
       );
       return result;
     } catch (error) {
+      // disposed 後は一律で書き込みを止める既存方針（recalculateAll の rewrite 部分と同じ）
+      // に合わせ、PluginDisposedError だけは「失敗」として握りつぶさず再送出する。
+      if (error instanceof PluginDisposedError) throw error;
       console.error(`Time tracker: failed to reconcile ${file.path}`, error);
       return 'failed';
     }
@@ -1286,6 +1302,21 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   // --- ログをソースモードで開く ---
+
+  /**
+   * 対象パスがログファイルと一致する場合だけ startForcingSourceMode を呼ぶ。file-open
+   * ハンドラと、プラグイン初期化時（layout ready 後）の両方から使う共通の判定ロジック
+   * （後者は、有効化・再読み込み時点で対象ログが既にアクティブタブの場合、以後 file-open
+   * が発火しないため。docs/spec.md 基準53）。
+   */
+  private maybeStartForcingSourceMode(path: string | null | undefined): void {
+    if (!this.settings.openLogInSourceMode) return;
+    if (path !== this.settings.logFilePath) return;
+    // 同じファイルの再確認がすでに走っているなら任せる。setState が file-open を
+    // 再発火させても、ここで打ち切ることで再確認が無限に仕切り直されない。
+    if (this.sourceModeTargetPath === path) return;
+    this.startForcingSourceMode(path);
+  }
 
   /**
    * ログを開いた直後にソースモードへ寄せる（docs/spec.md 2.5）。

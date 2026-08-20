@@ -31,9 +31,10 @@
 - 2026-08-17 時点で `npm run build` / `npm test` は通過済み、`npm run lint` は Obsidian 1.13 以降の設定検索 API に関する既存警告1件のみ
 - 2026-08-19、本番ログが約3000行まで成長したことに伴う描画速度・並び順の改善を実装済み。`time-log.md` の並び順を開始時刻の降順（新しい順が上）へ変更し、新規行は最上部（`startRow`）に追加する（自動ソートはしない。既存ログの並べ替えは新設した「ログを新しい順に並べ替える」コマンドで一括反映）。未終了行の探索（`findNewestOpenRowIndex`／`findNewestOpenEntryIndex`／`findOpenRowIndexForFile`）と `undoLastAction` も先頭起点に反転済み。あわせて、ログファイルを開いた際に自動でソースモードへ切り替える設定 `openLogInSourceMode`（デフォルトON）を追加した。検討したアクティブ＋月別アーカイブ方式は、集計・再計算が複数ファイル対応になる複雑さに見合わないため不採用（詳細は [docs/spec.md](docs/spec.md) 1.1・2.2・2.3・2.5〜2.7・4）。`npm test`（185件）・`npm run build`・`npm run lint`（既存警告1件のみ）は通過済み
 - 検証 vault（`vaults/dev/`）での実機確認で2件の不具合が判明した
-  - **(1) 修正済み**: vault起動直後、ファイルインデックス未確定のタイミングで `getAbstractFileByPath` がログファイルを見つけられず `vault.create` が「File already exists」で失敗するレース。初期読み込みを `onLayoutReady` 経由で直列化キューの起点に据え、`disposed` フラグで unload 後の実行も防止（`src/main.ts`）
-  - **(2) 未着手（仕様のみ先行更新）**: `file-open` でのソースモード強制が Obsidian 自身の内部処理（`setState`/`loadFile`）に上書きされ効かない。`file-open` は Obsidian が表示モードを確定させる前に発火するため、有界リトライ ＋ `view.setState(..., { history: false })` へ変更する。挙動の詳細は [docs/spec.md](docs/spec.md) 2.5・4（基準53〜57）を正本とし、ここでは繰り返さない
-- 本番 vault への反映は未実施
+  - **(1) 修正済み**: vault 起動直後、ファイルインデックス未確定のタイミングで `getAbstractFileByPath` がログファイルを見つけられず `vault.create` が「File already exists」で失敗するレース。初期読み込みを `onLayoutReady` 経由で直列化キューの起点に据え、`disposed` フラグで unload 後の実行も防止（`src/main.ts`）。さらに、キュー内の処理が古いインスタンスのまま vault へ書き込むのを防ぐ `PluginDisposedError` を導入し、ログの書き戻しがこれを検知した場合は frontmatter 更新（再計算を含む）を行わず操作全体を中断する
+  - **(2) 修正済み**: `file-open` でのソースモード強制が Obsidian 自身の内部処理（`setState`/`loadFile`）に上書きされ効かなかった。`file-open` は Obsidian が表示モードを確定させる前に発火するため、「確認ウィンドウ」内の有界リトライ（`src/view-mode.ts` の `nextSourceModeStep`）＋ `view.setState(..., { history: false })` へ変更した。挙動の詳細は [docs/spec.md](docs/spec.md) 2.5・4（基準53〜57）を正本とし、ここでは繰り返さない
+  - 2026-08-20 時点で `npm test`（203件）・`npm run build`・`npm run lint`（既存警告1件のみ）は通過済み
+  - (2) の受け入れ確認（[docs/spec.md](docs/spec.md) 4 の基準53〜57）と、(1) の実機再現確認（vault 起動直後に「File already exists」が再発しないこと／プラグイン再読み込み直後にログと frontmatter が食い違わないこと。基準53〜57 は (2) 専用で (1) をカバーしない）はどちらも未実施。検証 vault のプラグインリンクは `.wt/time-log-order-and-source-mode/dist` を指したままで、本番 vault（main の `dist/`）へは未反映
 - 選定済みのスタックから外れる構成を勝手に導入しない。変更が必要なら [docs/tech-stack.md](docs/tech-stack.md) を先に更新する
 - ⚠️ **バージョンは [docs/tech-stack.md](docs/tech-stack.md) 5.3 の表どおりに指定する。`npm install -D <pkg>` で最新版を入れない。** TypeScript と ESLint は peerDependencies の都合で最新メジャーを採用できない（同 5.4）
 
