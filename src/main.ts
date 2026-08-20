@@ -43,8 +43,31 @@ import {
   frontmatterListPropertyValueFor,
   frontmatterPropertyValueFor,
 } from './recalculate';
+import {
+  INITIAL_SOURCE_MODE_PROGRESS,
+  isSourceModeState,
+  nextSourceModeStep,
+  sourceModeStateFor,
+  SourceModeLimits,
+  SourceModeProgress,
+} from './view-mode';
 
 const DEBOUNCE_MS = 4000;
+
+/**
+ * ソースモードが保たれているかを確認し直す間隔。Obsidian自身が leaf の表示モードを確定させる
+ * 処理は非同期で、巨大なログの描画中はメインスレッドが詰まって実時間より遅れて進むため、
+ * 固定の待ち時間ではなく「メインスレッドが空いた回数」として扱う（src/view-mode.ts 冒頭コメント）。
+ */
+const SOURCE_MODE_RETRY_INTERVAL_MS = 100;
+
+/**
+ * maxAttempts は諦めるまでの上限（約2.5秒ぶん）で、通常はここまで使わない。
+ * stableTicks は確定とみなす連続一致回数（約0.5秒）。人が手動でモードを切り替えるより
+ * 十分短いため、確定後に利用者が Live Preview へ戻しても押し戻さない（docs/spec.md 2.5）。
+ * 実機で足りないと分かった場合はこの2値だけを見直せばよい。
+ */
+const SOURCE_MODE_LIMITS: SourceModeLimits = { maxAttempts: 25, stableTicks: 5 };
 
 interface ActiveSession {
   start: string;
@@ -59,11 +82,24 @@ interface FrontmatterSnapshotPair {
 
 type ActualHoursReconcileResult = 'updated' | 'unchanged' | 'failed';
 
+/**
+ * unload後、キュー内の処理が古いインスタンスのままvaultへ書き込むのを防ぐための目印。
+ * ログ書き込み（writeLogContent）が disposed を検知した時点で投げ、async/await の通常の
+ * 例外伝播に任せて呼び出し元の操作全体（続く frontmatter 更新を含む）を中断させる。
+ * silent に戻り値だけ変えると、ログは書かれず frontmatter だけ書かれるといった不整合が
+ * 残ってしまう（ログが唯一の正本、という AGENTS.md の方針に反する）。
+ */
+class PluginDisposedError extends Error {}
+
 export default class TimeTrackerPlugin extends Plugin {
   settings!: TimeTrackerSettings;
   private statusBarItem!: HTMLElement;
   private activeSession: ActiveSession | null = null;
   private debounceTimeoutId: number | null = null;
+  /** ソースモード強制の再確認タイマー。unload時と、対象から外れた時点で破棄する。 */
+  private sourceModeTimeoutId: number | null = null;
+  /** 再確認中の対象パス。null なら再確認は走っていない。file-open の多重発火での二重起動を防ぐ。 */
+  private sourceModeTargetPath: string | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
   /** onunload() 後に、layout ready を待っていた初期化やキュー中の処理が古いインスタンスのまま走らないようにする目印。 */
@@ -155,20 +191,10 @@ export default class TimeTrackerPlugin extends Plugin {
       this.app.workspace.on('file-open', (file) => {
         if (!this.settings.openLogInSourceMode) return;
         if (file?.path !== this.settings.logFilePath) return;
-        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-        // file-open は埋め込み・ホバーポップオーバー経由でも発火しうる（obsidian.d.ts の file-open 説明）。
-        // アクティブビューが実際にこのファイルを表示しているときだけ切り替え、無関係なノートを巻き込まない。
-        if (!view || view.file?.path !== file.path) return;
-        const leaf = view.leaf;
-        const viewState = leaf.getViewState();
-        const state = viewState.state as { mode?: string; source?: boolean } | undefined;
-        // setViewState は file-open を再発火しうるため、既にソースモードなら何もしない。
-        if (state?.mode === 'source' && state.source === true) return;
-        void leaf
-          .setViewState({ ...viewState, state: { ...state, mode: 'source', source: true } })
-          .catch((error: unknown) => {
-            console.error('Time tracker: failed to switch the log to source mode', error);
-          });
+        // 同じファイルの再確認がすでに走っているなら任せる。setState が file-open を
+        // 再発火させても、ここで打ち切ることで再確認が無限に仕切り直されない。
+        if (this.sourceModeTargetPath === file.path) return;
+        this.startForcingSourceMode(file.path);
       }),
     );
 
@@ -201,6 +227,7 @@ export default class TimeTrackerPlugin extends Plugin {
       window.clearTimeout(this.debounceTimeoutId);
       this.debounceTimeoutId = null;
     }
+    this.cancelSourceModeRetry();
     this.undoHistory = createUndoHistory();
     this.operationHistory = createOperationHistory();
     this.lastWrittenLog = null;
@@ -261,6 +288,8 @@ export default class TimeTrackerPlugin extends Plugin {
   /** UIから実行した操作の失敗を握りつぶさず、利用者がログやノートの状態を確認できるよう通知する。 */
   private runUserOperation(operation: () => Promise<unknown>): void {
     void this.enqueue(operation).catch((error: unknown) => {
+      // unload に伴う意図的な中断（PluginDisposedError）は利用者への失敗通知の対象ではない。
+      if (error instanceof PluginDisposedError) return;
       console.error('Time Tracker command failed', error);
       new Notice('Time tracker: 操作に失敗しました。開発者コンソールを確認してください');
     });
@@ -290,8 +319,18 @@ export default class TimeTrackerPlugin extends Plugin {
     this.warnIfMultipleOpenEntries(this.entriesOf(rows));
   }
 
-  /** ログへの書き込みはすべてここを通す。書いた内容を覚えて、自分の書き込みによる再計算を省く。 */
+  /**
+   * ログへの書き込みはすべてここを通す。書いた内容を覚えて、自分の書き込みによる再計算を省く。
+   * disposed を確認するのは、enqueue() の実行時ガード（呼び出し開始時点）を通過した後に
+   * unload された場合でも、readLog() 等の await をまたいだ末に古いインスタンスがログを
+   * 書き込んでしまわないようにするため。ここで戻り値だけを変えて静かに戻ると、ログは
+   * 書かれないのに直後の frontmatter 更新（task_status・start_date 等、再計算では
+   * 復元されない値を含む）だけが実行され、ログと矛盾した状態が残ってしまう。例外を投げて
+   * 呼び出し元の操作全体を中断させることで、書き込みは「両方する」か「両方しない」かの
+   * どちらかに保つ。
+   */
   private async writeLogContent(file: TFile, content: NormalizedLog): Promise<void> {
+    if (this.disposed) throw new PluginDisposedError();
     await this.app.vault.modify(file, content);
     this.lastWrittenLog = { path: file.path, content };
   }
@@ -1094,6 +1133,11 @@ export default class TimeTrackerPlugin extends Plugin {
       try {
         await this.writeLogContent(logFile, rewrite);
       } catch (error) {
+        // 通常の書き戻し失敗は握りつぶして以降のfrontmatter再計算へ進む（既存方針、コメント冒頭）。
+        // ただし PluginDisposedError はここで吸収せず再throwする。個々のfrontmatter書き込みが
+        // 本当に安全かをこの経路ごとに判断するのではなく、「disposed 後はこれ以上vaultへ書き込ま
+        // ない」という単純な方針を一貫させ、判断ミスによる事故を避けるため。
+        if (error instanceof PluginDisposedError) throw error;
         logRewriteFailed = true;
         console.error('Time tracker: failed to rewrite the log to its normalized form', error);
       }
@@ -1205,7 +1249,12 @@ export default class TimeTrackerPlugin extends Plugin {
     }
     this.debounceTimeoutId = window.setTimeout(() => {
       this.debounceTimeoutId = null;
-      void this.enqueue(() => this.recalculateFromWatcher(generation));
+      void this.enqueue(() => this.recalculateFromWatcher(generation)).catch((error: unknown) => {
+        // unload に伴う意図的な中断（PluginDisposedError）は無視する。runUserOperation と違い
+        // ユーザー起点のコマンドではないため、それ以外の失敗も Notice は出さず記録のみ行う。
+        if (error instanceof PluginDisposedError) return;
+        console.error('Time tracker: failed to recalculate from the log watcher', error);
+      });
     }, DEBOUNCE_MS);
   }
 
@@ -1234,6 +1283,96 @@ export default class TimeTrackerPlugin extends Plugin {
     this.lastWrittenLog = null;
     if (isOwnWrite) return;
     await this.recalculateAll({ file, content, rows }, false, true);
+  }
+
+  // --- ログをソースモードで開く ---
+
+  /**
+   * ログを開いた直後にソースモードへ寄せる（docs/spec.md 2.5）。
+   *
+   * file-open は Obsidian 自身が leaf の表示モードを確定させる前に発火する
+   * （obsidian.d.ts の file-open 説明にタイミングの保証はない）。ハンドラ内で同期的に
+   * 設定しても、直後に Obsidian が workspace.json の記憶モード（Live Preview）を
+   * 再適用して上書きしてしまう。固定の遅延を1回挟むだけでは、検証vaultの小さいログで
+   * 足りた値が本番の数千行ログや iPhone でも足りる保証がない（巨大テーブルの描画中は
+   * メインスレッドが止まり、setTimeout が実時間どおりに発火しない）ため、目標状態が
+   * 保たれているかを短い間隔で確認し直し、ずれていれば適用し直す（src/view-mode.ts）。
+   */
+  private startForcingSourceMode(targetPath: string): void {
+    this.cancelSourceModeRetry();
+    this.sourceModeTargetPath = targetPath;
+    // 初回はハンドラから同期的に実行する。ここで先に適用しておくことで、
+    // 通常時は Live Preview が一瞬も描画されない（受け入れ基準49の体感待ち時間）。
+    this.forceSourceModeAttempt(INITIAL_SOURCE_MODE_PROGRESS);
+  }
+
+  /** 予約中の再確認を破棄する。onunload と、対象から外れたときに呼ぶ。 */
+  private cancelSourceModeRetry(): void {
+    if (this.sourceModeTimeoutId !== null) {
+      window.clearTimeout(this.sourceModeTimeoutId);
+      this.sourceModeTimeoutId = null;
+    }
+    this.sourceModeTargetPath = null;
+  }
+
+  private forceSourceModeAttempt(progress: SourceModeProgress): void {
+    this.sourceModeTimeoutId = null;
+    const targetPath = this.sourceModeTargetPath;
+    // unload 済みなら以降の処理を行わない（disposed の既存方針）。
+    if (this.disposed || targetPath === null) {
+      this.cancelSourceModeRetry();
+      return;
+    }
+    // 待機中に設定が変わったら中止する。ログファイルのパスが変わっていれば
+    // targetPath はもうログではない。
+    if (!this.settings.openLogInSourceMode || this.settings.logFilePath !== targetPath) {
+      this.cancelSourceModeRetry();
+      return;
+    }
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    // file-open は埋め込み・ホバーポップオーバー経由でも発火しうる（obsidian.d.ts）。
+    // アクティブビューが実際にこのファイルを表示しているときだけ触り、無関係なノートを
+    // 巻き込まない。「まだ対象ではない」状態は2通りあり、どちらも打ち切らず次の確認へ回す。
+    // ①起動直後の遅延読み込み leaf（isDeferred）では view がまだ MarkdownView でない
+    // ②別ファイルへ切り替わった直後は getActiveFile() 等がまだ古い値を返すことがある
+    //   （file-open 自体が Obsidian の内部確定より早く発火するのと同種のレース）ため、
+    //   ここで「アクティブファイルが違う」と即断して打ち切ると、遅延ビューをクリックした
+    //   直後に誤って諦めてしまう。対象外へ本当に移った場合も maxAttempts で自然に止まる。
+    const readyView = view !== null && view.file?.path === targetPath ? view : null;
+    const state = readyView !== null ? readyView.getState() : null;
+    const step = nextSourceModeStep(
+      progress,
+      readyView !== null && isSourceModeState(state),
+      SOURCE_MODE_LIMITS,
+    );
+
+    if (readyView !== null && step.apply) {
+      // leaf.setViewState ではなく view.setState を使う。
+      // - leaf 経由のナビゲーション（ビュー再生成・file-open の再発火）を通らない
+      // - ViewStateResult に history:false を渡せる。leaf.setViewState の第2引数は
+      //   eState（カーソル・スクロール）で、ナビゲーション履歴は制御できない
+      void readyView
+        .setState(sourceModeStateFor(state), { history: false })
+        .catch((error: unknown) => {
+          console.error('Time tracker: failed to switch the log to source mode', error);
+        });
+    }
+
+    if (!step.again) {
+      if (step.next.stable < SOURCE_MODE_LIMITS.stableTicks) {
+        // 上限まで試しても保てなかった場合だけ記録を残す（定数見直しの手がかり）。
+        console.warn(
+          `Time tracker: gave up switching ${targetPath} to source mode after ${String(step.next.attempts)} attempts`,
+        );
+      }
+      this.cancelSourceModeRetry();
+      return;
+    }
+
+    this.sourceModeTimeoutId = window.setTimeout(
+      () => this.forceSourceModeAttempt(step.next),
+      SOURCE_MODE_RETRY_INTERVAL_MS,
+    );
   }
 
   // --- ステータスバー ---
