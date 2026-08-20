@@ -1,6 +1,6 @@
 # 技術選定
 
-[仕様](spec.md) を**どの技術で実装するか**を記録する。実装フェーズの順序は [実装フェーズ](phases.md) を参照。
+[仕様](spec.md) を**どの技術で実装するか**を記録する。
 
 ---
 
@@ -54,7 +54,7 @@
 | `no-unsupported-api` | `manifest.json` の `minAppVersion` より新しい API の使用を検出 |
 | `vault/iterate` | 全ファイル走査を検出。「累計を再計算」コマンド（[spec.md](spec.md) 2.2）で踏みやすい |
 | `prefer-window-timers` / `no-global-this` | ステータスバーの経過時間タイマー実装での popout ウィンドウ非対応を防ぐ |
-| `settings-tab/*` | 設定タブ（[phases.md](phases.md) 第2段階）の実装パターンを矯正 |
+| `settings-tab/*` | 設定タブ（[spec.md](spec.md) 2.7）の実装パターンを矯正 |
 
 Biome は lint と format を単一ツールで高速に処理できるが、**上記の Obsidian 固有ルールを一切持たない**。とくにモバイル互換の事故は自動テストでも検出できないため、機械的に弾ける価値が速度差を上回ると判断した。
 

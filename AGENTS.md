@@ -12,7 +12,6 @@
 | --- | --- |
 | [docs/requirements.md](docs/requirements.md) | 要件（何を満たすべきか） |
 | [docs/spec.md](docs/spec.md) | 仕様（どう実現するか） |
-| [docs/phases.md](docs/phases.md) | 実装フェーズと進捗（どの順番で作るか／どこまで完了したか） |
 | [docs/tech-stack.md](docs/tech-stack.md) | 技術選定（どの技術で実装するか） |
 | [SECURITY.md](SECURITY.md) | ファイアウォール構成・コンテナのセキュリティ方針 |
 
@@ -35,12 +34,10 @@
 
 ## コンテナとホストの役割分担
 
-⚠️ Obsidian は macOS のホストアプリであり、vault はコンテナにマウントされていない。
+作業は基本的にコンテナ内で完結する（`git push` を含む）。例外は次の2点のみ:
 
-| 作業 | 実行場所 |
-| --- | --- |
-| 依存インストール・ビルド・自動テスト・`vaults/dev` のリンク切り替え | コンテナ内 |
-| `git push`・Obsidian での動作確認・`vaults/prd` に触れる操作 | macOSホスト |
+- Obsidian での動作確認 — Obsidian.app は macOS ネイティブアプリで、コンテナ内では起動できない
+- `vaults/prd`（`~/obsidian`）に触れる操作 — コンテナにマウントされておらず到達できない
 
 ---
 
@@ -52,6 +49,9 @@ frontmatter を書き換えるプラグインのため、**必ず `vaults/dev` �
 | --- | --- | --- |
 | `vaults/dev/` | リポジトリ内の実ディレクトリ（Git管理外） | 受け入れ基準の一次確認 |
 | `vaults/prd/` | `~/obsidian` への絶対パスシンボリックリンク（Git管理外） | 最終確認・反映 |
+
+本番 vault へは `daily_minutes`・0.25時間刻みを含めて導入済みで稼働中。
+⚠️ `vaults/dev/` のダミーノート（`_Tasks/`）・実測ログ（`time-log.md`）は MVP 時点のまま更新していない。
 
 - ⚠️ **main の `dist/` は本番用成果物。** `npm run build` で即座に本番のプラグインが差し替わる。`npm run dev`（watch）は worktree ＋ `vaults/dev` の組み合わせでのみ使う
 - ⚠️ **`vaults/prd` はコンテナ内・worktree内では解決できない。** `~/obsidian` はコンテナのマウント範囲外。本番に触れる操作は main のワークツリー・macOSホストで行う
