@@ -66,6 +66,8 @@ export default class TimeTrackerPlugin extends Plugin {
   private debounceTimeoutId: number | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
+  /** onunload() 後に、layout ready を待っていた初期化やキュー中の処理が古いインスタンスのまま走らないようにする目印。 */
+  private disposed = false;
   /** 直前の取り消しをやり直す（redo）用の履歴。 */
   private undoHistory: UndoHistory = createUndoHistory();
   /** 開始・停止・完了の各操作を、直前のセッションを取り消す（undo）用にLIFOで積んだスタック。 */
@@ -172,11 +174,29 @@ export default class TimeTrackerPlugin extends Plugin {
 
     this.registerInterval(window.setInterval(() => this.tick(), 1000));
 
-    const { rows } = await this.readLog();
-    this.refreshActiveSession(this.entriesOf(rows));
+    // vault起動直後はファイルインデックスが未確定で、getAbstractFileByPath が実在する
+    // ログファイルを見つけられず vault.create が「File already exists」で失敗すること
+    // がある（レース）。初期読み込みを直列化キュー（this.queue）の起点に据えることで、
+    // layout ready 前に発火したコマンドもこれの完了を待ってから走るようにする
+    // （enqueue() は常に this.queue の続きとして積まれるため）。
+    // layout ready を待つ間、または読み込みの await 中に unload された場合は、
+    // disposed フラグを見て以降の処理（状態更新・vault書き込み）を中止する。
+    this.queue = new Promise<void>((resolve) => {
+      this.app.workspace.onLayoutReady(() => resolve());
+    })
+      .then(async () => {
+        if (this.disposed) return;
+        const { rows } = await this.readLog();
+        if (this.disposed) return;
+        this.refreshActiveSession(this.entriesOf(rows));
+      })
+      .catch((error: unknown) => {
+        console.error('Time tracker: failed to read the initial log state', error);
+      });
   }
 
   onunload(): void {
+    this.disposed = true;
     if (this.debounceTimeoutId !== null) {
       window.clearTimeout(this.debounceTimeoutId);
       this.debounceTimeoutId = null;
@@ -225,7 +245,12 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(operation, operation);
+    // 実行の順番が回ってきた時点で disposed を確認する（enqueue() 呼び出し時点ではなく）。
+    // unload前にキューへ積まれた操作でも、実際に走る頃には plugin が unload されている
+    // ことがあり、古いインスタンスからのログ・frontmatter書き込みを防ぐ。
+    const guarded = (): Promise<T> =>
+      this.disposed ? Promise.resolve(undefined as unknown as T) : operation();
+    const result = this.queue.then(guarded, guarded);
     this.queue = result.then(
       () => undefined,
       () => undefined,
