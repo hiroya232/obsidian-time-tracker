@@ -65,9 +65,9 @@ export default class TimeTrackerPlugin extends Plugin {
   private debounceTimeoutId: number | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
-  /** 直前の取り消しをやり直す（redo）用の履歴。 */
+  /** 取り消した操作をやり直す（redo）用の履歴。 */
   private undoHistory: UndoHistory = createUndoHistory();
-  /** 開始・停止・完了の各操作を、直前のセッションを取り消す（undo）用にLIFOで積んだスタック。 */
+  /** 開始・停止・完了の各操作を、直前の操作を取り消す（undo）用にLIFOで積んだスタック。 */
   private operationHistory: OperationHistory = createOperationHistory();
   /**
    * プラグイン自身が最後に書き込んだログのパスと全文。ファイル監視による再計算を省けるかの判定に使う。
@@ -118,13 +118,13 @@ export default class TimeTrackerPlugin extends Plugin {
       callback: () => this.runUserOperation(() => this.completeTask()),
     });
     this.addCommand({
-      id: 'undo-last-session',
-      name: '直前のセッションを取り消す',
-      callback: () => this.runUserOperation(() => this.undoLastSessionCommand()),
+      id: 'undo-last-operation',
+      name: '直前の操作を取り消す（undo）',
+      callback: () => this.runUserOperation(() => this.undoLastOperationCommand()),
     });
     this.addCommand({
       id: 'redo-last-undo',
-      name: '直前の取り消しをやり直す',
+      name: '取り消した操作をやり直す（redo）',
       callback: () => this.runUserOperation(() => this.redoLastUndoCommand()),
     });
     this.addCommand({
@@ -806,7 +806,7 @@ export default class TimeTrackerPlugin extends Plugin {
     );
   }
 
-  // --- コマンド: 直前のセッションを取り消す ---
+  // --- コマンド: 直前の操作を取り消す ---
 
   private undoNoticeFor(operation: TrackedOperation, primaryFile: TFile | null): string {
     const label = primaryFile ? `「${primaryFile.basename}」の` : '';
@@ -920,7 +920,7 @@ export default class TimeTrackerPlugin extends Plugin {
     );
   }
 
-  private async undoLastSessionCommand(): Promise<void> {
+  private async undoLastOperationCommand(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
     const resolver = this.createResolver(logFile);
     // serializeLogRows の出力はすでに正規形なので、比較のために正規化し直す必要はない。
@@ -938,7 +938,7 @@ export default class TimeTrackerPlugin extends Plugin {
     await this.undoWithoutSnapshot(logFile, rows, currentLog, resolver);
   }
 
-  // --- コマンド: 直前の取り消しをやり直す ---
+  // --- コマンド: 取り消した操作をやり直す ---
 
   private async redoLastUndoCommand(): Promise<void> {
     const now = Date.now();
