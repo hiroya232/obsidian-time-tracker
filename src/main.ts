@@ -118,7 +118,10 @@ export default class TimeTrackerPlugin extends Plugin {
       callback: () => this.runUserOperation(() => this.completeTask()),
     });
     this.addCommand({
-      id: 'undo-last-operation',
+      // IDは実態とずれた `session` のまま据え置く。Obsidianはホットキーを `pluginId:commandId` で
+      // 保持しているため、変更すると稼働中のvaultで割り当てが外れる。呼称の是正は表示名と
+      // メソッド名で行い、IDは変えない。
+      id: 'undo-last-session',
       name: 'Undo — 直前の操作を取り消す',
       callback: () => this.runUserOperation(() => this.undoLastOperationCommand()),
     });
