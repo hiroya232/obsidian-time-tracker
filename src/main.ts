@@ -119,12 +119,12 @@ export default class TimeTrackerPlugin extends Plugin {
     });
     this.addCommand({
       id: 'undo-last-operation',
-      name: '直前の操作を取り消す（undo）',
+      name: 'Undo — 直前の操作を取り消す',
       callback: () => this.runUserOperation(() => this.undoLastOperationCommand()),
     });
     this.addCommand({
       id: 'redo-last-undo',
-      name: '取り消した操作をやり直す（redo）',
+      name: 'Redo — 取り消した操作をやり直す',
       callback: () => this.runUserOperation(() => this.redoLastUndoCommand()),
     });
     this.addCommand({
