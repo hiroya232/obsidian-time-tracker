@@ -10,6 +10,7 @@ export interface TimeTrackerSettings {
   completeDateProperty: string;
   dailyMinutesEnabled: boolean;
   dailyMinutesProperty: string;
+  openLogInSourceMode: boolean;
 }
 
 export const DEFAULT_SETTINGS: TimeTrackerSettings = {
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: TimeTrackerSettings = {
   completeDateProperty: 'completion_date',
   dailyMinutesEnabled: true,
   dailyMinutesProperty: 'daily_minutes',
+  openLogInSourceMode: true,
 };
 
 export class TimeTrackerSettingTab extends PluginSettingTab {
@@ -117,5 +119,17 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
       }),
     );
+
+    new Setting(containerEl)
+      .setName('ログをソースモードで開く')
+      .setDesc(
+        'ログファイルを開いたときに自動でソースモードへ切り替えます。行数が多いテーブルの描画コストを避けられます。',
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.openLogInSourceMode).onChange(async (value) => {
+          this.plugin.settings.openLogInSourceMode = value;
+          await this.plugin.saveSettings();
+        }),
+      );
   }
 }

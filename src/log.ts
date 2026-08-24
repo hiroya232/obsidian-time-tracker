@@ -23,9 +23,9 @@ export type NormalizedLog = string & { readonly [normalizedLogBrand]: true };
 
 export type UndoLastActionResult =
   | { kind: 'none' }
-  /** 最終行を再オープンした（終了の取り消し） */
+  /** 最上部の行を再オープンした（終了の取り消し） */
   | { kind: 'reopened'; rows: LogRow[]; entry: TimeLogEntry }
-  /** 最終行を削除した（開始の取り消し）。reopened は切替により再開した前タスク */
+  /** 最上部の行を削除した（開始の取り消し）。reopened は切替により再開した前タスク */
   | { kind: 'removed'; rows: LogRow[]; entry: TimeLogEntry; reopened: TimeLogEntry | null };
 
 export type StartTrackingPlan =
@@ -152,19 +152,43 @@ export function logRewriteFor(content: string, rows: LogRow[]): NormalizedLog | 
   return normalized === content ? null : normalized;
 }
 
+/**
+ * エントリ行だけを開始時刻の降順（新しい順）に並べ替える。壊れた行は位置そのものが原文の情報
+ * なので、元のインデックスへ固定したままエントリ行のスロットだけを詰め直す。
+ * 開始時刻が同じ行は元の相対順を保つ（`Array.prototype.sort` は安定ソート）。並べ替え後の内容が
+ * 既に降順であれば出力は入力と一致し、再実行しても結果が変わらない（べき等）。
+ */
+export function sortEntriesDescending(rows: LogRow[]): LogRow[] {
+  const sorted = rows
+    .filter((row): row is EntryRow => row.type === 'entry')
+    .sort((a, b) => (a.entry.start < b.entry.start ? 1 : a.entry.start > b.entry.start ? -1 : 0));
+  let next = 0;
+  return rows.map((row) => (row.type === 'entry' ? sorted[next++] : row));
+}
+
 export function startRow(rows: LogRow[], start: string, noteLink: string): LogRow[] {
   return [
-    ...rows,
     { type: 'entry', entry: { start, end: null, minutes: null, noteLink, autoSwitched: false } },
+    ...rows,
   ];
 }
 
-function findLastOpenRowIndex(rows: LogRow[]): number {
-  for (let i = rows.length - 1; i >= 0; i--) {
+/**
+ * 未終了行のうち開始時刻が最も新しいものを探す（配列上の位置ではなく開始時刻の大小で判定する。
+ * docs/spec.md 1.1・4 基準58〜59）。降順に並んだログでは配列の先頭と一致するが、並べ替え未実施の
+ * 昇順ログや手修正で順序が崩れたログでも正しく動く。開始時刻が同じ行は配列上でより上にある行
+ * （＝より先に見つかった行）を新しいものとして扱う（docs/spec.md 1.1）。
+ */
+function findNewestOpenRowIndex(rows: LogRow[]): number {
+  let newestIndex = -1;
+  for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    if (row.type === 'entry' && row.entry.end === null) return i;
+    if (row.type !== 'entry' || row.entry.end !== null) continue;
+    if (newestIndex === -1 || row.entry.start > (rows[newestIndex] as EntryRow).entry.start) {
+      newestIndex = i;
+    }
   }
-  return -1;
+  return newestIndex;
 }
 
 /** 指定した行インデックスの未終了行を終了させる。対象が未終了のエントリ行でなければ何もしない。 */
@@ -194,7 +218,7 @@ export function planStartTracking(
   noteLink: string,
   isTargetNote: (entry: TimeLogEntry) => boolean,
 ): StartTrackingPlan {
-  const openIndex = findLastOpenRowIndex(rows);
+  const openIndex = findNewestOpenRowIndex(rows);
   if (openIndex === -1) return { kind: 'started', rows: startRow(rows, start, noteLink) };
 
   const previous = (rows[openIndex] as EntryRow).entry;
@@ -204,17 +228,26 @@ export function planStartTracking(
   return { kind: 'switched', rows: startRow(closed, start, noteLink), previous };
 }
 
-export function closeLastOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
-  const index = findLastOpenRowIndex(rows);
+export function closeNewestOpenRow(rows: LogRow[], end: string, autoSwitched: boolean): LogRow[] {
+  const index = findNewestOpenRowIndex(rows);
   if (index === -1) return rows;
   return closeOpenRowAt(rows, index, end, autoSwitched);
 }
 
-export function findLastOpenEntryIndex(entries: TimeLogEntry[]): number {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].end === null) return i;
+/**
+ * 未終了エントリのうち開始時刻が最も新しいものを探す（配列上の位置ではなく開始時刻の大小で判定
+ * する。docs/spec.md 1.1・4 基準58〜59）。findNewestOpenRowIndex と同じ判定ルールを LogRow では
+ * なく TimeLogEntry[] に対して行う版。
+ */
+export function findNewestOpenEntryIndex(entries: TimeLogEntry[]): number {
+  let newestIndex = -1;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].end !== null) continue;
+    if (newestIndex === -1 || entries[i].start > entries[newestIndex].start) {
+      newestIndex = i;
+    }
   }
-  return -1;
+  return newestIndex;
 }
 
 export function countOpenEntries(entries: TimeLogEntry[]): number {
@@ -222,22 +255,35 @@ export function countOpenEntries(entries: TimeLogEntry[]): number {
 }
 
 /**
- * 直前の操作を取り消す。raw行（壊れた行）はそのまま残し、最終エントリ行の状態で遷移を決める。
+ * エントリ行のインデックスを開始時刻の降順（新しい順）に並べたリストを返す。開始時刻が同じ行は
+ * 配列上でより上にある行（＝より小さいインデックス）を新しいものとして扱う（docs/spec.md 1.1）。
+ */
+function entryIndicesByNewest(rows: LogRow[]): number[] {
+  const indices: number[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].type === 'entry') indices.push(i);
+  }
+  return indices.sort((a, b) => {
+    const startA = (rows[a] as EntryRow).entry.start;
+    const startB = (rows[b] as EntryRow).entry.start;
+    if (startA !== startB) return startA < startB ? 1 : -1;
+    return a - b;
+  });
+}
+
+/**
+ * 直前の操作を取り消す。壊れた行はそのまま残し、開始時刻が最も新しいエントリ行の状態で遷移を
+ * 決める（配列上の位置ではなく開始時刻の大小で判定する。docs/spec.md 1.1・4 基準58〜59）。
  */
 export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
-  let lastIndex = -1;
-  for (let i = rows.length - 1; i >= 0; i--) {
-    if (rows[i].type === 'entry') {
-      lastIndex = i;
-      break;
-    }
-  }
-  if (lastIndex === -1) return { kind: 'none' };
+  const byNewest = entryIndicesByNewest(rows);
+  if (byNewest.length === 0) return { kind: 'none' };
 
-  const lastRow = rows[lastIndex] as EntryRow;
-  if (lastRow.entry.end !== null) {
+  const newestIndex = byNewest[0];
+  const newestRow = rows[newestIndex] as EntryRow;
+  if (newestRow.entry.end !== null) {
     const reopened: TimeLogEntry = {
-      ...lastRow.entry,
+      ...newestRow.entry,
       end: null,
       minutes: null,
       autoSwitched: false,
@@ -245,18 +291,13 @@ export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
     const updated: EntryRow = { type: 'entry', entry: reopened };
     return {
       kind: 'reopened',
-      rows: rows.map((row, i) => (i === lastIndex ? updated : row)),
+      rows: rows.map((row, i) => (i === newestIndex ? updated : row)),
       entry: reopened,
     };
   }
 
-  let previousIndex = -1;
-  for (let i = lastIndex - 1; i >= 0; i--) {
-    if (rows[i].type === 'entry') {
-      previousIndex = i;
-      break;
-    }
-  }
+  // 「次に新しいエントリ行」も開始時刻の順位で決める（配列上の直下ではない）。
+  const previousIndex = byNewest.length > 1 ? byNewest[1] : -1;
 
   let reopened: TimeLogEntry | null = null;
   let workingRows = rows;
@@ -276,8 +317,8 @@ export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
 
   return {
     kind: 'removed',
-    rows: workingRows.filter((_, i) => i !== lastIndex),
-    entry: lastRow.entry,
+    rows: workingRows.filter((_, i) => i !== newestIndex),
+    entry: newestRow.entry,
     reopened,
   };
 }

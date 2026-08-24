@@ -3,6 +3,28 @@ export interface FrontmatterPropertyValue {
   value: unknown;
 }
 
+/** recalculateAll の結果集計。通知文言の組み立てとテストの両方から使う。 */
+export interface RecalculateSummary {
+  updatedCount: number;
+  resetCount: number;
+  unresolvedCount: number;
+  failedCount: number;
+  logRewriteFailed: boolean;
+}
+
+/**
+ * RecalculateSummary から通知メッセージへ付記する接尾部分を組み立てる。件数が0の項目は省く。
+ * `累計を再計算` コマンドの通知と `ログを新しい順に並べ替える` コマンドの通知（docs/spec.md
+ * 2.6・4 基準60）の両方から、同じ語彙で呼ぶ。
+ */
+export function recalculateSummaryDetail(summary: RecalculateSummary): string {
+  const unresolved =
+    summary.unresolvedCount === 0 ? '' : `、未解決リンク ${summary.unresolvedCount}件`;
+  const failed = summary.failedCount === 0 ? '' : `、更新失敗 ${summary.failedCount}件`;
+  const logFailed = summary.logRewriteFailed ? '、ログの書き戻し失敗' : '';
+  return `${unresolved}${failed}${logFailed}`;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

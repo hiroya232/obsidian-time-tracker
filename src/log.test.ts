@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  closeLastOpenRow,
+  closeNewestOpenRow,
   closeOpenRowAt,
   countOpenEntries,
-  findLastOpenEntryIndex,
+  findNewestOpenEntryIndex,
   LogRow,
   logRewriteFor,
   normalizeLog,
@@ -12,6 +12,7 @@ import {
   parseTimeLog,
   serializeLogRows,
   serializeTimeLog,
+  sortEntriesDescending,
   startRow,
   TimeLogEntry,
   undoLastAction,
@@ -264,7 +265,7 @@ describe('serializeTimeLog', () => {
 });
 
 describe('startRow', () => {
-  it('末尾に未終了の行を追加する', () => {
+  it('空のログでは1行だけの配列になる', () => {
     const rows = startRow([], '2026-08-09 09:15', 'タスク1');
     expect(rows).toEqual([
       {
@@ -278,6 +279,131 @@ describe('startRow', () => {
         },
       },
     ]);
+  });
+
+  it('既存行がある場合は先頭に追加する', () => {
+    const existing: LogRow = {
+      type: 'entry',
+      entry: {
+        start: '2026-08-09 08:00',
+        end: '2026-08-09 08:30',
+        minutes: 30,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    };
+
+    const rows = startRow([existing], '2026-08-09 09:15', 'タスク2');
+
+    expect(rows).toEqual([
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:15',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+      existing,
+    ]);
+  });
+});
+
+describe('sortEntriesDescending', () => {
+  const entryAt = (start: string, noteLink: string): LogRow => ({
+    type: 'entry',
+    entry: { start, end: null, minutes: null, noteLink, autoSwitched: false },
+  });
+
+  it('昇順のログを降順に並べ替える', () => {
+    const rows: LogRow[] = [
+      entryAt('2026-08-09 09:00', 'タスク1'),
+      entryAt('2026-08-09 10:00', 'タスク2'),
+      entryAt('2026-08-09 11:00', 'タスク3'),
+    ];
+
+    expect(sortEntriesDescending(rows)).toEqual([
+      entryAt('2026-08-09 11:00', 'タスク3'),
+      entryAt('2026-08-09 10:00', 'タスク2'),
+      entryAt('2026-08-09 09:00', 'タスク1'),
+    ]);
+  });
+
+  it('壊れた行は元の位置に残り、エントリ行だけが詰め直される', () => {
+    const rawRow: LogRow = { type: 'raw', line: '| broken | row |' };
+    const rows: LogRow[] = [
+      entryAt('2026-08-09 09:00', 'タスク1'),
+      rawRow,
+      entryAt('2026-08-09 11:00', 'タスク3'),
+      entryAt('2026-08-09 10:00', 'タスク2'),
+    ];
+
+    expect(sortEntriesDescending(rows)).toEqual([
+      entryAt('2026-08-09 11:00', 'タスク3'),
+      rawRow,
+      entryAt('2026-08-09 10:00', 'タスク2'),
+      entryAt('2026-08-09 09:00', 'タスク1'),
+    ]);
+  });
+
+  it('開始時刻が同じ行は元の相対順を保つ（安定ソート）', () => {
+    const first = entryAt('2026-08-09 09:00', 'タスク1');
+    const second = entryAt('2026-08-09 09:00', 'タスク2');
+
+    expect(sortEntriesDescending([first, second])).toEqual([first, second]);
+  });
+
+  it('同一時刻が3件以上あっても元の相対順を保つ', () => {
+    const a = entryAt('2026-08-09 09:00', 'タスクA');
+    const b = entryAt('2026-08-09 09:00', 'タスクB');
+    const c = entryAt('2026-08-09 09:00', 'タスクC');
+    const later = entryAt('2026-08-09 10:00', 'タスクD');
+
+    expect(sortEntriesDescending([a, b, c, later])).toEqual([later, a, b, c]);
+  });
+
+  it('入力配列を破壊しない', () => {
+    const rows: LogRow[] = [
+      entryAt('2026-08-09 09:00', 'タスク1'),
+      entryAt('2026-08-09 11:00', 'タスク2'),
+    ];
+    const snapshot = structuredClone(rows);
+
+    sortEntriesDescending(rows);
+
+    expect(rows).toEqual(snapshot);
+  });
+
+  it('すでに降順のログは内容が変わらない（べき等）', () => {
+    const rows: LogRow[] = [
+      entryAt('2026-08-09 11:00', 'タスク3'),
+      entryAt('2026-08-09 10:00', 'タスク2'),
+      entryAt('2026-08-09 09:00', 'タスク1'),
+    ];
+
+    expect(sortEntriesDescending(rows)).toEqual(rows);
+  });
+
+  it('同一時刻のタイを含めて、並べ替えた結果をもう一度通しても変わらない（べき等）', () => {
+    const rows: LogRow[] = [
+      entryAt('2026-08-09 09:00', 'タスク1'),
+      entryAt('2026-08-09 09:00', 'タスク2'),
+      entryAt('2026-08-09 10:00', 'タスク3'),
+    ];
+
+    const sorted = sortEntriesDescending(rows);
+    expect(sortEntriesDescending(sorted)).toEqual(sorted);
+  });
+
+  it('エントリ行が無ければ何もしない', () => {
+    const rawRow: LogRow = { type: 'raw', line: '| broken | row |' };
+    expect(sortEntriesDescending([rawRow])).toEqual([rawRow]);
+  });
+
+  it('空配列を渡すと空配列を返す', () => {
+    expect(sortEntriesDescending([])).toEqual([]);
   });
 });
 
@@ -335,7 +461,7 @@ describe('planStartTracking', () => {
     });
   });
 
-  it('全行が閉じているログでは started になる', () => {
+  it('全行が閉じているログでは started になり、先頭に追加される', () => {
     const rows: LogRow[] = [closedTask1];
 
     const result = planStartTracking(rows, start, 'タスク2', () => false);
@@ -343,8 +469,8 @@ describe('planStartTracking', () => {
     expect(result.kind).toBe('started');
     if (result.kind !== 'started') return;
     expect(result.rows).toEqual([
-      closedTask1,
       { ...openTask2, entry: { ...openTask2.entry, start } },
+      closedTask1,
     ]);
   });
 
@@ -355,11 +481,11 @@ describe('planStartTracking', () => {
 
     expect(result).toEqual({
       kind: 'started',
-      rows: [rawRow, { ...openTask1, entry: { ...openTask1.entry, start } }],
+      rows: [{ ...openTask1, entry: { ...openTask1.entry, start } }, rawRow],
     });
   });
 
-  it('最下部の未終了行が同一ノートなら noop になる', () => {
+  it('最上部の未終了行が同一ノートなら noop になる', () => {
     const rows: LogRow[] = [openTask1];
 
     expect(
@@ -369,12 +495,13 @@ describe('planStartTracking', () => {
     });
   });
 
-  it('最下部の未終了行が別ノートなら switched になり、自動切替で閉じて新しい行を追加する', () => {
+  it('最上部の未終了行が別ノートなら switched になり、自動切替で閉じて新しい行を先頭に追加する', () => {
     const rows: LogRow[] = [openTask1];
 
     expect(planStartTracking(rows, start, 'タスク2', () => false)).toEqual({
       kind: 'switched',
       rows: [
+        { ...openTask2, entry: { ...openTask2.entry, start } },
         {
           type: 'entry',
           entry: {
@@ -384,14 +511,13 @@ describe('planStartTracking', () => {
             autoSwitched: true,
           },
         },
-        { ...openTask2, entry: { ...openTask2.entry, start } },
       ],
       previous: openTask1.entry,
     });
   });
 
-  it('未終了行が複数あり最下部が同一ノートなら、上位の未終了行にも触れず noop になる', () => {
-    const rows: LogRow[] = [openTask1, openTask1Later];
+  it('未終了行が複数あり最上部が同一ノートなら、下位の未終了行にも触れず noop になる', () => {
+    const rows: LogRow[] = [openTask1Later, openTask1];
 
     const result = planStartTracking(
       rows,
@@ -401,27 +527,17 @@ describe('planStartTracking', () => {
     );
 
     expect(result).toEqual({ kind: 'noop' });
-    expect(rows).toEqual([openTask1, openTask1Later]);
+    expect(rows).toEqual([openTask1Later, openTask1]);
   });
 
-  it('未終了行が複数あり最下部が別ノートなら、最下部だけを閉じる', () => {
-    const rows: LogRow[] = [openTask1, openTask2];
+  it('未終了行が複数あり最上部が別ノートなら、最上部だけを閉じる', () => {
+    const rows: LogRow[] = [openTask2, openTask1];
 
     const result = planStartTracking(rows, start, 'タスク3', () => false);
 
     expect(result.kind).toBe('switched');
     if (result.kind !== 'switched') return;
     expect(result.rows).toEqual([
-      openTask1,
-      {
-        type: 'entry',
-        entry: {
-          ...openTask2.entry,
-          end: start,
-          minutes: 30,
-          autoSwitched: true,
-        },
-      },
       {
         type: 'entry',
         entry: {
@@ -432,11 +548,21 @@ describe('planStartTracking', () => {
           autoSwitched: false,
         },
       },
+      {
+        type: 'entry',
+        entry: {
+          ...openTask2.entry,
+          end: start,
+          minutes: 30,
+          autoSwitched: true,
+        },
+      },
+      openTask1,
     ]);
   });
 
-  it('未終了行の後ろに raw 行があっても最下部の未終了行を判定し、raw 行を保持する', () => {
-    const rows: LogRow[] = [openTask1, rawRow];
+  it('未終了行の前に raw 行があっても最上部の未終了行を判定し、raw 行を保持する', () => {
+    const rows: LogRow[] = [rawRow, openTask1];
 
     const result = planStartTracking(
       rows,
@@ -446,7 +572,7 @@ describe('planStartTracking', () => {
     );
 
     expect(result).toEqual({ kind: 'noop' });
-    expect(rows).toEqual([openTask1, rawRow]);
+    expect(rows).toEqual([rawRow, openTask1]);
   });
 
   it('isTargetNote が true ならリンク表記が違っても noop になる', () => {
@@ -480,9 +606,31 @@ describe('planStartTracking', () => {
     expect(first).toEqual({ kind: 'noop' });
     expect(second).toEqual(first);
   });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻が最も新しい行を対象にする', () => {
+    // 配列上は openTask1（09:00）が上、openTask2（09:30）が下だが、開始時刻は openTask2 の方が新しい。
+    const rows: LogRow[] = [openTask1, openTask2];
+
+    const result = planStartTracking(rows, start, 'タスク3', () => false);
+
+    expect(result.kind).toBe('switched');
+    if (result.kind !== 'switched') return;
+    expect(result.previous).toEqual(openTask2.entry);
+    expect(result.rows).toEqual([
+      {
+        type: 'entry',
+        entry: { start, end: null, minutes: null, noteLink: 'タスク3', autoSwitched: false },
+      },
+      openTask1,
+      {
+        type: 'entry',
+        entry: { ...openTask2.entry, end: start, minutes: 30, autoSwitched: true },
+      },
+    ]);
+  });
 });
 
-describe('findLastOpenEntryIndex / countOpenEntries', () => {
+describe('findNewestOpenEntryIndex / countOpenEntries', () => {
   const entries: TimeLogEntry[] = [
     {
       start: '2026-08-09 09:15',
@@ -507,8 +655,28 @@ describe('findLastOpenEntryIndex / countOpenEntries', () => {
     },
   ];
 
-  it('未終了行が複数ある場合、最下部の行のインデックスを返す', () => {
-    expect(findLastOpenEntryIndex(entries)).toBe(2);
+  it('未終了行が複数ある場合、開始時刻が最も新しい行のインデックスを返す', () => {
+    expect(findNewestOpenEntryIndex(entries)).toBe(2);
+  });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻の大小で判定する', () => {
+    const ascending: TimeLogEntry[] = [
+      {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク古い',
+        autoSwitched: false,
+      },
+      {
+        start: '2026-08-09 11:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク新しい',
+        autoSwitched: false,
+      },
+    ];
+    expect(findNewestOpenEntryIndex(ascending)).toBe(1);
   });
 
   it('未終了行の件数を数える（重複検知用）', () => {
@@ -516,24 +684,14 @@ describe('findLastOpenEntryIndex / countOpenEntries', () => {
   });
 
   it('未終了行が無ければ-1を返す', () => {
-    expect(findLastOpenEntryIndex([entries[0]])).toBe(-1);
+    expect(findNewestOpenEntryIndex([entries[0]])).toBe(-1);
   });
 });
 
-describe('closeLastOpenRow', () => {
-  it('最下部の未終了行だけを終了させ、raw行はそのまま残す', () => {
+describe('closeNewestOpenRow', () => {
+  it('最上部の未終了行だけを終了させ、raw行・下位の未終了行はそのまま残す', () => {
     const rows: LogRow[] = [
       { type: 'raw', line: '| broken | row | data | here |' },
-      {
-        type: 'entry',
-        entry: {
-          start: '2026-08-09 09:00',
-          end: null,
-          minutes: null,
-          noteLink: 'タスク1古い未終了',
-          autoSwitched: false,
-        },
-      },
       {
         type: 'entry',
         entry: {
@@ -544,11 +702,20 @@ describe('closeLastOpenRow', () => {
           autoSwitched: false,
         },
       },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1古い未終了',
+          autoSwitched: false,
+        },
+      },
     ];
-    const closed = closeLastOpenRow(rows, '2026-08-09 10:30', false);
+    const closed = closeNewestOpenRow(rows, '2026-08-09 10:30', false);
     expect(closed[0]).toEqual(rows[0]);
-    expect(closed[1]).toEqual(rows[1]);
-    expect(closed[2]).toEqual({
+    expect(closed[1]).toEqual({
       type: 'entry',
       entry: {
         start: '2026-08-09 10:00',
@@ -558,6 +725,7 @@ describe('closeLastOpenRow', () => {
         autoSwitched: false,
       },
     });
+    expect(closed[2]).toEqual(rows[2]);
   });
 
   it('autoSwitched を true で閉じると切替フラグが記録される', () => {
@@ -573,7 +741,7 @@ describe('closeLastOpenRow', () => {
         },
       },
     ];
-    const closed = closeLastOpenRow(rows, '2026-08-09 10:30', true);
+    const closed = closeNewestOpenRow(rows, '2026-08-09 10:30', true);
     expect((closed[0] as { type: 'entry'; entry: TimeLogEntry }).entry.autoSwitched).toBe(true);
   });
 
@@ -590,7 +758,44 @@ describe('closeLastOpenRow', () => {
         },
       },
     ];
-    expect(closeLastOpenRow(rows, '2026-08-09 10:00', false)).toEqual(rows);
+    expect(closeNewestOpenRow(rows, '2026-08-09 10:00', false)).toEqual(rows);
+  });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻が最も新しい行を閉じる', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク古い',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク新しい',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const closed = closeNewestOpenRow(rows, '2026-08-09 10:30', false);
+    expect(closed[0]).toEqual(rows[0]);
+    expect(closed[1]).toEqual({
+      type: 'entry',
+      entry: {
+        start: '2026-08-09 10:00',
+        end: '2026-08-09 10:30',
+        minutes: 30,
+        noteLink: 'タスク新しい',
+        autoSwitched: false,
+      },
+    });
   });
 });
 
@@ -655,18 +860,8 @@ describe('closeOpenRowAt', () => {
 });
 
 describe('undoLastAction', () => {
-  it('切替フラグが立っている場合、直前行を削除し前タスクの計測を再開する', () => {
+  it('切替フラグが立っている場合、直上の行を削除し前タスクの計測を再開する', () => {
     const rows: LogRow[] = [
-      {
-        type: 'entry',
-        entry: {
-          start: '2026-08-09 09:00',
-          end: '2026-08-09 10:00',
-          minutes: 60,
-          noteLink: 'タスク1',
-          autoSwitched: true,
-        },
-      },
       {
         type: 'entry',
         entry: {
@@ -675,6 +870,16 @@ describe('undoLastAction', () => {
           minutes: null,
           noteLink: 'タスク2',
           autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
         },
       },
     ];
@@ -710,18 +915,8 @@ describe('undoLastAction', () => {
     });
   });
 
-  it('切替フラグが立っていない場合（同一分内の偶然の一致でも）は直前行を削除するだけ', () => {
+  it('最上部の未終了行と自動切替行の間に raw 行があっても、それを飛ばして前タスクを再開する', () => {
     const rows: LogRow[] = [
-      {
-        type: 'entry',
-        entry: {
-          start: '2026-08-09 09:00',
-          end: '2026-08-09 10:00',
-          minutes: 60,
-          noteLink: 'タスク1',
-          autoSwitched: false,
-        },
-      },
       {
         type: 'entry',
         entry: {
@@ -732,10 +927,79 @@ describe('undoLastAction', () => {
           autoSwitched: false,
         },
       },
+      { type: 'raw', line: '| broken | row |' },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
+        },
+      },
+    ];
+
+    const undone = undoLastAction(rows);
+
+    expect(undone).toEqual({
+      kind: 'removed',
+      rows: [
+        { type: 'raw', line: '| broken | row |' },
+        {
+          type: 'entry',
+          entry: {
+            start: '2026-08-09 09:00',
+            end: null,
+            minutes: null,
+            noteLink: 'タスク1',
+            autoSwitched: false,
+          },
+        },
+      ],
+      entry: {
+        start: '2026-08-09 10:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク2',
+        autoSwitched: false,
+      },
+      reopened: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
+  });
+
+  it('切替フラグが立っていない場合（同一分内の偶然の一致でも）は直上の行を削除するだけ', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: false,
+        },
+      },
     ];
     expect(undoLastAction(rows)).toEqual({
       kind: 'removed',
-      rows: [rows[0]],
+      rows: [rows[1]],
       entry: {
         start: '2026-08-09 10:00',
         end: null,
@@ -788,21 +1052,21 @@ describe('undoLastAction', () => {
       {
         type: 'entry',
         entry: {
-          start: '2026-08-09 09:00',
-          end: '2026-08-09 10:00',
-          minutes: 60,
-          noteLink: 'タスク1',
-          autoSwitched: true,
-        },
-      },
-      {
-        type: 'entry',
-        entry: {
           start: '2026-08-09 10:00',
           end: null,
           minutes: null,
           noteLink: 'タスク2',
           autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
         },
       },
     ];
@@ -839,7 +1103,7 @@ describe('undoLastAction', () => {
     });
   });
 
-  it('最終行が閉じている場合、終了と分をクリアして再オープンする', () => {
+  it('最上部の行が閉じている場合、終了と分をクリアして再オープンする', () => {
     const rows: LogRow[] = [
       {
         type: 'entry',
@@ -877,7 +1141,7 @@ describe('undoLastAction', () => {
     });
   });
 
-  it('閉じた最終行のautoSwitchedも再オープン時にfalseへ戻す', () => {
+  it('閉じた最上部の行のautoSwitchedも再オープン時にfalseへ戻す', () => {
     const rows: LogRow[] = [
       {
         type: 'entry',
@@ -925,18 +1189,8 @@ describe('undoLastAction', () => {
     });
   });
 
-  it('閉じた最終行の前に未終了行があれば、再オープン後に2件になる', () => {
+  it('閉じた最上部の行の下に未終了行があれば、再オープン後に2件になる', () => {
     const rows: LogRow[] = [
-      {
-        type: 'entry',
-        entry: {
-          start: '2026-08-09 08:00',
-          end: null,
-          minutes: null,
-          noteLink: 'タスク1',
-          autoSwitched: false,
-        },
-      },
       {
         type: 'entry',
         entry: {
@@ -944,6 +1198,16 @@ describe('undoLastAction', () => {
           end: '2026-08-09 10:00',
           minutes: 60,
           noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 08:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク1',
           autoSwitched: false,
         },
       },
@@ -956,6 +1220,64 @@ describe('undoLastAction', () => {
         undone.rows.filter((row) => row.type === 'entry' && row.entry.end === null),
       ).toHaveLength(2);
     }
+  });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻が最も新しい行を対象にする（基準58）', () => {
+    // 配列上は最下部（タスク2、10:00開始）が、開始時刻では最も新しい。
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+
+    const undone = undoLastAction(rows);
+
+    expect(undone).toEqual({
+      kind: 'removed',
+      rows: [
+        {
+          type: 'entry',
+          entry: {
+            start: '2026-08-09 09:00',
+            end: null,
+            minutes: null,
+            noteLink: 'タスク1',
+            autoSwitched: false,
+          },
+        },
+      ],
+      entry: {
+        start: '2026-08-09 10:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク2',
+        autoSwitched: false,
+      },
+      reopened: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
   });
 });
 
