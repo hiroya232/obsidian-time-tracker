@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # CoDD: pre-commit フック。
 #
-# 2段構成:
-#   1) 構造チェック（ブロッキング）: ステージされた docs/ 配下の .md に
+# 3段構成:
+#   1) グラフ更新（非ブロッキング）: `codd scan` で codd/scan/ の依存グラフを
+#      最新化する。これが古いままだと、depends_on/depended_by 経由の
+#      doc→doc検知（例: requirements.md変更→spec.mdへの波及）が機能しない
+#      （src/変更→docs/spec.mdの検知は modules frontmatter 経由でscan非依存
+#      だが、doc→doc はグラフ依存。詳細は AGENTS.md「codd-dev による整合性
+#      チェック」）。scan自体の失敗でコミットが止まらないよう非ブロッキング
+#      にする（scan/impact/validate/propagateのうちscanのみAlphaより上流の
+#      Stable判定だが、念のため他ステップと同じ方針で揃える）。
+#   2) 構造チェック（ブロッキング）: ステージされた docs/ 配下の .md に
 #      frontmatter が無ければコミットを止める。続けて codd validate を実行し、
 #      ERROR があればコミットを止める（WARNING は通す）。
 #      ロジック本体は codd-dev 同梱の `codd hooks run-pre-commit` に委譲する
 #      （codd/hooks/__init__.py: run_pre_commit）。
-#   2) 影響通知（非ブロッキング）: ステージされた変更が影響する設計書を
+#   3) 影響通知（非ブロッキング）: ステージされた変更が影響する設計書を
 #      `codd propagate --diff --cached`（--update無し）で検知して表示するだけ。
 #      書き込み・AI呼び出しは発生しない。失敗してもコミットは止めない。
 #      `codd propagate-from` ではなく `codd propagate` を使うのは、前者が
@@ -35,10 +43,13 @@ if [[ -z "${project_root}" ]]; then
   exit 1
 fi
 
-# 1) 構造チェック（ブロッキング）
+# 1) グラフ更新（非ブロッキング）
+codd scan --path "${project_root}" || true
+
+# 2) 構造チェック（ブロッキング）
 codd hooks run-pre-commit --path "${project_root}"
 
-# 2) 影響通知（非ブロッキング）
+# 3) 影響通知（非ブロッキング）
 codd propagate --path "${project_root}" --diff --cached || true
 
 exit 0
