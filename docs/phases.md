@@ -1,3 +1,12 @@
+---
+codd:
+  node_id: "doc:phases"
+  type: document
+  modules: []
+  depends_on: []
+  depended_by: []
+---
+
 # 実装フェーズ
 
 このプラグインを**どの順番で作るか**を定義する。何を満たすべきかは [要件定義](requirements.md) を、どう実現するかは [仕様](spec.md) を参照。

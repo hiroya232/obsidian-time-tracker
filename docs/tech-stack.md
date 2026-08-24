@@ -1,3 +1,12 @@
+---
+codd:
+  node_id: "doc:tech-stack"
+  type: document
+  modules: []
+  depends_on: []
+  depended_by: []
+---
+
 # 技術選定
 
 [仕様](spec.md) を**どの技術で実装するか**を記録する。実装フェーズの順序は [実装フェーズ](phases.md) を参照。
@@ -257,7 +266,7 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 
 | 制約 | 内容 |
 | --- | --- |
-| ネットワーク | コンテナの egress ファイアウォールで許可されているレジストリは `registry.npmjs.org` のみ（`.devcontainer/init-firewall.sh`）。npm 以外の取得元を持つツールは追加できない |
+| ネットワーク | コンテナの egress ファイアウォールで許可されているレジストリは `registry.npmjs.org`（npm）と `pypi.org` / `files.pythonhosted.org`（codd-dev 用、[AGENTS.md](../AGENTS.md) 参照）のみ（`.devcontainer/init-firewall.sh`）。それ以外の取得元を持つツールは追加できない |
 | 実行場所 | 依存インストール・ビルド・自動テストはコンテナ内。Obsidian での動作確認はホスト（[AGENTS.md](../AGENTS.md) 参照） |
 
 ---

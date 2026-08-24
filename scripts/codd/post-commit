@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# CoDD: post-commit フック（検知専用・非ブロッキング）。
+#
+# 直前のコミットで変更されたファイルに対し、影響を受ける設計書を検知して
+# 表示する。書き込み・AI呼び出しは発生しない（--dry-run）。
+#
+# 同梱レシピ（codd/hooks/recipes/git_post_commit.sh）との相違点は --dry-run
+# を必ず付けること。無しで実行すると propagate-from は内部で
+# propagate（設計書をAIが書き換え）→ verify → fix（コードをAIが書き換え）→
+# drift まで自動で走ってしまい、Issue #6 の「propagate は自動適用せず必ず
+# 差分レビューを経る」という運用と矛盾するため。詳細は AGENTS.md 参照。
+set -euo pipefail
+
+command -v codd >/dev/null 2>&1 || exit 0
+
+mapfile -t committed_files < <(git -c core.quotePath=false diff-tree --no-commit-id -r --name-only HEAD | head -20)
+if ((${#committed_files[@]} == 0)); then
+  exit 0
+fi
+
+cmd=(codd propagate-from --source git_hook --dry-run)
+for file in "${committed_files[@]}"; do
+  cmd+=(--files "${file}")
+done
+
+"${cmd[@]}" || true
