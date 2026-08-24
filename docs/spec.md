@@ -1,3 +1,13 @@
+---
+codd:
+  node_id: "design:obsidian-time-tracker"
+  type: design
+  modules: ["src"]
+  depends_on:
+    - id: "req:obsidian-time-tracker"
+  depended_by: []
+---
+
 # 仕様
 
 [要件定義](requirements.md) を**どう実現するか**を定義する。技術スタック（言語・ビルドツール・テストランナー）は [技術選定](tech-stack.md) を参照。

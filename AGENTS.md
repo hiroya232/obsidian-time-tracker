@@ -101,3 +101,55 @@ rm "$FILELIST"
 ```
 
 復元: `tar xzf .backups/<stamp>.tgz -C vaults/prd`。`.backups/` は Git 管理外。
+
+---
+
+## codd-dev による整合性チェック
+
+実装が進むにつれて `docs/requirements.md` / `docs/spec.md` とコードが徐々に乖離していく問題に対応するため、[codd-dev](https://github.com/yohey-w/codd-dev)（PyPI, `codd-dev==3.37.0` に固定）を**後付けの整合性チェック層**として導入している。**既存のspec-first開発フロー自体を置き換えるものではない。**
+
+### 使ってよい範囲
+
+| 使ってよい | 使ってはいけない |
+| --- | --- |
+| `codd scan` / `codd impact` / `codd validate` | `codd generate` / `codd restore` / `codd plan` / `codd implement` / `codd greenfield`（AIによる設計書・コード自動生成） |
+| `codd propagate`（`--update` を付けない場合のみ。設計書が影響を受けることの通知に留める） | `codd propagate --update`（設計書をAIが書き換える） |
+| | Pro（有料）機能：`codd review` / `codd verify` / `codd audit` |
+
+`codd/codd.yaml` の `ai_command` は意図的に `"false"`（常に失敗するコマンド）に固定してある。上記の禁止コマンドを誤って実行しても、実際に AI（Claude）が起動して書き換えが走ることはない。
+
+### 使い方
+
+Dev Container 内で `codd` コマンドが使える（`uv tool install codd-dev==3.37.0` で導入済み、[docs/tech-stack.md](docs/tech-stack.md) 参照）。
+
+```bash
+codd scan                    # 依存グラフを再構築（codd/scan/、Git管理外・再生成可能）
+codd validate                 # frontmatterの整合性チェック（ERRORがあれば非ゼロ終了）
+codd impact --diff HEAD       # 直近の変更が及ぼす影響をグラフ経由で分析
+codd propagate --diff HEAD    # コード変更が影響する設計書を検知（--update無し = 提案のみ、書き込みなし）
+```
+
+`codd propagate` は変更ファイルを `codd.yaml` の `scan.source_dirs` からモジュール名（ディレクトリ名）に変換し、各設計書 frontmatter の `modules` と突き合わせる仕組みのため、**モジュール名はパスではなく名前の完全一致**で判定される。このリポジトリの `src/` はサブディレクトリを持たないフラット構成のため、`source_dirs` は `"."` 一本にし（`"src/"` を併記すると `src/` 配下が二重に歩かれ import エッジが重複するため書かない）、`docs/spec.md` の `modules` は `["src"]`（`src/` 全体を1モジュールとして扱う粗い粒度）にしてある。設計書が `spec.md` 1冊しかない現状ではこれで十分に機能する（`src/` をサブディレクトリに分けて運用する段階になったら、`modules` も合わせて見直す）。
+
+### frontmatter
+
+`docs/requirements.md` / `docs/spec.md` / `docs/tech-stack.md` の先頭に `codd:` frontmatter を付与している。`node_id` の接頭辞が codd 側のノード種別推定に使われる（`req:`=requirement、`design:`=design、`doc:`=一般文書）。
+
+- `depends_on` / `depended_by` は必ず空配列を明示する（キー省略・null にしない。上流の既知バグ [issue #33](https://github.com/yohey-w/codd-dev/issues/33) の回避策だったが、3.37.0 で修正済み。現在は単に validate の警告を避けるため）
+- **実エッジを張るときは文字列ではなくオブジェクト形式で書く。** `codd validate` は `depends_on: ["req:xxx"]` のような文字列要素も通してしまうが、`codd scan` はマッピング以外の要素（`id` を持つオブジェクト）を無視して静かに読み飛ばすため、文字列のままだと doc 間のエッジが一切グラフに乗らない。`depends_on: [{id: "req:xxx"}]`（YAML表記では `- id: "req:xxx"`）と書く
+
+### フックの導入（任意）
+
+編集時・コミット時に自動で検知が走るようにするフック一式を `scripts/codd/` に用意している。フックの設定ファイル（git hooks、`.claude/settings.json`）はいずれも Git 管理外のため、**各自の環境で以下を実行して配置する**（コンテナを作り直すたびに再実行が必要）。
+
+```bash
+bash scripts/codd/install-hooks.sh
+```
+
+git hooks の配置先は `.git/hooks` を決め打ちせず `git rev-parse --git-path hooks` で解決している。worktree（`.wt/<name>`）では `.git` がディレクトリではなく `gitdir: ...` を指すファイルになるため決め打ちだと壊れる。`.claude/settings.json` はディレクトリごとに独立なので、**worktree ごとに個別実行が必要**。
+
+- `.git/hooks/pre-commit`：2段構成。frontmatterの無いdocs/配下の.mdをステージするとブロック（ブロッキング、`codd hooks run-pre-commit` に委譲）＋ `codd propagate --diff --cached`（`--update`無し）による影響通知（非ブロッキング）
+- `.git/hooks/post-commit`：直前のコミットに対する `codd propagate --diff HEAD~1`（`--update`無し）による影響通知（非ブロッキング）
+- `.claude/settings.json` の `PostToolUse`（`Edit|Write`）：編集直後の `codd propagate --diff HEAD`（`--update`無し）による影響通知（非ブロッキング）
+
+いずれも codd-dev 同梱のフックレシピ（`codd/hooks/recipes/`）はそのまま使っていない、自作スクリプトである。`codd propagate-from` ではなく `codd propagate --diff` を使っているのは、前者が DAG構築（`impacted_nodes` 算出）のみで `modules` frontmatter によるコード→設計書写像を一切見ないため、本来検知したいはずの「`src/` 変更 → `docs/spec.md`」を拾えないため。同梱レシピはこれに加えて `--dry-run` を付けずに `propagate-from` を呼ぶため、内部で propagate（設計書をAIが書き換え）→ verify → fix（コードをAIが書き換え）→ drift まで自動で走ってしまい、上の「使ってよい範囲」と矛盾する。加えて PostToolUse 用レシピは環境変数 `TOOL_INPUT` を読む実装だが、現行 Claude Code のフック入力は stdin の JSON であり、そのままでは常に空振りする。

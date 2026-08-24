@@ -39,6 +39,11 @@ ALLOWED_DOMAINS=(
   "downloads.claude.ai"
   "console.anthropic.com"
   "registry.npmjs.org"
+  # codd-dev（PyPI, Python） — 実装とドキュメントの乖離検知（Issue #6）に使用。
+  # tech-stack.md 5.3/5.4 の完全固定方針どおり codd-dev==3.37.0 に固定済み
+  # （Dockerfile 参照）。ここは実行時の再インストール・更新確認用の許可。
+  "pypi.org"
+  "files.pythonhosted.org"
   "sentry.io"
   "statsig.anthropic.com"
   "statsig.com"

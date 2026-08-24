@@ -1,3 +1,13 @@
+---
+codd:
+  node_id: "req:obsidian-time-tracker"
+  type: requirement
+  modules: []
+  depends_on: []
+  depended_by:
+    - id: "design:obsidian-time-tracker"
+---
+
 # 要件定義
 
 ## 1. 背景と目的

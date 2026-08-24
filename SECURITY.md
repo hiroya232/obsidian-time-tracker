@@ -13,7 +13,7 @@
 
 - **Anthropic**: `api.anthropic.com`, `claude.ai`, `downloads.claude.ai`, `console.anthropic.com`
 - **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`
-- **その他**: GitHub, npm, VS Code Marketplace, Statsig, Sentry
+- **その他**: GitHub, npm, PyPI（`pypi.org` / `files.pythonhosted.org` — codd-dev用。[AGENTS.md](AGENTS.md) 参照）, VS Code Marketplace, Statsig, Sentry
 
 ## Codex CLI 用の seccomp 緩和
 
