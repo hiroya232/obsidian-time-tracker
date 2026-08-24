@@ -129,14 +129,14 @@ codd impact --diff HEAD       # 直近の変更が及ぼす影響をグラフ経
 codd propagate --diff HEAD    # コード変更が影響する設計書を検知（--update無し = 提案のみ、書き込みなし）
 ```
 
-`codd propagate` は変更ファイルを `codd.yaml` の `scan.source_dirs` からモジュール名（ディレクトリ名）に変換し、各設計書 frontmatter の `modules` と突き合わせる仕組みのため、**モジュール名はパスではなく名前の完全一致**で判定される。このリポジトリの `src/` はサブディレクトリを持たないフラット構成のため、`source_dirs` は `"."` 一本にし（`"src/"` を併記すると `src/` 配下が二重に歩かれ import エッジが重複するため書かない）、`docs/spec.md` の `modules` は `["src"]`（`src/` 全体を1モジュールとして扱う粗い粒度）にしてある。設計書が `spec.md` 1冊しかない現状ではこれで十分に機能する（`src/` をサブディレクトリに分けて運用する段階になったら、`modules` も合わせて見直す）。
+`codd propagate` は変更ファイルを `codd.yaml` の `scan.source_dirs` からモジュール名に変換し、各設計書 frontmatter の `modules` と名前の完全一致で突き合わせる。`src/` はフラット構成のため `source_dirs: ["."]`、`docs/spec.md` の `modules: ["src"]` で `src/` 全体を1モジュールとして扱う（詳細は [codd/codd.yaml](codd/codd.yaml) のコメント）。`src/` をサブディレクトリに分けたら `modules` も見直す。
 
 ### frontmatter
 
 `docs/requirements.md` / `docs/spec.md` / `docs/tech-stack.md` の先頭に `codd:` frontmatter を付与している。`node_id` の接頭辞が codd 側のノード種別推定に使われる（`req:`=requirement、`design:`=design、`doc:`=一般文書）。
 
-- `depends_on` / `depended_by` は必ず空配列を明示する（キー省略・null にしない。上流の既知バグ [issue #33](https://github.com/yohey-w/codd-dev/issues/33) の回避策だったが、3.37.0 で修正済み。現在は単に validate の警告を避けるため）
-- **実エッジを張るときは文字列ではなくオブジェクト形式で書く。** `codd validate` は `depends_on: ["req:xxx"]` のような文字列要素も通してしまうが、`codd scan` はマッピング以外の要素（`id` を持つオブジェクト）を無視して静かに読み飛ばすため、文字列のままだと doc 間のエッジが一切グラフに乗らない。`depends_on: [{id: "req:xxx"}]`（YAML表記では `- id: "req:xxx"`）と書く
+- `depends_on` / `depended_by` は必ず空配列を明示する（キー省略・null にしない。validate の警告を避けるため）
+- **実エッジを張るときは文字列ではなくオブジェクト形式で書く。** `codd scan` は文字列要素（`depends_on: ["req:xxx"]`）を静かに読み飛ばし、doc 間のエッジがグラフに乗らない。`depends_on: [{id: "req:xxx"}]`（YAML表記では `- id: "req:xxx"`）と書く
 
 ### フックの導入（任意）
 
@@ -146,13 +146,13 @@ codd propagate --diff HEAD    # コード変更が影響する設計書を検知
 bash scripts/codd/install-hooks.sh
 ```
 
-git hooks の配置先は `.git/hooks` を決め打ちせず `git rev-parse --git-path hooks` で解決している。worktree（`.wt/<name>`）では `.git` がディレクトリではなく `gitdir: ...` を指すファイルになるため決め打ちだと壊れる。`.claude/settings.json` はディレクトリごとに独立なので、**worktree ごとに個別実行が必要**。
+git hooks の配置先は worktree・`core.hooksPath` にも対応するため `git rev-parse --git-path hooks` で解決している。`.claude/settings.json` はディレクトリごとに独立なので、**worktree ごとに個別実行が必要**。
 
 - `.git/hooks/pre-commit`：3段構成。① `codd scan`（非ブロッキング）で依存グラフを最新化 → ② frontmatterの無いdocs/配下の.mdをステージするとブロック（ブロッキング、`codd hooks run-pre-commit` に委譲）→ ③ `codd propagate --diff --cached`（`--update`無し）による影響通知（非ブロッキング）
-- `.git/hooks/post-commit`：`codd scan`（非ブロッキング）で依存グラフを最新化した後、直前のコミットに対する `codd propagate --diff HEAD~1`（`--update`無し）による影響通知（非ブロッキング）
+- `.git/hooks/post-commit`：`codd scan`（非ブロッキング）の後、直前のコミットに対する `codd propagate --diff HEAD~1`（`--update`無し）による影響通知（非ブロッキング）
 - `.claude/settings.json` の `PostToolUse`（`Edit|Write`）：編集直後の `codd propagate --diff HEAD`（`--update`無し）による影響通知（非ブロッキング）。scanは行わない（後述）
 
-いずれも codd-dev 同梱のフックレシピ（`codd/hooks/recipes/`）はそのまま使っていない、自作スクリプトである。`codd propagate-from` ではなく `codd propagate --diff` を使っているのは、前者が DAG構築（`impacted_nodes` 算出）のみで `modules` frontmatter によるコード→設計書写像を一切見ないため、本来検知したいはずの「`src/` 変更 → `docs/spec.md`」を拾えないため。同梱レシピはこれに加えて `--dry-run` を付けずに `propagate-from` を呼ぶため、内部で propagate（設計書をAIが書き換え）→ verify → fix（コードをAIが書き換え）→ drift まで自動で走ってしまい、上の「使ってよい範囲」と矛盾する。加えて PostToolUse 用レシピは環境変数 `TOOL_INPUT` を読む実装だが、現行 Claude Code のフック入力は stdin の JSON であり、そのままでは常に空振りする。
+いずれも codd-dev 同梱のフックレシピ（`codd/hooks/recipes/`）は使わず自作している。`propagate-from` は `modules` frontmatter によるコード→設計書写像を見ないため使わず `codd propagate --diff` を使う。同梱レシピはさらに `propagate-from` を `--dry-run` 無しで呼ぶため AI 書き換えまで自動実行してしまい「使ってよい範囲」と矛盾する上、PostToolUse 用レシピは現行仕様と異なる `TOOL_INPUT` 環境変数を前提にしている。
 
 #### なぜ pre-commit/post-commit だけ scan するか
 
@@ -163,6 +163,6 @@ git hooks の配置先は `.git/hooks` を決め打ちせず `git rev-parse --gi
 | コード→ドキュメント（`modules` frontmatterとの文字列一致） | `src/*.ts` の変更 → `docs/spec.md` | 不要（git diff + frontmatter読み取りのみ） |
 | ドキュメント→ドキュメント（`depends_on`/`depended_by` のグラフエッジ） | `docs/requirements.md` の変更 → `docs/spec.md` | **必要**（`codd/scan/nodes.jsonl` を読む） |
 
-`codd impact` もグラフを直接開く実装のため scan 必須（scan が無い/古いと "Resolved to 0 graph nodes" になり実質何も返さない）。
+`codd impact` もグラフを直接開くため scan 必須（無い/古いと "Resolved to 0 graph nodes" になる）。
 
-scan 自体は軽い処理（このリポジトリの規模で1〜2秒）なので、低頻度で発火する `pre-commit`/`post-commit` には毎回 `codd scan` を挟んでいる。一方 `claude-post-tool-use.sh` は編集のたびに発火する高頻度フックのため、体感の遅延を避けて scan を入れていない（src変更の検知は元々scan不要なので実害は小さく、doc→doc の穴は次のコミット時に pre-commit が埋める）。`codd impact` を単独で使うときは、事前に手動で `codd scan` を実行すること。
+scan は軽い処理（このリポジトリの規模で1〜2秒）なので、低頻度な `pre-commit`/`post-commit` には毎回挟んでいる。高頻度な `claude-post-tool-use.sh` では遅延を避けて省略している（doc→doc の穴は次のコミット時に pre-commit が埋める）。`codd impact` を単独で使うときは事前に手動で `codd scan` を実行すること。

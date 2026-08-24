@@ -30,7 +30,5 @@ prod-vault
 # obsidian-time-tracker worktree（AGENTS.md の worktree 運用規約、Git追跡対象外）
 .wt/
 
-# codd-dev のキャッシュ・実行時状態（AGENTS.md「codd-dev による整合性チェック」）。
-# 設定の正本は codd/codd.yaml（追跡対象）。.codd/ は `codd scan`/`impact`/
-# `propagate` 実行時に自動生成される再生成可能なキャッシュ（dag.json 等）
+# codd-dev の再生成可能キャッシュ（設定の正本は codd/codd.yaml）
 .codd/
