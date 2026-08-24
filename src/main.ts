@@ -127,9 +127,9 @@ export default class TimeTrackerPlugin extends Plugin {
   private queue: Promise<unknown> = Promise.resolve();
   /** onunload() 後に、layout ready を待っていた初期化やキュー中の処理が古いインスタンスのまま走らないようにする目印。 */
   private disposed = false;
-  /** 直前の取り消しをやり直す（redo）用の履歴。 */
+  /** 取り消した操作をやり直す（redo）用の履歴。 */
   private undoHistory: UndoHistory = createUndoHistory();
-  /** 開始・停止・完了の各操作を、直前のセッションを取り消す（undo）用にLIFOで積んだスタック。 */
+  /** 開始・停止・完了の各操作を、直前の操作を取り消す（undo）用にLIFOで積んだスタック。 */
   private operationHistory: OperationHistory = createOperationHistory();
   /**
    * プラグイン自身が最後に書き込んだログのパスと全文。ファイル監視による再計算を省けるかの判定に使う。
@@ -180,13 +180,13 @@ export default class TimeTrackerPlugin extends Plugin {
       callback: () => this.runUserOperation(() => this.completeTask()),
     });
     this.addCommand({
-      id: 'undo-last-session',
-      name: '直前のセッションを取り消す',
-      callback: () => this.runUserOperation(() => this.undoLastSessionCommand()),
+      id: 'undo-last-operation',
+      name: 'Undo - 直前の操作を取り消す',
+      callback: () => this.runUserOperation(() => this.undoLastOperationCommand()),
     });
     this.addCommand({
       id: 'redo-last-undo',
-      name: '直前の取り消しをやり直す',
+      name: 'Redo - 取り消した操作をやり直す',
       callback: () => this.runUserOperation(() => this.redoLastUndoCommand()),
     });
     this.addCommand({
@@ -942,7 +942,7 @@ export default class TimeTrackerPlugin extends Plugin {
     );
   }
 
-  // --- コマンド: 直前のセッションを取り消す ---
+  // --- コマンド: 直前の操作を取り消す ---
 
   private undoNoticeFor(operation: TrackedOperation, primaryFile: TFile | null): string {
     const label = primaryFile ? `「${primaryFile.basename}」の` : '';
@@ -1056,7 +1056,7 @@ export default class TimeTrackerPlugin extends Plugin {
     );
   }
 
-  private async undoLastSessionCommand(): Promise<void> {
+  private async undoLastOperationCommand(): Promise<void> {
     const { file: logFile, rows } = await this.readLog();
     const resolver = this.createResolver(logFile);
     // serializeLogRows の出力はすでに正規形なので、比較のために正規化し直す必要はない。
@@ -1074,7 +1074,7 @@ export default class TimeTrackerPlugin extends Plugin {
     await this.undoWithoutSnapshot(logFile, rows, currentLog, resolver);
   }
 
-  // --- コマンド: 直前の取り消しをやり直す ---
+  // --- コマンド: 取り消した操作をやり直す ---
 
   private async redoLastUndoCommand(): Promise<void> {
     const now = Date.now();
@@ -1267,7 +1267,7 @@ export default class TimeTrackerPlugin extends Plugin {
    * warnIfMultipleOpenEntries と refreshActiveSession を行うため、二重に呼ばないようにするため
    * （`累計を再計算` コマンド・redo のフォールバック経路と同じ形）。
    * ログ全文が変わり操作前後ログとの照合が成立しなくなるため、操作スタック・Redo履歴は
-   * 消去する（このコマンド自体は「直前のセッションを取り消す」では戻せない）。
+   * 消去する（このコマンド自体は「直前の操作を取り消す」では戻せない）。
    */
   private async sortLogDescending(): Promise<void> {
     const { file: logFile, content, rows } = await this.readLog();

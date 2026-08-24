@@ -5,7 +5,7 @@ export interface TimeLogEntry {
   end: string | null;
   minutes: number | null;
   noteLink: string;
-  /** 別ノートへの切替によって自動停止した行かどうか。「直前のセッションを取り消す」の再開判定に使う。 */
+  /** 別ノートへの切替によって自動停止した行かどうか。「直前の操作を取り消す」の再開判定に使う。 */
   autoSwitched: boolean;
 }
 
