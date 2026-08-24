@@ -90,7 +90,7 @@ export type TakeOperationResult =
   | { kind: 'ready'; history: OperationHistory; operation: TrackedOperation };
 
 /**
- * 「直前のセッションを取り消す」用に操作スタックの最上位を1件取り出す。
+ * 「直前の操作を取り消す」用に操作スタックの最上位を1件取り出す。
  * 最上位の操作後ログが現在ログと一致する場合のみ成功する。不一致（ログを手修正した、
  * スナップショットの無いフォールバック undo を挟んだ、など）なら、下位の履歴も現在の
  * ログには到達できないためスタックを全消去する。

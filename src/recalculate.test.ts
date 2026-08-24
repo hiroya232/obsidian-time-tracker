@@ -4,6 +4,8 @@ import {
   dailyMinutesUpdateFor,
   frontmatterListPropertyValueFor,
   frontmatterPropertyValueFor,
+  RecalculateSummary,
+  recalculateSummaryDetail,
 } from './recalculate';
 
 describe('frontmatterPropertyValueFor', () => {
@@ -161,5 +163,44 @@ describe('dailyMinutesUpdateFor', () => {
       action: 'set',
       value: ['2026-08-17 90'],
     });
+  });
+});
+
+describe('recalculateSummaryDetail', () => {
+  const clean: RecalculateSummary = {
+    updatedCount: 3,
+    resetCount: 0,
+    unresolvedCount: 0,
+    failedCount: 0,
+    logRewriteFailed: false,
+  };
+
+  it('問題が無ければ空文字を返す', () => {
+    expect(recalculateSummaryDetail(clean)).toBe('');
+  });
+
+  it('未解決リンクがあれば件数を付記する', () => {
+    expect(recalculateSummaryDetail({ ...clean, unresolvedCount: 2 })).toBe('、未解決リンク 2件');
+  });
+
+  it('更新失敗があれば件数を付記する', () => {
+    expect(recalculateSummaryDetail({ ...clean, failedCount: 1 })).toBe('、更新失敗 1件');
+  });
+
+  it('ログの書き戻しが失敗していればその旨を付記する', () => {
+    expect(recalculateSummaryDetail({ ...clean, logRewriteFailed: true })).toBe(
+      '、ログの書き戻し失敗',
+    );
+  });
+
+  it('複数の問題が同時にあれば連結して付記する（累計を再計算コマンドと同じ語彙・順序）', () => {
+    expect(
+      recalculateSummaryDetail({
+        ...clean,
+        unresolvedCount: 2,
+        failedCount: 1,
+        logRewriteFailed: true,
+      }),
+    ).toBe('、未解決リンク 2件、更新失敗 1件、ログの書き戻し失敗');
   });
 });
