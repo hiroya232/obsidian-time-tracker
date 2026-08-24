@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, Plugin, TFile } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile, WorkspaceLeaf } from 'obsidian';
 import {
   closeNewestOpenRow,
   closeOpenRowAt,
@@ -42,30 +42,38 @@ import {
   dailyMinutesUpdateFor,
   frontmatterListPropertyValueFor,
   frontmatterPropertyValueFor,
+  RecalculateSummary,
+  recalculateSummaryDetail,
 } from './recalculate';
 import {
-  INITIAL_SOURCE_MODE_PROGRESS,
-  isSourceModeState,
-  nextSourceModeStep,
-  sourceModeStateFor,
+  INITIAL_VIEW_MODE_PROGRESS,
+  isSourceMode,
+  LIVE_PREVIEW_MODE,
+  matchesViewMode,
+  nextViewModeStep,
+  SOURCE_MODE,
   SourceModeLimits,
   SourceModeProgress,
+  ViewMode,
+  viewModeOf,
+  viewModeStateFor,
 } from './view-mode';
 
 const DEBOUNCE_MS = 4000;
 
 /**
- * ソースモードが保たれているかを確認し直す間隔。Obsidian自身が leaf の表示モードを確定させる
- * 処理は非同期で、巨大なログの描画中はメインスレッドが詰まって実時間より遅れて進むため、
- * 固定の待ち時間ではなく「メインスレッドが空いた回数」として扱う（src/view-mode.ts 冒頭コメント）。
+ * 目標の表示モード（ログをソースモードへ寄せる強制、またはログから離れたタブを元へ戻す復元）が
+ * 保たれているかを確認し直す間隔。Obsidian自身が leaf の表示モードを確定させる処理は非同期で、
+ * 巨大なログの描画中はメインスレッドが詰まって実時間より遅れて進むため、固定の待ち時間ではなく
+ * 「メインスレッドが空いた回数」として扱う（src/view-mode.ts 冒頭コメント）。
  */
 const SOURCE_MODE_RETRY_INTERVAL_MS = 100;
 
 /**
  * maxAttempts は諦めるまでの上限（約2.5秒ぶん）で、通常はここまで使わない。
  * stableTicks は確定とみなす連続一致回数（約0.5秒）。人が手動でモードを切り替えるより
- * 十分短いため、確定後に利用者が Live Preview へ戻しても押し戻さない（docs/spec.md 2.5）。
- * 実機で足りないと分かった場合はこの2値だけを見直せばよい。
+ * 十分短いため、確定後に利用者が別のモードへ切り替えても押し戻さない（docs/spec.md 2.5）。
+ * 実機で足りないと分かった場合はこの2値だけを見直せばよい。強制・復元の両方で共用する。
  */
 const SOURCE_MODE_LIMITS: SourceModeLimits = { maxAttempts: 25, stableTicks: 5 };
 
@@ -96,10 +104,25 @@ export default class TimeTrackerPlugin extends Plugin {
   private statusBarItem!: HTMLElement;
   private activeSession: ActiveSession | null = null;
   private debounceTimeoutId: number | null = null;
-  /** ソースモード強制の再確認タイマー。unload時と、対象から外れた時点で破棄する。 */
-  private sourceModeTimeoutId: number | null = null;
+  /** ログの表示モード強制・復元の再確認タイマー。unload時と、対象から外れた時点で破棄する。 */
+  private viewModeTimeoutId: number | null = null;
   /** 再確認中の対象パス。null なら再確認は走っていない。file-open の多重発火での二重起動を防ぐ。 */
-  private sourceModeTargetPath: string | null = null;
+  private viewModeTargetPath: string | null = null;
+  /** 再確認の目的。ログをソースモードへ寄せる(force)か、ログから離れたタブを元へ戻す(restore)か。 */
+  private viewModeIntent: 'force' | 'restore' | null = null;
+  /**
+   * ログを開く直前、そのタブが表示していた表示モード。ログから離れた最初の1回だけ元へ戻す
+   * ために持つ。leaf は「どのタブから離れたか」の照合に使う（別タブへ移った場合は復元しない）。
+   */
+  private viewModeBeforeLog: { leaf: WorkspaceLeaf; mode: ViewMode } | null = null;
+  /**
+   * 直前にアクティブだったファイルのパス。file-open のたびに更新し、同じパスへの「開く」
+   * イベントは開き直しとして扱わない（docs/spec.md 2.5「確定後の非遡及」）。表示モードの手動
+   * 切替が Obsidian 内部の file-open を再発火させても、対象ファイルが変わっていなければ確認
+   * ウィンドウを開始しないことで、確定後に押し戻す事故を防ぐ（Obsidian 側の再発火の有無に
+   * 実装を依存させないため）。
+   */
+  private lastActiveFilePath: string | null = null;
   /** start/stop/complete/undo/redo/recalculate はログの読み取り→書き込みを行うため、直列化しないと競合状態で片方の書き込みが失われる。 */
   private queue: Promise<unknown> = Promise.resolve();
   /** onunload() 後に、layout ready を待っていた初期化やキュー中の処理が古いインスタンスのまま走らないようにする目印。 */
@@ -189,7 +212,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
     this.registerEvent(
       this.app.workspace.on('file-open', (file) => {
-        this.maybeStartForcingSourceMode(file?.path);
+        this.handleFileOpen(file?.path);
       }),
     );
 
@@ -214,7 +237,12 @@ export default class TimeTrackerPlugin extends Plugin {
         // 場合、そのタブへの file-open は（アクティブなファイルが変わっていないため）以後
         // 発火しない。layout ready 後に現在のアクティブファイルを直接確認することで、
         // 開き直すまで記憶済みの Live Preview のままになる抜け穴を塞ぐ（docs/spec.md 基準53）。
-        this.maybeStartForcingSourceMode(this.app.workspace.getActiveFile()?.path);
+        // lastActiveFilePath もここで確定させておく。handleFileOpen を経由しないこの経路の後に
+        // 同じファイルへの file-open が発火しても、開き直しとして誤って再度強制されないように
+        // するため。
+        const initialActivePath = this.app.workspace.getActiveFile()?.path ?? null;
+        this.lastActiveFilePath = initialActivePath;
+        this.maybeStartForcingSourceMode(initialActivePath);
       })
       .catch((error: unknown) => {
         console.error('Time tracker: failed to read the initial log state', error);
@@ -227,7 +255,8 @@ export default class TimeTrackerPlugin extends Plugin {
       window.clearTimeout(this.debounceTimeoutId);
       this.debounceTimeoutId = null;
     }
-    this.cancelSourceModeRetry();
+    this.cancelViewModeRetry();
+    this.viewModeBeforeLog = null;
     this.undoHistory = createUndoHistory();
     this.operationHistory = createOperationHistory();
     this.lastWrittenLog = null;
@@ -1136,7 +1165,7 @@ export default class TimeTrackerPlugin extends Plugin {
     preloaded?: { file: TFile; content: string; rows: LogRow[] },
     notify = false,
     rewriteLog = false,
-  ): Promise<void> {
+  ): Promise<RecalculateSummary> {
     const { file: logFile, content, rows } = preloaded ?? (await this.readLog());
     // 明細ログが唯一の正本なので、派生値である frontmatter より先にログ本体を正規形へそろえる
     // （手修正で分列だけ古くなっている場合など）。差分が無ければ書き込みは走らない。
@@ -1208,14 +1237,21 @@ export default class TimeTrackerPlugin extends Plugin {
 
     this.refreshActiveSession(entries);
 
+    const summary: RecalculateSummary = {
+      updatedCount,
+      resetCount,
+      unresolvedCount,
+      failedCount,
+      logRewriteFailed,
+    };
+
     if (notify) {
-      const unresolved = unresolvedCount === 0 ? '' : `、未解決リンク ${unresolvedCount}件`;
-      const failed = failedCount === 0 ? '' : `、更新失敗 ${failedCount}件`;
-      const logFailed = logRewriteFailed ? '、ログの書き戻し失敗' : '';
       new Notice(
-        `累計を再計算しました（更新 ${updatedCount}件、0へ戻した ${resetCount}件${unresolved}${failed}${logFailed}）`,
+        `累計を再計算しました（更新 ${updatedCount}件、0へ戻した ${resetCount}件${recalculateSummaryDetail(summary)}）`,
       );
     }
+
+    return summary;
   }
 
   // --- コマンド: ログを新しい順に並べ替える ---
@@ -1250,11 +1286,17 @@ export default class TimeTrackerPlugin extends Plugin {
     }
 
     await this.writeLogContent(logFile, after);
-    await this.recalculateAll({ file: logFile, content: after, rows: sorted }, false, false);
+    const summary = await this.recalculateAll(
+      { file: logFile, content: after, rows: sorted },
+      false,
+      false,
+    );
     this.operationHistory = createOperationHistory();
     this.undoHistory = createUndoHistory();
 
-    new Notice(`${this.entriesOf(sorted).length}行を新しい順に並べ替えました`);
+    new Notice(
+      `${this.entriesOf(sorted).length}行を新しい順に並べ替えました${recalculateSummaryDetail(summary)}`,
+    );
   }
 
   // --- ログ監視のデバウンス ---
@@ -1304,17 +1346,41 @@ export default class TimeTrackerPlugin extends Plugin {
   // --- ログをソースモードで開く ---
 
   /**
-   * 対象パスがログファイルと一致する場合だけ startForcingSourceMode を呼ぶ。file-open
-   * ハンドラと、プラグイン初期化時（layout ready 後）の両方から使う共通の判定ロジック
-   * （後者は、有効化・再読み込み時点で対象ログが既にアクティブタブの場合、以後 file-open
-   * が発火しないため。docs/spec.md 基準53）。
+   * file-open のたびに、ログを開いた場合は強制、ログ以外を開いた場合は直前に控えた表示
+   * モードへの復元を試みる（docs/spec.md 2.5、基準56）。
+   *
+   * ログを開いたタブでそのまま別ノートへ移動すると、Obsidian は表示モードをタブ（leaf）単位で
+   * 保持しているため、強制したソースモードがそのまま引き継がれてしまう。プラグインが別ファイルへ
+   * 書き込んでいるわけではなく、Obsidian 自身の標準挙動（実機の workspace.json で確認済み）。
+   */
+  private handleFileOpen(path: string | null | undefined): void {
+    const normalizedPath = path ?? null;
+    // 直前と同じファイルへの「開く」は開き直しとして扱わない（lastActiveFilePath のコメント参照）。
+    // setState や手動でのビューモード切替が file-open を再発火させても、ここで打ち切ることで
+    // 確認ウィンドウ確定後の押し戻しを防ぐ。
+    const isReopen = normalizedPath === this.lastActiveFilePath;
+    this.lastActiveFilePath = normalizedPath;
+    if (isReopen) return;
+
+    if (normalizedPath === this.settings.logFilePath) {
+      this.maybeStartForcingSourceMode(normalizedPath);
+      return;
+    }
+    this.maybeRestoreViewModeAfterLog(normalizedPath);
+  }
+
+  /**
+   * 対象パスがログファイルと一致する場合だけ startForcingSourceMode を呼ぶ。handleFileOpen
+   * と、プラグイン初期化時（layout ready 後）の両方から使う共通の判定ロジック（後者は、
+   * 有効化・再読み込み時点で対象ログが既にアクティブタブの場合、以後 file-open が発火しない
+   * ため。docs/spec.md 基準53）。
    */
   private maybeStartForcingSourceMode(path: string | null | undefined): void {
     if (!this.settings.openLogInSourceMode) return;
     if (path !== this.settings.logFilePath) return;
     // 同じファイルの再確認がすでに走っているなら任せる。setState が file-open を
     // 再発火させても、ここで打ち切ることで再確認が無限に仕切り直されない。
-    if (this.sourceModeTargetPath === path) return;
+    if (this.viewModeTargetPath === path && this.viewModeIntent === 'force') return;
     this.startForcingSourceMode(path);
   }
 
@@ -1330,52 +1396,112 @@ export default class TimeTrackerPlugin extends Plugin {
    * 保たれているかを短い間隔で確認し直し、ずれていれば適用し直す（src/view-mode.ts）。
    */
   private startForcingSourceMode(targetPath: string): void {
-    this.cancelSourceModeRetry();
-    this.sourceModeTargetPath = targetPath;
+    this.cancelViewModeRetry();
+    this.viewModeTargetPath = targetPath;
+    this.viewModeIntent = 'force';
+    // 新しくログを開くたびに、そのときの元のモードを控え直す（前回の復元が完了しないうちに
+    // 再度ログを開いた場合、古い控えのまま復元してしまうのを防ぐ）。
+    this.viewModeBeforeLog = null;
     // 初回はハンドラから同期的に実行する。ここで先に適用しておくことで、
     // 通常時は Live Preview が一瞬も描画されない（受け入れ基準49の体感待ち時間）。
-    this.forceSourceModeAttempt(INITIAL_SOURCE_MODE_PROGRESS);
+    this.enforceViewModeAttempt(INITIAL_VIEW_MODE_PROGRESS);
   }
 
-  /** 予約中の再確認を破棄する。onunload と、対象から外れたときに呼ぶ。 */
-  private cancelSourceModeRetry(): void {
-    if (this.sourceModeTimeoutId !== null) {
-      window.clearTimeout(this.sourceModeTimeoutId);
-      this.sourceModeTimeoutId = null;
-    }
-    this.sourceModeTargetPath = null;
+  /**
+   * ログから離れた（ログ以外のファイルが開かれた）ときに、控えておいた表示モードへ戻す。
+   * viewModeBeforeLog が無ければ（まだログを一度も開いていない、既に復元済み、または一度も
+   * ソースモードへ切り替わらなかった）何もしない。
+   */
+  private maybeRestoreViewModeAfterLog(path: string | null | undefined): void {
+    if (this.viewModeBeforeLog === null) return;
+    if (path === null || path === undefined) return;
+    // 同じファイルの再確認がすでに走っているなら任せる（handleFileOpen の多重発火対策）。
+    if (this.viewModeTargetPath === path && this.viewModeIntent === 'restore') return;
+    this.cancelViewModeRetry();
+    this.viewModeTargetPath = path;
+    this.viewModeIntent = 'restore';
+    this.enforceViewModeAttempt(INITIAL_VIEW_MODE_PROGRESS);
   }
 
-  private forceSourceModeAttempt(progress: SourceModeProgress): void {
-    this.sourceModeTimeoutId = null;
-    const targetPath = this.sourceModeTargetPath;
-    // unload 済みなら以降の処理を行わない（disposed の既存方針）。
-    if (this.disposed || targetPath === null) {
-      this.cancelSourceModeRetry();
+  /** 予約中の再確認を破棄する。onunload と、対象から外れたときに呼ぶ。viewModeBeforeLog はここではクリアしない（別タブへ切り替えて戻ってきたときも復元できるようにするため）。 */
+  private cancelViewModeRetry(): void {
+    if (this.viewModeTimeoutId !== null) {
+      window.clearTimeout(this.viewModeTimeoutId);
+      this.viewModeTimeoutId = null;
+    }
+    this.viewModeTargetPath = null;
+    this.viewModeIntent = null;
+  }
+
+  /**
+   * ログを開いた直後にソースモードへ寄せる（force）、またはログから離れたタブを元の表示
+   * モードへ戻す（restore）。どちらも「目標状態が保たれているか短い間隔で確認し直し、ずれて
+   * いれば適用し直す」という同じループで実現する（src/view-mode.ts）。
+   */
+  private enforceViewModeAttempt(progress: SourceModeProgress): void {
+    this.viewModeTimeoutId = null;
+    const targetPath = this.viewModeTargetPath;
+    const intent = this.viewModeIntent;
+    // unload 済み、または対象が定まっていなければ以降の処理を行わない（disposed の既存方針）。
+    if (this.disposed || targetPath === null || intent === null) {
+      this.cancelViewModeRetry();
       return;
     }
-    // 待機中に設定が変わったら中止する。ログファイルのパスが変わっていれば
-    // targetPath はもうログではない。
-    if (!this.settings.openLogInSourceMode || this.settings.logFilePath !== targetPath) {
-      this.cancelSourceModeRetry();
-      return;
+
+    let target: ViewMode;
+    let matchesTarget: (view: MarkdownView) => boolean;
+    if (intent === 'force') {
+      // 待機中に設定が変わったら中止する。ログファイルのパスが変わっていれば
+      // targetPath はもうログではない。
+      if (!this.settings.openLogInSourceMode || this.settings.logFilePath !== targetPath) {
+        this.cancelViewModeRetry();
+        return;
+      }
+      target = SOURCE_MODE;
+      matchesTarget = (view) => view.file?.path === targetPath;
+    } else {
+      const beforeLog = this.viewModeBeforeLog;
+      // 復元先の控えが既に無い（前回の再確認で打ち切り済み、またはログを開き直された）。
+      if (beforeLog === null) {
+        this.cancelViewModeRetry();
+        return;
+      }
+      // 控えた値自体がソースモードだと戻しても戻したことにならないため、その場合だけ
+      // Live Preview へフォールバックする（ログを開いたまま Obsidian を再起動した場合等）。
+      target = isSourceMode(beforeLog.mode) ? LIVE_PREVIEW_MODE : beforeLog.mode;
+      // leaf の一致だけでなく、view.file が実際にログ以外へ切り替わっていることも条件にする。
+      // file-open 直後は view.leaf は既に新しいファイルを指す一方、getState() が返す内容
+      // （state.file）はまだ元のログのままのことがある（file-open 自体が Obsidian の内部確定
+      // より早く発火するのと同種のレース）。これを見逃すと、下の viewModeStateFor が state の
+      // file をそのまま引き継ぐため、setState に古いログの file が渡り、切り替え先のタブで
+      // ログ自体を再描画させてしまう（本番サイズのログでは体感できる遅延になる）。
+      matchesTarget = (view) =>
+        view.leaf === beforeLog.leaf && view.file?.path !== this.settings.logFilePath;
     }
+
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     // file-open は埋め込み・ホバーポップオーバー経由でも発火しうる（obsidian.d.ts）。
-    // アクティブビューが実際にこのファイルを表示しているときだけ触り、無関係なノートを
-    // 巻き込まない。「まだ対象ではない」状態は2通りあり、どちらも打ち切らず次の確認へ回す。
+    // アクティブビューが実際に対象を表示しているときだけ触り、無関係なノートを巻き込まない。
+    // 「まだ対象ではない」状態は2通りあり、どちらも打ち切らず次の確認へ回す。
     // ①起動直後の遅延読み込み leaf（isDeferred）では view がまだ MarkdownView でない
     // ②別ファイルへ切り替わった直後は getActiveFile() 等がまだ古い値を返すことがある
     //   （file-open 自体が Obsidian の内部確定より早く発火するのと同種のレース）ため、
-    //   ここで「アクティブファイルが違う」と即断して打ち切ると、遅延ビューをクリックした
-    //   直後に誤って諦めてしまう。対象外へ本当に移った場合も maxAttempts で自然に止まる。
-    const readyView = view !== null && view.file?.path === targetPath ? view : null;
+    //   ここで即断して打ち切ると、遅延ビューをクリックした直後に誤って諦めてしまう。
+    //   対象外へ本当に移った場合も maxAttempts で自然に止まる。
+    const readyView = view !== null && matchesTarget(view) ? view : null;
     const state = readyView !== null ? readyView.getState() : null;
-    const step = nextSourceModeStep(
+    const step = nextViewModeStep(
       progress,
-      readyView !== null && isSourceModeState(state),
+      readyView !== null && matchesViewMode(state, target),
       SOURCE_MODE_LIMITS,
     );
+
+    // force の初回適用時、setState を打つ直前の値を「ログを開く前の表示モード」として控える。
+    // file-open 時点の読みを信用しない（経路B対策）のと同じ理由で、実際に適用が必要になった
+    // ＝ Obsidian が表示モードを確定させた直後の値が、控える対象として最も信頼できる。
+    if (intent === 'force' && step.apply && this.viewModeBeforeLog === null && readyView !== null) {
+      this.viewModeBeforeLog = { leaf: readyView.leaf, mode: viewModeOf(state) };
+    }
 
     if (readyView !== null && step.apply) {
       // leaf.setViewState ではなく view.setState を使う。
@@ -1383,9 +1509,9 @@ export default class TimeTrackerPlugin extends Plugin {
       // - ViewStateResult に history:false を渡せる。leaf.setViewState の第2引数は
       //   eState（カーソル・スクロール）で、ナビゲーション履歴は制御できない
       void readyView
-        .setState(sourceModeStateFor(state), { history: false })
+        .setState(viewModeStateFor(state, target), { history: false })
         .catch((error: unknown) => {
-          console.error('Time tracker: failed to switch the log to source mode', error);
+          console.error('Time tracker: failed to switch the view mode', error);
         });
     }
 
@@ -1393,15 +1519,20 @@ export default class TimeTrackerPlugin extends Plugin {
       if (step.next.stable < SOURCE_MODE_LIMITS.stableTicks) {
         // 上限まで試しても保てなかった場合だけ記録を残す（定数見直しの手がかり）。
         console.warn(
-          `Time tracker: gave up switching ${targetPath} to source mode after ${String(step.next.attempts)} attempts`,
+          `Time tracker: gave up switching ${targetPath} to the target view mode after ${String(step.next.attempts)} attempts`,
         );
       }
-      this.cancelSourceModeRetry();
+      if (intent === 'restore') {
+        // 復元は1回きり。確定・打ち切り後は控えを破棄し、以後この leaf を追い回さない
+        // （「開いた瞬間の1回だけ・非遡及」という既存の設計意図と対称にする）。
+        this.viewModeBeforeLog = null;
+      }
+      this.cancelViewModeRetry();
       return;
     }
 
-    this.sourceModeTimeoutId = window.setTimeout(
-      () => this.forceSourceModeAttempt(step.next),
+    this.viewModeTimeoutId = window.setTimeout(
+      () => this.enforceViewModeAttempt(step.next),
       SOURCE_MODE_RETRY_INTERVAL_MS,
     );
   }

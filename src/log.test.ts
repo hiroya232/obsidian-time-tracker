@@ -606,6 +606,28 @@ describe('planStartTracking', () => {
     expect(first).toEqual({ kind: 'noop' });
     expect(second).toEqual(first);
   });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻が最も新しい行を対象にする', () => {
+    // 配列上は openTask1（09:00）が上、openTask2（09:30）が下だが、開始時刻は openTask2 の方が新しい。
+    const rows: LogRow[] = [openTask1, openTask2];
+
+    const result = planStartTracking(rows, start, 'タスク3', () => false);
+
+    expect(result.kind).toBe('switched');
+    if (result.kind !== 'switched') return;
+    expect(result.previous).toEqual(openTask2.entry);
+    expect(result.rows).toEqual([
+      {
+        type: 'entry',
+        entry: { start, end: null, minutes: null, noteLink: 'タスク3', autoSwitched: false },
+      },
+      openTask1,
+      {
+        type: 'entry',
+        entry: { ...openTask2.entry, end: start, minutes: 30, autoSwitched: true },
+      },
+    ]);
+  });
 });
 
 describe('findNewestOpenEntryIndex / countOpenEntries', () => {
@@ -633,8 +655,28 @@ describe('findNewestOpenEntryIndex / countOpenEntries', () => {
     },
   ];
 
-  it('未終了行が複数ある場合、最も上（先頭に近い）行のインデックスを返す', () => {
-    expect(findNewestOpenEntryIndex(entries)).toBe(1);
+  it('未終了行が複数ある場合、開始時刻が最も新しい行のインデックスを返す', () => {
+    expect(findNewestOpenEntryIndex(entries)).toBe(2);
+  });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻の大小で判定する', () => {
+    const ascending: TimeLogEntry[] = [
+      {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク古い',
+        autoSwitched: false,
+      },
+      {
+        start: '2026-08-09 11:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク新しい',
+        autoSwitched: false,
+      },
+    ];
+    expect(findNewestOpenEntryIndex(ascending)).toBe(1);
   });
 
   it('未終了行の件数を数える（重複検知用）', () => {
@@ -717,6 +759,43 @@ describe('closeNewestOpenRow', () => {
       },
     ];
     expect(closeNewestOpenRow(rows, '2026-08-09 10:00', false)).toEqual(rows);
+  });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻が最も新しい行を閉じる', () => {
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク古い',
+          autoSwitched: false,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク新しい',
+          autoSwitched: false,
+        },
+      },
+    ];
+    const closed = closeNewestOpenRow(rows, '2026-08-09 10:30', false);
+    expect(closed[0]).toEqual(rows[0]);
+    expect(closed[1]).toEqual({
+      type: 'entry',
+      entry: {
+        start: '2026-08-09 10:00',
+        end: '2026-08-09 10:30',
+        minutes: 30,
+        noteLink: 'タスク新しい',
+        autoSwitched: false,
+      },
+    });
   });
 });
 
@@ -1141,6 +1220,64 @@ describe('undoLastAction', () => {
         undone.rows.filter((row) => row.type === 'entry' && row.entry.end === null),
       ).toHaveLength(2);
     }
+  });
+
+  it('配列上の位置と開始時刻の順位が逆（並べ替え未実施の昇順ログ）でも、開始時刻が最も新しい行を対象にする（基準58）', () => {
+    // 配列上は最下部（タスク2、10:00開始）が、開始時刻では最も新しい。
+    const rows: LogRow[] = [
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 09:00',
+          end: '2026-08-09 10:00',
+          minutes: 60,
+          noteLink: 'タスク1',
+          autoSwitched: true,
+        },
+      },
+      {
+        type: 'entry',
+        entry: {
+          start: '2026-08-09 10:00',
+          end: null,
+          minutes: null,
+          noteLink: 'タスク2',
+          autoSwitched: false,
+        },
+      },
+    ];
+
+    const undone = undoLastAction(rows);
+
+    expect(undone).toEqual({
+      kind: 'removed',
+      rows: [
+        {
+          type: 'entry',
+          entry: {
+            start: '2026-08-09 09:00',
+            end: null,
+            minutes: null,
+            noteLink: 'タスク1',
+            autoSwitched: false,
+          },
+        },
+      ],
+      entry: {
+        start: '2026-08-09 10:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク2',
+        autoSwitched: false,
+      },
+      reopened: {
+        start: '2026-08-09 09:00',
+        end: null,
+        minutes: null,
+        noteLink: 'タスク1',
+        autoSwitched: false,
+      },
+    });
   });
 });
 
