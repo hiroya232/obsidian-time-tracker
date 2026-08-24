@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# CoDD: post-commit フック（検知専用・非ブロッキング）。
-#
-# 直前のコミットで変更されたファイルに対し、影響を受ける設計書を検知して
-# 表示する。書き込み・AI呼び出しは発生しない（--update無し）。
-#
-# `codd propagate` の前に `codd scan` で依存グラフを最新化する。これが
-# 古いままだと depends_on/depended_by 経由の doc→doc検知（例:
-# requirements.md変更→spec.mdへの波及）が機能しない（src/変更→
-# docs/spec.mdの検知は modules frontmatter 経由でscan非依存だが、doc→doc は
-# グラフ依存。詳細は AGENTS.md「codd-dev による整合性チェック」）。
-# scan自体の失敗でこのフックが止まらないよう非ブロッキングにする。
-#
-# `codd propagate-from` ではなく `codd propagate --diff` を使う。前者は
-# DAG構築（impacted_nodes算出）のみで `modules` frontmatterによる
-# コード→設計書写像を一切見ないため、本来検知したいはずの
-# 「src/変更→docs/spec.md」を拾えない（PRレビュー指摘）。また `--diff` は
-# git本体に差分検出を委ねるため、対象ファイルを自前で列挙する必要がなく
-# `head -20` truncationの問題も無い（同梱レシピ
-# codd/hooks/recipes/git_post_commit.sh はこの2点を踏んでいた）。
+# CoDD: post-commit フック（検知のみ・非ブロッキング）。
+# 設計意図は AGENTS.md「codd-dev による整合性チェック」を参照。
 set -euo pipefail
 
 command -v codd >/dev/null 2>&1 || exit 0
