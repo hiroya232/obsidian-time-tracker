@@ -4,7 +4,8 @@ codd:
   type: requirement
   modules: []
   depends_on: []
-  depended_by: ["design:obsidian-time-tracker"]
+  depended_by:
+    - id: "design:obsidian-time-tracker"
 ---
 
 # 要件定義

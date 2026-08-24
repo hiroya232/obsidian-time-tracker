@@ -8,8 +8,15 @@
 #      ロジック本体は codd-dev 同梱の `codd hooks run-pre-commit` に委譲する
 #      （codd/hooks/__init__.py: run_pre_commit）。
 #   2) 影響通知（非ブロッキング）: ステージされた変更が影響する設計書を
-#      `codd propagate-from --dry-run` で検知して表示するだけ。書き込み・
-#      AI呼び出しは発生しない。失敗してもコミットは止めない。
+#      `codd propagate --diff --cached`（--update無し）で検知して表示するだけ。
+#      書き込み・AI呼び出しは発生しない。失敗してもコミットは止めない。
+#      `codd propagate-from` ではなく `codd propagate` を使うのは、前者が
+#      `modules` frontmatterによるコード→設計書写像を一切見ず（DAG構築のみ）、
+#      本来検知したいはずの「src/変更→docs/spec.md」を拾えないため
+#      （PRレビュー指摘）。`--diff --cached` は git 本体にそのまま渡る
+#      ため、ファイル一覧を自前で作って渡す必要がなく、20件超のステージも
+#      取りこぼさない（`head -20` truncationを踏んでいた旧実装の問題も
+#      同時に解消される）。
 #
 # codd-dev 公式の `codd hooks install` は使わない。.git/hooks/pre-commit を
 # venv内のパッケージファイルへの symlink にする実装のため、venv構成が変わる
@@ -32,13 +39,6 @@ fi
 codd hooks run-pre-commit --path "${project_root}"
 
 # 2) 影響通知（非ブロッキング）
-mapfile -t staged_files < <(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | head -20)
-if ((${#staged_files[@]} > 0)); then
-  cmd=(codd propagate-from --path "${project_root}" --source git_hook --dry-run)
-  for file in "${staged_files[@]}"; do
-    cmd+=(--files "${file}")
-  done
-  "${cmd[@]}" || true
-fi
+codd propagate --path "${project_root}" --diff --cached || true
 
 exit 0

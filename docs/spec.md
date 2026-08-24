@@ -3,7 +3,8 @@ codd:
   node_id: "design:obsidian-time-tracker"
   type: design
   modules: ["src"]
-  depends_on: ["req:obsidian-time-tracker"]
+  depends_on:
+    - id: "req:obsidian-time-tracker"
   depended_by: []
 ---
 

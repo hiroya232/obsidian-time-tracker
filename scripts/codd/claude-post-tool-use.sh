@@ -7,15 +7,18 @@
 #   - フック入力は環境変数 TOOL_INPUT ではなく stdin の JSON（現行仕様）
 #   - matcher の MultiEdit は現存しないツール名（Edit|Write のみで足りる）
 #   - python ではなく python3（Debian）
-#   - --dry-run を必ず付ける。付けないと propagate-from は内部で
-#     propagate（設計書をAIが書き換え）→ verify → fix（コードをAIが書き換え）
-#     → drift まで自動で走ってしまい、Issue #6 の「propagate は自動適用せず
-#     必ず差分レビューを経る」という運用と矛盾する
+#   - `codd propagate-from` ではなく `codd propagate --diff` を使う。前者は
+#     DAG構築（impacted_nodes算出）のみで `modules` frontmatterによる
+#     コード→設計書写像を一切見ないため、本来検知したいはずの
+#     「src/変更→docs/spec.md」を拾えない（PRレビュー指摘）
+#   - `--update` は付けない。付けると propagate が内部でAIを呼び、設計書を
+#     書き換えてしまい、Issue #6 の「propagate は自動適用せず必ず差分
+#     レビューを経る」という運用と矛盾する
 #
 # .claude/settings.json の PostToolUse（matcher: "Edit|Write"）から呼び出す
-# 想定。stdin から JSON を受け取り、編集されたファイルパスを取り出して
-# codd propagate-from --dry-run（書き込み・AI呼び出し無し、影響ドキュメント
-# の検知のみ）を実行する。
+# 想定。stdin から JSON を受け取り、編集されたファイルパスが docs/・src/
+# 配下のときだけ `codd propagate --diff HEAD`（作業ツリーの未コミット変更が
+# 対象。書き込み・AI呼び出し無し、影響ドキュメントの検知のみ）を実行する。
 set -euo pipefail
 
 command -v codd >/dev/null 2>&1 || exit 0
@@ -34,5 +37,5 @@ case "$file_path" in
   *) exit 0 ;;
 esac
 
-codd propagate-from --path "$project_dir" --source editor_hook --editor claude --dry-run --files "$file_path" || true
+codd propagate --path "$project_dir" --diff HEAD || true
 exit 0
