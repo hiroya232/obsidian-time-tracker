@@ -1,8 +1,4 @@
-# CoDD プロジェクト設定
-#
-# 導入経緯・運用ルールは AGENTS.md「codd-dev による整合性チェック」を参照。
-# 使ってよいコマンドは scan / impact / propagate（--update なし）/ validate のみ。
-# ai_command はここでは意図的に無効化している（下記参照）。
+# CoDD プロジェクト設定。運用ルールは AGENTS.md「codd-dev による整合性チェック」を参照。
 
 version: '0.1.0'
 codd_required_version: null
@@ -14,37 +10,24 @@ project:
   frameworks: []
 
 # AI生成コマンド（generate/restore/plan/implement、propagate --update 等）は
-# このリポジトリでのスコープ外（Issue #6 参照）。誤って呼び出しても実際に
-# claude を起動して書き換えが走らないよう、存在しない/常に失敗するコマンドに
-# 固定する。scan / impact / validate / propagate（--update なし）は AI を
-# 呼ばないため、この設定の影響を受けない。
+# スコープ外（Issue #6）。誤って呼び出しても実際にAIが起動しないよう常に
+# 失敗するコマンドに固定する。
 ai_command: 'false'
 
 coding_principles: null
 
 scan:
   source_dirs:
-    # "src/" は書かず "." のみにする。このリポジトリの src/ はサブディレクトリ
-    # を持たないフラット構成のため（src/main.ts, src/log.ts, ... が直下に
-    # 並ぶ）、"." を加えて src/ 直下の各ファイルが第1階層＝モジュールとして
-    # 扱われるようにする（モジュール名は "src" 一本になる）。
-    # source_dirs=["src/"] のみだと codd propagate のモジュール写像
-    # （`src/<何か>/...` の1階層目を取り出す実装）が一致対象を取り出せず、
-    # コード変更が常に「影響ドキュメントなし」になる。
-    # 併記すると "." が "src/" の中身を再度歩くため import エッジが
-    # 重複する（同じ import が2件計上される、PRレビュー指摘）。"." だけで
-    # src/ 配下も含めて歩けるため、"src/" は書かない。
+    # "." のみにする（"src/" は書かない）。モジュール名は source_dirs から
+    # 見た第1階層で決まるため "src/" 単独だとモジュール名を取り出せず、
+    # "." と併記すると src/ 配下が二重に歩かれ import エッジが重複する。
     - '.'
   test_dirs: []
   doc_dirs:
     - 'docs/'
   config_files: []
-  # fnmatch ベースのマッチング（scanner.py の _match_glob）のため "**" は
-  # 素朴な "*" と同義で / も跨ぐが、先頭の "**/" は直前に "/" があることを
-  # 要求してしまい、リポジトリ直下（例: "node_modules/foo.ts"、間に "/" が
-  # 無い）にはマッチしない。source_dirs に "." を含めている（下記コメント
-  # 参照）ため、直下ディレクトリはトップレベル形式（"<dir>/**"）を必ず
-  # 併記する。ネスト形式（"**/<dir>/**"）は将来直下以外に出現した場合の保険。
+  # fnmatch の "**/" は直前に "/" があることを要求するため、直下ディレクトリ
+  # には素の "<dir>/**" も併記する（"**/<dir>/**" だけでは直下にマッチしない）。
   exclude:
     - 'node_modules/**'
     - '**/node_modules/**'

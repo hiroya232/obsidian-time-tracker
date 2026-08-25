@@ -58,14 +58,10 @@ RUN npm install -g @openai/codex && codex --version
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
 
-# uv (Python パッケージマネージャ) — codd-dev（PyPI配布、Python製）の導入に使用。
-# node ユーザとして ~/.local/bin にインストールする（上の ENV PATH で解決済み）。
-# Debian trixie は PEP 668（externally-managed-environment）のため素の pip は使えない。
+# uv (Python パッケージマネージャ) — codd-dev（PyPI配布）の導入に使用。
+# Debian trixie は PEP 668 のため素の pip は使えない。
 RUN curl -fsSL https://astral.sh/uv/install.sh | sh && uv --version
 
-# codd-dev — 実装とドキュメントの乖離を検知する整合性チェックツール（Issue #6）。
-# 1日に複数回リリースされるほど更新頻度が高いため、`npm パッケージ（0.x系）`
-# と同じ方針（tech-stack.md 5）でバージョンを完全固定する。3.37.0 は
-# 2026-07-12時点の最新版で、既知の重大バグ（frontmatterのdepends_on/
-# depended_byがnullだとscanがクラッシュする件、上流issue #33）の修正を含む。
+# codd-dev — 実装とドキュメントの乖離検知ツール（Issue #6）。バージョンは
+# tech-stack.md 5.4 の完全固定方針に従う。
 RUN uv tool install codd-dev==3.37.0 && codd version

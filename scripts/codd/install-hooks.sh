@@ -1,25 +1,16 @@
 #!/usr/bin/env bash
 # scripts/codd/ 配下のフックを配置する。
 #
-#   - git hooks ディレクトリへ pre-commit・post-commit をコピー配置する
-#     （symlinkにしない。codd-dev 公式の `codd hooks install` はvenv内の
-#     パッケージファイルへの symlinkを張る実装のため、venv構成が変わると
-#     壊れる。scripts/codd/ 配下はGit管理下の実体なので、コピーの方が
-#     構成に依存せず安定する）。hooks ディレクトリは `.git/hooks` を
-#     決め打ちせず `git rev-parse --git-path hooks` で解決する。
-#     AGENTS.md の worktree 運用（`.wt/<name>`）では `.git` がディレクトリ
-#     ではなく `gitdir: ...` を指すファイルになるため、決め打ちだと
-#     `mkdir -p .git/hooks` が失敗しフック配置全体が止まる（PRレビュー指摘）。
-#     `core.hooksPath` が設定されている場合にも正しく解決できる
-#   - .claude/settings.json（無ければ作成、あればマージ）に PostToolUse
-#     エントリを追加する。.claude/ はこのリポジトリでは非追跡
-#     （.gitignore 参照）のため、各自の環境でこのスクリプトを実行して
-#     配置する。worktree では `.claude/` はディレクトリごとに独立している
-#     ため、worktree ごとに個別実行する必要がある
+#   - git hooks はコピー配置（symlinkにしない）。`codd hooks install` は
+#     venv内のパッケージファイルへsymlinkを張るため venv構成変更で壊れる。
+#     hooks ディレクトリは `.git/hooks` を決め打ちせず
+#     `git rev-parse --git-path hooks` で解決する（worktree・
+#     core.hooksPath 設定時にも対応するため）
+#   - .claude/settings.json（Git非追跡）へ PostToolUse エントリを追加する。
+#     worktree では独立しているため worktree ごとに個別実行が必要
 #
 # 使い方: リポジトリルート、または `.wt/<name>` worktree 内で
 # `bash scripts/codd/install-hooks.sh`
-# 詳細は AGENTS.md「codd-dev による整合性チェック」を参照。
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -27,7 +18,7 @@ cd "${repo_root}"
 
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq が必要です" >&2; exit 1; }
 
-# --- git hooks（コピー配置。既存の非CoDDフックは上書きしない） ---
+# --- git hooks（既存の非CoDDフックは上書きしない） ---
 hooks_dir="$(git rev-parse --git-path hooks)"
 mkdir -p "${hooks_dir}"
 for hook in pre-commit post-commit; do

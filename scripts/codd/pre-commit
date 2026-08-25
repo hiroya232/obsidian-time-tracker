@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
-# CoDD: pre-commit フック。
-#
-# 2段構成:
-#   1) 構造チェック（ブロッキング）: ステージされた docs/ 配下の .md に
-#      frontmatter が無ければコミットを止める。続けて codd validate を実行し、
-#      ERROR があればコミットを止める（WARNING は通す）。
-#      ロジック本体は codd-dev 同梱の `codd hooks run-pre-commit` に委譲する
-#      （codd/hooks/__init__.py: run_pre_commit）。
-#   2) 影響通知（非ブロッキング）: ステージされた変更が影響する設計書を
-#      `codd propagate --diff --cached`（--update無し）で検知して表示するだけ。
-#      書き込み・AI呼び出しは発生しない。失敗してもコミットは止めない。
-#      `codd propagate-from` ではなく `codd propagate` を使うのは、前者が
-#      `modules` frontmatterによるコード→設計書写像を一切見ず（DAG構築のみ）、
-#      本来検知したいはずの「src/変更→docs/spec.md」を拾えないため
-#      （PRレビュー指摘）。`--diff --cached` は git 本体にそのまま渡る
-#      ため、ファイル一覧を自前で作って渡す必要がなく、20件超のステージも
-#      取りこぼさない（`head -20` truncationを踏んでいた旧実装の問題も
-#      同時に解消される）。
-#
-# codd-dev 公式の `codd hooks install` は使わない。.git/hooks/pre-commit を
-# venv内のパッケージファイルへの symlink にする実装のため、venv構成が変わる
-# と壊れる。代わりにこのスクリプトを Git 管理下に置き、install-hooks.sh で
-# 「コピー」配置する（詳細は AGENTS.md「codd-dev による整合性チェック」）。
+# CoDD: pre-commit フック。3段構成（設計意図は AGENTS.md「codd-dev による
+# 整合性チェック」を参照）。
 set -euo pipefail
 
 if ! command -v codd >/dev/null 2>&1; then
@@ -35,10 +14,13 @@ if [[ -z "${project_root}" ]]; then
   exit 1
 fi
 
-# 1) 構造チェック（ブロッキング）
+# 1) グラフ更新（非ブロッキング）
+codd scan --path "${project_root}" || true
+
+# 2) 構造チェック（ブロッキング）: frontmatter必須ゲート + codd validate
 codd hooks run-pre-commit --path "${project_root}"
 
-# 2) 影響通知（非ブロッキング）
+# 3) 影響通知（非ブロッキング）
 codd propagate --path "${project_root}" --diff --cached || true
 
 exit 0
