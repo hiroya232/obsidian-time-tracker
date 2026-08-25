@@ -13,6 +13,8 @@ apm_modules/
 .github/agents/
 .github/hooks/
 .github/instructions/
+.github/prompts/
+.github/skills/
 
 # obsidian-time-tracker build artifacts
 dist/

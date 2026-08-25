@@ -1,11 +1,11 @@
 lockfile_version: '1'
-generated_at: '2026-08-18T13:49:10.599549+00:00'
+generated_at: '2026-08-25T11:00:47.186594+00:00'
 apm_version: 0.28.0
 dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: 56ddf0f703007fbf7bda58a9edd79ceb4a19344c
+  resolved_commit: 07e46b2806599f62174ec1fba2894109ac2216f7
   version: 1.1.0
   virtual_path: plugins/core
   is_virtual: true
@@ -41,6 +41,7 @@ dependencies:
   - .github/agents/fact-verifier.agent.md
   - .github/agents/plan-critic.agent.md
   - .github/agents/research-planner.agent.md
+  - .github/instructions/base.instructions.md
   deployed_file_hashes:
     .agents/skills/collect-doc-links/SKILL.md: sha256:4d13475ed1f02baddd1b80ab1f1599648544dd6a975167f1824ac052808d4011
     .agents/skills/collect-doc-links/collect-doc-links.py: sha256:cf2ce5ddaf32601c831ca48eac0904dec3a300e1f648dff5644f7297dc080d1a
@@ -64,39 +65,22 @@ dependencies:
     .github/agents/fact-verifier.agent.md: sha256:018ca5075c821d13ae6e99c4a682175768b789334b5f2fdb78e70df38b6b6ddc
     .github/agents/plan-critic.agent.md: sha256:a98319e4f3b40076dc0ef0e838009b9dbd227abefd54dadbbbca29c4c91d1654
     .github/agents/research-planner.agent.md: sha256:9c74a56a1eb068d921b901948b644520f5cb3ea22be51d0d87530d4a8695f580
-  content_hash: sha256:235c3e26d2c222a4efe940ec1a841ba2ba43d6eb21ca4f8b50a0d4f09569d143
+    .github/instructions/base.instructions.md: sha256:68766011fa0711949869f29c137cc409cabda82fe53cb82f46fa378d4d718d72
+  content_hash: sha256:a8fee58d949341c4a6bddcc6add6fe07ecc93d53626b5307c08ef3aaf73ee340
   declared_license: UNLICENSED
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: 56ddf0f703007fbf7bda58a9edd79ceb4a19344c
-  version: 5.1.0
+  resolved_commit: 07e46b2806599f62174ec1fba2894109ac2216f7
+  version: 6.0.0
   virtual_path: plugins/dev
   is_virtual: true
   package_type: apm_package
   deployed_files:
-  - .agents/skills/commit
-  - .agents/skills/commit/SKILL.md
-  - .agents/skills/docker
-  - .agents/skills/docker/SKILL.md
-  - .agents/skills/docker/references/templates.md
-  - .agents/skills/dotenvx
-  - .agents/skills/dotenvx/SKILL.md
-  - .agents/skills/git-worktree
-  - .agents/skills/git-worktree/SKILL.md
   - .agents/skills/release-apm-plugin
   - .agents/skills/release-apm-plugin/SKILL.md
   - .agents/skills/release-apm-plugin/agents/openai.yaml
   - .agents/skills/release-apm-plugin/scripts/check-release-tag.sh
-  - .agents/skills/review-loop
-  - .agents/skills/review-loop/SKILL.md
-  - .agents/skills/review-loop/scripts/lib/review-loop-receipt.sh
-  - .agents/skills/review-loop/scripts/receipt-is-current.sh
-  - .agents/skills/review-loop/scripts/run-confirmation.sh
-  - .agents/skills/review-loop/scripts/write-receipt.sh
-  - .agents/skills/review-loop/scripts/write-scope.sh
-  - .agents/skills/sync-projects
-  - .agents/skills/sync-projects/SKILL.md
   - .agents/skills/test-apm-plugin
   - .agents/skills/test-apm-plugin/SKILL.md
   - .agents/skills/test-apm-plugin/agents/openai.yaml
@@ -126,57 +110,25 @@ dependencies:
   - .claude/skills/git-worktree/SKILL.md
   - .claude/skills/review-loop
   - .claude/skills/review-loop/SKILL.md
+  - .claude/skills/review-loop/scripts/lib/review-loop-codex.sh
   - .claude/skills/review-loop/scripts/lib/review-loop-receipt.sh
   - .claude/skills/review-loop/scripts/receipt-is-current.sh
   - .claude/skills/review-loop/scripts/run-confirmation.sh
+  - .claude/skills/review-loop/scripts/run-primary.sh
   - .claude/skills/review-loop/scripts/write-receipt.sh
   - .claude/skills/review-loop/scripts/write-scope.sh
   - .claude/skills/sync-projects
   - .claude/skills/sync-projects/SKILL.md
-  - .codex/agents/code-reviewer.toml
-  - .codex/agents/debugger.toml
-  - .codex/agents/tester.toml
-  - .codex/agents/web-researcher.toml
-  - .codex/hooks/dev/.apm/hooks/scripts/auto-review-gate.sh
-  - .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
-  - .codex/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh
-  - .codex/hooks/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh
-  - .codex/hooks/dev/.apm/hooks/scripts/review-check.sh
-  - .codex/hooks/dev/.apm/hooks/scripts/scan-injection.sh
-  - .github/agents/code-reviewer.agent.md
-  - .github/agents/debugger.agent.md
-  - .github/agents/tester.agent.md
-  - .github/agents/web-researcher.agent.md
-  - .github/hooks/dev-hooks.json
-  - .github/hooks/scripts/dev/.apm/hooks/scripts/auto-review-gate.sh
-  - .github/hooks/scripts/dev/.apm/hooks/scripts/block-dangerous-commands.sh
-  - .github/hooks/scripts/dev/.apm/hooks/scripts/lib/hook-target.sh
-  - .github/hooks/scripts/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh
-  - .github/hooks/scripts/dev/.apm/hooks/scripts/review-check.sh
-  - .github/hooks/scripts/dev/.apm/hooks/scripts/scan-injection.sh
-  - .github/instructions/base.instructions.md
   deployed_file_hashes:
-    .agents/skills/commit/SKILL.md: sha256:2fa8b4a1cbd0beac36e5185ec9da3fb4674c71eaa8b9fa3f4e066c3c23da9638
-    .agents/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
-    .agents/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
-    .agents/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
-    .agents/skills/git-worktree/SKILL.md: sha256:01f40a797bfd61c0c33d07e08fdc3d1e3c864b2d6bd69aadd8f712f03c372275
     .agents/skills/release-apm-plugin/SKILL.md: sha256:ab207508e7b5f8522c7bea8cd100f599fd0abc328f8c32bfd18350729dd41420
     .agents/skills/release-apm-plugin/agents/openai.yaml: sha256:a29a951f66b92e0f15115ffbb9327e9bad5fe4c4b8cbdb5ace90d234816e238e
     .agents/skills/release-apm-plugin/scripts/check-release-tag.sh: sha256:fa98ee989d28110e9239bce997aa4a201a647a61ca957a9e4a23719a0aa29150
-    .agents/skills/review-loop/SKILL.md: sha256:ba3bb2528717a88a1e01cd0fe8b162115cee2e4d16a617dd7cef6d01428c2d8c
-    .agents/skills/review-loop/scripts/lib/review-loop-receipt.sh: sha256:6dafecb9fb5bce3f40aa49d48f6d0c20deed65b4c056681451eac1f09273d5ee
-    .agents/skills/review-loop/scripts/receipt-is-current.sh: sha256:b4ce4dfa9361d4b30ba0bae9ac50a625be4b26e243dfe4cef555d33544dc90bd
-    .agents/skills/review-loop/scripts/run-confirmation.sh: sha256:63e1d581594e1aac27b3f66b8828d1b131ce316ff53c347f37d1a85c03b1060b
-    .agents/skills/review-loop/scripts/write-receipt.sh: sha256:97843be4f14f86041b61b5967f3f5bfb3325941420a58d76f0f1a4569d8a1a6f
-    .agents/skills/review-loop/scripts/write-scope.sh: sha256:29ebfbd6a7695374a79f283d823d9c6ea6750568184590043499ec38b5b012ec
-    .agents/skills/sync-projects/SKILL.md: sha256:b1cd4661c835909e5ab42ffccca64a695b9159d4c96d992b3bc05c18f069a7ed
     .agents/skills/test-apm-plugin/SKILL.md: sha256:79af95d78cf964502de288e7df9887e400faaa5b19605dce84e8b20158dd6ed2
     .agents/skills/test-apm-plugin/agents/openai.yaml: sha256:d5769032d1c9048f06ed76a9d0f568782409956fc1664fb28826c804e8bd047f
     .agents/skills/test-apm-plugin/scripts/check-version-sync.sh: sha256:bf868ab1dba7d256d5227fbbc6992be0d841f4cb9d5aca081d3ee4a6a243766b
     .agents/skills/test-apm-plugin/scripts/run-smoke-test.sh: sha256:bc973e57d4ac2cb5e8b80a4becee128996308fa7500bb988f8b62ad65796851d
     .agents/skills/upstream-apm-plugin/SKILL.md: sha256:368bcb61aac05796452f1981e6b39c5cf522fc04d1c671602cd7aa119dcd2f2a
-    .claude/agents/code-reviewer.md: sha256:3c6b023f95f5f7d989e681074b618c62674041aef47bc87f3c7f000b57b9def1
+    .claude/agents/code-reviewer.md: sha256:2abb9009396fe8b9eeb0bd9c355529321534c99298906e85787850610ddb8f7f
     .claude/agents/debugger.md: sha256:2f9d23f965be8d5cdbc5adb7b72cdd112281fe57e2eda9b58be6d66a8e8fa703
     .claude/agents/tester.md: sha256:b020da3d6e50949a74d09fc92b520913e7bad478fa25e0c49564436044fa10e2
     .claude/agents/web-researcher.md: sha256:1d54a09c51022825836f571abb956d33799b5f5199fc456a883165acc4f6c221
@@ -184,44 +136,24 @@ dependencies:
     .claude/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:47353bfb6c081cd2ed3fd4defd650981f432f93e66d30ff0c9e0594bf18763dc
     .claude/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:39667b96edcebaa836e3775e86acc4708da67029ccbdc1eda5f6648bc40a8661
     .claude/hooks/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh: sha256:b73faf4c505c20f0b25a6bf143993fd224fa90c2bd0fa4d95d0ee5157a3aef6f
-    .claude/hooks/dev/.apm/hooks/scripts/review-check.sh: sha256:a7d90c06a1d2684785a297f794e0b58e317e03d9e1336dc1f41b7eb3dac18215
+    .claude/hooks/dev/.apm/hooks/scripts/review-check.sh: sha256:38c2369a0d151bb117664b8ed106faf4b0ee6745462502140f68c674972540a0
     .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-    .claude/rules/base.md: sha256:0dea6d467b2c0951b1a6e005fb144cd52e7c377b96dd4459d9e732c94b46c7bd
-    .claude/skills/commit/SKILL.md: sha256:2fa8b4a1cbd0beac36e5185ec9da3fb4674c71eaa8b9fa3f4e066c3c23da9638
+    .claude/rules/base.md: sha256:54fbd2038166cd2998e915559f38ab787365f21e12a18568ad843770f618c541
+    .claude/skills/commit/SKILL.md: sha256:f2c730f172e5bad31e81e1c5f209e5de39395e2d57fa3cf0008f073c9b8447ff
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .claude/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
-    .claude/skills/git-worktree/SKILL.md: sha256:01f40a797bfd61c0c33d07e08fdc3d1e3c864b2d6bd69aadd8f712f03c372275
-    .claude/skills/review-loop/SKILL.md: sha256:ba3bb2528717a88a1e01cd0fe8b162115cee2e4d16a617dd7cef6d01428c2d8c
+    .claude/skills/git-worktree/SKILL.md: sha256:13199a9cbde812a55df40fc54706990c9b0ba3e59fbb69ec620ea082aa1651e8
+    .claude/skills/review-loop/SKILL.md: sha256:bc8a41db33070284db714a96f7f472bfe054f91d3fde0772a8dddbb50b144bca
+    .claude/skills/review-loop/scripts/lib/review-loop-codex.sh: sha256:73245fa09747236b363ca9b8c9934e5cfc9933563bbbf6a851d602e579292afb
     .claude/skills/review-loop/scripts/lib/review-loop-receipt.sh: sha256:6dafecb9fb5bce3f40aa49d48f6d0c20deed65b4c056681451eac1f09273d5ee
     .claude/skills/review-loop/scripts/receipt-is-current.sh: sha256:b4ce4dfa9361d4b30ba0bae9ac50a625be4b26e243dfe4cef555d33544dc90bd
-    .claude/skills/review-loop/scripts/run-confirmation.sh: sha256:63e1d581594e1aac27b3f66b8828d1b131ce316ff53c347f37d1a85c03b1060b
+    .claude/skills/review-loop/scripts/run-confirmation.sh: sha256:61ab1d43d911afce561aada61ffbac659691c97342f8443a65bdfa745e1a5301
+    .claude/skills/review-loop/scripts/run-primary.sh: sha256:d6126a32edbfa32728c0e2342034ad8a3aa615c1106e48831d07f477dafdfe2d
     .claude/skills/review-loop/scripts/write-receipt.sh: sha256:97843be4f14f86041b61b5967f3f5bfb3325941420a58d76f0f1a4569d8a1a6f
     .claude/skills/review-loop/scripts/write-scope.sh: sha256:29ebfbd6a7695374a79f283d823d9c6ea6750568184590043499ec38b5b012ec
-    .claude/skills/sync-projects/SKILL.md: sha256:b1cd4661c835909e5ab42ffccca64a695b9159d4c96d992b3bc05c18f069a7ed
-    .codex/agents/code-reviewer.toml: sha256:8370bd43252ed8d05c3ca743b2c37696b552593fd9786cefec130b10f2d16b38
-    .codex/agents/debugger.toml: sha256:0b68c43e2318ec8423b38dba6f81cfa635595f9ef7bc5a7bde4985bf0aa82c76
-    .codex/agents/tester.toml: sha256:33c4ceac1b60ed858fb08682b4fcc0e93374c4063571f62e0ac563045b604676
-    .codex/agents/web-researcher.toml: sha256:a606d4e82272599409ecc737acc958e7836aa7e6563e4b339a72438f2a1a8ab5
-    .codex/hooks/dev/.apm/hooks/scripts/auto-review-gate.sh: sha256:3a084eb40ac574c8760e2070d1bd0dc968abbb95993dd39c3a4f74c77c7abe9a
-    .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:47353bfb6c081cd2ed3fd4defd650981f432f93e66d30ff0c9e0594bf18763dc
-    .codex/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:39667b96edcebaa836e3775e86acc4708da67029ccbdc1eda5f6648bc40a8661
-    .codex/hooks/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh: sha256:b73faf4c505c20f0b25a6bf143993fd224fa90c2bd0fa4d95d0ee5157a3aef6f
-    .codex/hooks/dev/.apm/hooks/scripts/review-check.sh: sha256:a7d90c06a1d2684785a297f794e0b58e317e03d9e1336dc1f41b7eb3dac18215
-    .codex/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-    .github/agents/code-reviewer.agent.md: sha256:3c6b023f95f5f7d989e681074b618c62674041aef47bc87f3c7f000b57b9def1
-    .github/agents/debugger.agent.md: sha256:2f9d23f965be8d5cdbc5adb7b72cdd112281fe57e2eda9b58be6d66a8e8fa703
-    .github/agents/tester.agent.md: sha256:b020da3d6e50949a74d09fc92b520913e7bad478fa25e0c49564436044fa10e2
-    .github/agents/web-researcher.agent.md: sha256:1d54a09c51022825836f571abb956d33799b5f5199fc456a883165acc4f6c221
-    .github/hooks/dev-hooks.json: sha256:968cd1ed6efa6d0deb9ec37a7e9097fd6b7640399cbbf53062c826ad1ae2d34b
-    .github/hooks/scripts/dev/.apm/hooks/scripts/auto-review-gate.sh: sha256:3a084eb40ac574c8760e2070d1bd0dc968abbb95993dd39c3a4f74c77c7abe9a
-    .github/hooks/scripts/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:47353bfb6c081cd2ed3fd4defd650981f432f93e66d30ff0c9e0594bf18763dc
-    .github/hooks/scripts/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:39667b96edcebaa836e3775e86acc4708da67029ccbdc1eda5f6648bc40a8661
-    .github/hooks/scripts/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh: sha256:b73faf4c505c20f0b25a6bf143993fd224fa90c2bd0fa4d95d0ee5157a3aef6f
-    .github/hooks/scripts/dev/.apm/hooks/scripts/review-check.sh: sha256:a7d90c06a1d2684785a297f794e0b58e317e03d9e1336dc1f41b7eb3dac18215
-    .github/hooks/scripts/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-    .github/instructions/base.instructions.md: sha256:c642c529706d788b5d6020623ff07750e8a21b930015cb0cef11161248d903f3
-  content_hash: sha256:d972c757a619efac08d8c4fcc52345dbcf689ed7a070feea86a607d91f3e143f
+    .claude/skills/sync-projects/SKILL.md: sha256:9d3e81d35df13670428744d6440133a25e7291adaf090b0055814a1d32218e15
+  content_hash: sha256:9415bee871b2e996182f703bfaa45da9c72dbcf952e65a17806ce81a70d0fa6b
   declared_license: UNLICENSED
 deployments:
 - kind: project-relative
@@ -331,7 +263,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:3c6b023f95f5f7d989e681074b618c62674041aef47bc87f3c7f000b57b9def1
+  content_hash: sha256:2abb9009396fe8b9eeb0bd9c355529321534c99298906e85787850610ddb8f7f
 - kind: project-relative
   target: claude
   value: .claude/agents/debugger.md
@@ -439,7 +371,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:a7d90c06a1d2684785a297f794e0b58e317e03d9e1336dc1f41b7eb3dac18215
+  content_hash: sha256:38c2369a0d151bb117664b8ed106faf4b0ee6745462502140f68c674972540a0
 - kind: project-relative
   target: claude
   value: .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh
@@ -457,7 +389,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:0dea6d467b2c0951b1a6e005fb144cd52e7c377b96dd4459d9e732c94b46c7bd
+  content_hash: sha256:54fbd2038166cd2998e915559f38ab787365f21e12a18568ad843770f618c541
 - kind: project-relative
   target: claude
   value: .claude/skills/collect-doc-links
@@ -502,7 +434,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:2fa8b4a1cbd0beac36e5185ec9da3fb4674c71eaa8b9fa3f4e066c3c23da9638
+  content_hash: sha256:f2c730f172e5bad31e81e1c5f209e5de39395e2d57fa3cf0008f073c9b8447ff
 - kind: project-relative
   target: claude
   value: .claude/skills/deep-research
@@ -583,7 +515,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:01f40a797bfd61c0c33d07e08fdc3d1e3c864b2d6bd69aadd8f712f03c372275
+  content_hash: sha256:13199a9cbde812a55df40fc54706990c9b0ba3e59fbb69ec620ea082aa1651e8
 - kind: project-relative
   target: claude
   value: .claude/skills/proofread
@@ -637,7 +569,16 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:ba3bb2528717a88a1e01cd0fe8b162115cee2e4d16a617dd7cef6d01428c2d8c
+  content_hash: sha256:bc8a41db33070284db714a96f7f472bfe054f91d3fde0772a8dddbb50b144bca
+- kind: project-relative
+  target: claude
+  value: .claude/skills/review-loop/scripts/lib/review-loop-codex.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/dev
+  active_owner: hiroya232/agent-kit/plugins/dev
+  content_hash: sha256:73245fa09747236b363ca9b8c9934e5cfc9933563bbbf6a851d602e579292afb
 - kind: project-relative
   target: claude
   value: .claude/skills/review-loop/scripts/lib/review-loop-receipt.sh
@@ -664,7 +605,16 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:63e1d581594e1aac27b3f66b8828d1b131ce316ff53c347f37d1a85c03b1060b
+  content_hash: sha256:61ab1d43d911afce561aada61ffbac659691c97342f8443a65bdfa745e1a5301
+- kind: project-relative
+  target: claude
+  value: .claude/skills/review-loop/scripts/run-primary.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/dev
+  active_owner: hiroya232/agent-kit/plugins/dev
+  content_hash: sha256:d6126a32edbfa32728c0e2342034ad8a3aa615c1106e48831d07f477dafdfe2d
 - kind: project-relative
   target: claude
   value: .claude/skills/review-loop/scripts/write-receipt.sh
@@ -700,7 +650,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:b1cd4661c835909e5ab42ffccca64a695b9159d4c96d992b3bc05c18f069a7ed
+  content_hash: sha256:9d3e81d35df13670428744d6440133a25e7291adaf090b0055814a1d32218e15
 - kind: project-relative
   target: codex
   value: .agents/skills/collect-doc-links
@@ -730,24 +680,6 @@ deployments:
   content_hash: sha256:cf2ce5ddaf32601c831ca48eac0904dec3a300e1f648dff5644f7297dc080d1a
 - kind: project-relative
   target: codex
-  value: .agents/skills/commit
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: codex
-  value: .agents/skills/commit/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:2fa8b4a1cbd0beac36e5185ec9da3fb4674c71eaa8b9fa3f4e066c3c23da9638
-- kind: project-relative
-  target: codex
   value: .agents/skills/deep-research
   runtime: null
   scope: project
@@ -764,69 +696,6 @@ deployments:
   - hiroya232/agent-kit/plugins/core
   active_owner: hiroya232/agent-kit/plugins/core
   content_hash: sha256:815d0ba016e2a472410c109509081da78e80391aab8b268ff59b3abcb0d1ad70
-- kind: project-relative
-  target: codex
-  value: .agents/skills/docker
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: codex
-  value: .agents/skills/docker/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
-- kind: project-relative
-  target: codex
-  value: .agents/skills/docker/references/templates.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
-- kind: project-relative
-  target: codex
-  value: .agents/skills/dotenvx
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: codex
-  value: .agents/skills/dotenvx/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
-- kind: project-relative
-  target: codex
-  value: .agents/skills/git-worktree
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: codex
-  value: .agents/skills/git-worktree/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:01f40a797bfd61c0c33d07e08fdc3d1e3c864b2d6bd69aadd8f712f03c372275
 - kind: project-relative
   target: codex
   value: .agents/skills/proofread
@@ -865,105 +734,6 @@ deployments:
   content_hash: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
 - kind: project-relative
   target: codex
-  value: .agents/skills/review-loop
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: codex
-  value: .agents/skills/review-loop/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:ba3bb2528717a88a1e01cd0fe8b162115cee2e4d16a617dd7cef6d01428c2d8c
-- kind: project-relative
-  target: codex
-  value: .agents/skills/review-loop/scripts/lib/review-loop-receipt.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:6dafecb9fb5bce3f40aa49d48f6d0c20deed65b4c056681451eac1f09273d5ee
-- kind: project-relative
-  target: codex
-  value: .agents/skills/review-loop/scripts/receipt-is-current.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:b4ce4dfa9361d4b30ba0bae9ac50a625be4b26e243dfe4cef555d33544dc90bd
-- kind: project-relative
-  target: codex
-  value: .agents/skills/review-loop/scripts/run-confirmation.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:63e1d581594e1aac27b3f66b8828d1b131ce316ff53c347f37d1a85c03b1060b
-- kind: project-relative
-  target: codex
-  value: .agents/skills/review-loop/scripts/write-receipt.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:97843be4f14f86041b61b5967f3f5bfb3325941420a58d76f0f1a4569d8a1a6f
-- kind: project-relative
-  target: codex
-  value: .agents/skills/review-loop/scripts/write-scope.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:29ebfbd6a7695374a79f283d823d9c6ea6750568184590043499ec38b5b012ec
-- kind: project-relative
-  target: codex
-  value: .agents/skills/sync-projects
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: codex
-  value: .agents/skills/sync-projects/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:b1cd4661c835909e5ab42ffccca64a695b9159d4c96d992b3bc05c18f069a7ed
-- kind: project-relative
-  target: codex
-  value: .codex/agents/code-reviewer.toml
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:8370bd43252ed8d05c3ca743b2c37696b552593fd9786cefec130b10f2d16b38
-- kind: project-relative
-  target: codex
-  value: .codex/agents/debugger.toml
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:0b68c43e2318ec8423b38dba6f81cfa635595f9ef7bc5a7bde4985bf0aa82c76
-- kind: project-relative
-  target: codex
   value: .codex/agents/deep-research-worker.toml
   runtime: null
   scope: project
@@ -998,96 +768,6 @@ deployments:
   - hiroya232/agent-kit/plugins/core
   active_owner: hiroya232/agent-kit/plugins/core
   content_hash: sha256:fb0e74fde1757ef3c08bb198cef8a3738210a922185c861880ca119ce760685f
-- kind: project-relative
-  target: codex
-  value: .codex/agents/tester.toml
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:33c4ceac1b60ed858fb08682b4fcc0e93374c4063571f62e0ac563045b604676
-- kind: project-relative
-  target: codex
-  value: .codex/agents/web-researcher.toml
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:a606d4e82272599409ecc737acc958e7836aa7e6563e4b339a72438f2a1a8ab5
-- kind: project-relative
-  target: codex
-  value: .codex/hooks/dev/.apm/hooks/scripts/auto-review-gate.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:3a084eb40ac574c8760e2070d1bd0dc968abbb95993dd39c3a4f74c77c7abe9a
-- kind: project-relative
-  target: codex
-  value: .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:47353bfb6c081cd2ed3fd4defd650981f432f93e66d30ff0c9e0594bf18763dc
-- kind: project-relative
-  target: codex
-  value: .codex/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:39667b96edcebaa836e3775e86acc4708da67029ccbdc1eda5f6648bc40a8661
-- kind: project-relative
-  target: codex
-  value: .codex/hooks/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:b73faf4c505c20f0b25a6bf143993fd224fa90c2bd0fa4d95d0ee5157a3aef6f
-- kind: project-relative
-  target: codex
-  value: .codex/hooks/dev/.apm/hooks/scripts/review-check.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:a7d90c06a1d2684785a297f794e0b58e317e03d9e1336dc1f41b7eb3dac18215
-- kind: project-relative
-  target: codex
-  value: .codex/hooks/dev/.apm/hooks/scripts/scan-injection.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-- kind: project-relative
-  target: copilot
-  value: .github/agents/code-reviewer.agent.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:3c6b023f95f5f7d989e681074b618c62674041aef47bc87f3c7f000b57b9def1
-- kind: project-relative
-  target: copilot
-  value: .github/agents/debugger.agent.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:2f9d23f965be8d5cdbc5adb7b72cdd112281fe57e2eda9b58be6d66a8e8fa703
 - kind: project-relative
   target: copilot
   value: .github/agents/deep-research-worker.agent.md
@@ -1126,91 +806,10 @@ deployments:
   content_hash: sha256:9c74a56a1eb068d921b901948b644520f5cb3ea22be51d0d87530d4a8695f580
 - kind: project-relative
   target: copilot
-  value: .github/agents/tester.agent.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:b020da3d6e50949a74d09fc92b520913e7bad478fa25e0c49564436044fa10e2
-- kind: project-relative
-  target: copilot
-  value: .github/agents/web-researcher.agent.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:1d54a09c51022825836f571abb956d33799b5f5199fc456a883165acc4f6c221
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/dev-hooks.json
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:968cd1ed6efa6d0deb9ec37a7e9097fd6b7640399cbbf53062c826ad1ae2d34b
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/scripts/dev/.apm/hooks/scripts/auto-review-gate.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:3a084eb40ac574c8760e2070d1bd0dc968abbb95993dd39c3a4f74c77c7abe9a
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/scripts/dev/.apm/hooks/scripts/block-dangerous-commands.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:47353bfb6c081cd2ed3fd4defd650981f432f93e66d30ff0c9e0594bf18763dc
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/scripts/dev/.apm/hooks/scripts/lib/hook-target.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:39667b96edcebaa836e3775e86acc4708da67029ccbdc1eda5f6648bc40a8661
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/scripts/dev/.apm/hooks/scripts/lib/review-loop-receipt.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:b73faf4c505c20f0b25a6bf143993fd224fa90c2bd0fa4d95d0ee5157a3aef6f
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/scripts/dev/.apm/hooks/scripts/review-check.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:a7d90c06a1d2684785a297f794e0b58e317e03d9e1336dc1f41b7eb3dac18215
-- kind: project-relative
-  target: copilot
-  value: .github/hooks/scripts/dev/.apm/hooks/scripts/scan-injection.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-- kind: project-relative
-  target: copilot
   value: .github/instructions/base.instructions.md
   runtime: null
   scope: project
   owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:c642c529706d788b5d6020623ff07750e8a21b930015cb0cef11161248d903f3
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:68766011fa0711949869f29c137cc409cabda82fe53cb82f46fa378d4d718d72
