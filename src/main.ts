@@ -623,7 +623,7 @@ export default class TimeTrackerPlugin extends Plugin {
 
   /**
    * 再計算時の actual_workload・daily_minutes 同期。更新判定は metadataCache ではなく
-   * processFrontMatter のコールバック内で行う。移行直後や Sync 直後はキャッシュが
+   * processFrontMatter のコールバック内で行う。移行直後や他端末からの同期の反映直後はキャッシュが
    * ファイルの内容と一致しないことがあるため、キャッシュを根拠に更新を省略しない。
    * 2プロパティとも変更が無ければ processFrontMatter 自体を呼ばず、変更があれば
    * 1回の processFrontMatter で両方を書く（ノートを2回書かない）。
@@ -1332,7 +1332,7 @@ export default class TimeTrackerPlugin extends Plugin {
     const { file, content, rows } = await this.readLog();
     if (generation !== this.settingsGeneration) return;
     // 目印は監視イベント1回ぶんで使い切る。残したままにすると、手修正のあとエディタの取り消しや
-    // Sync で同じ内容へ戻ったときに自分の書き込みと誤認し、frontmatter が手修正時点の値のまま取り残される。
+    // 他端末からの同期で同じ内容へ戻ったときに自分の書き込みと誤認し、frontmatter が手修正時点の値のまま取り残される。
     // パスも突き合わせるのは、ログファイルのパス変更と競合し、変更前のパス宛ての書き込みが
     // 遅れて目印を立てた場合に、無関係な別ファイルの内容一致で誤判定しないようにするため。
     const lastWritten = this.lastWrittenLog;

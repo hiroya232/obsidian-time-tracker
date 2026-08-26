@@ -43,19 +43,21 @@
 
 ## 動作確認
 
-frontmatter を書き換えるプラグインのため、**必ず `vaults/dev` で確認 → バックアップ → main で `npm run build`（＝本番反映） → `vaults/prd` で最終確認、の順で進める**。
+frontmatter を書き換えるプラグインのため、**必ず `vaults/dev` で確認 → バックアップ → main で `npm run build` ＋ 本番反映 → `vaults/prd` で最終確認、の順で進める**（symlink 運用ではビルド＝即反映。コピー方式では rsync まで実行して反映。下記「本番反映のコピー方式（iPhone 対応）」）。
 
 | vault | 実体 | 用途 |
 | --- | --- | --- |
 | `vaults/dev/` | リポジトリ内の実ディレクトリ（Git管理外） | 受け入れ基準の一次確認 |
-| `vaults/prd/` | `~/obsidian` への絶対パスシンボリックリンク（Git管理外） | 最終確認・反映 |
+| `vaults/prd/` | `~/obsidian` への絶対パスシンボリックリンク（Git管理外）。`~/obsidian` 自体も iCloud 実体 `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/default`（Obsidian 公式の iCloud コンテナ）へのシンボリックリンク。`pwd -P` で実体パスに解決できる | 最終確認・反映 |
 
 本番 vault へは `daily_minutes`・0.25時間刻みを含めて導入済みで稼働中。
+本番 vault の同期は iCloud Drive（Obsidian Sync から移行済み）。iCloud 固有の制約と運用上の注意は [docs/requirements.md](docs/requirements.md) 5 と [docs/spec.md](docs/spec.md) 2.2 の ⚠️ を参照。
 ⚠️ `vaults/dev/` のダミーノート（`_Tasks/`）・実測ログ（`time-log.md`）は MVP 時点のまま更新していない。
 
-- ⚠️ **main の `dist/` は本番用成果物。** `npm run build` で即座に本番のプラグインが差し替わる。`npm run dev`（watch）は worktree ＋ `vaults/dev` の組み合わせでのみ使う
+- ⚠️ **main の `dist/` は本番用成果物。** prd が symlink 運用の間は `npm run build` で即座に本番のプラグインが差し替わる（コピー方式へ切替後は rsync 実行時に差し替わる。下記）。`npm run dev`（watch）は worktree ＋ `vaults/dev` の組み合わせでのみ使う
 - ⚠️ **`vaults/prd` はコンテナ内・worktree内では解決できない。** `~/obsidian` はコンテナのマウント範囲外。本番に触れる操作は main のワークツリー・macOSホストで行う
-- ⚠️ **`dist/data.json`（プラグイン設定）は dev/prd で共有される**（[docs/tech-stack.md](docs/tech-stack.md) 6.4）。片方の設定変更はもう片方にも効く
+- ⚠️ **`dist/data.json`（プラグイン設定）は dev と共有され、prd が symlink 運用の間は prd とも共有される**（[docs/tech-stack.md](docs/tech-stack.md) 6.4）。片方の設定変更はもう片方にも効く。コピー方式へ切替後の prd の設定は独立する
+- ⚠️ **iCloud はシンボリックリンクをリンク先の内容として同期しない。** prd の `.obsidian/plugins/time-tracker` が `dist/` へのシンボリックリンクのままでは、プラグイン本体が iPhone へ届かない（Obsidian Sync 時代はアプリがリンク先を読んだ内容ごと同期していたため成立していた）。iPhone で使い続けるにはコピー方式へ切り替える（下記「本番反映のコピー方式（iPhone 対応）」）
 - ⚠️ **`time-log.md` は唯一の正本。** リンク切替の対象ではなく、削除・初期化しない
 
 初回セットアップ: `vaults/dev/` を作り、`.obsidian/plugins/time-tracker` を `dist/` への**ディレクトリ**シンボリックリンクにする（[docs/tech-stack.md](docs/tech-stack.md) 6.2）。
@@ -84,6 +86,8 @@ main の成果物に戻す場合は、ビルド行を省き `ln -sfn ../../../..
 
 書き込み先は `time-log.md` と、実績を持つノートの frontmatter（`src/main.ts` の `processFrontMatter`）。**`targetFolder` 配下に限らない** — `recalculateAll` はログから消えたノートの実績を0へ巻き戻すため vault 全体を走査する。反映前に、リポジトリルートでバックアップを取る。
 
+⚠️ iCloud が退避したファイル（実体のない `.icloud` プレースホルダ）は、`grep`・`tar` が読む時点でオンデマンドダウンロードが走る（低速で、オフラインでは失敗する）。バックアップは同期が落ち着いた状態で実行し、必要なら事前に `brctl download ~/obsidian`（効かない場合は Finder でフォルダを選択し「今すぐダウンロード」）で実体を揃える。ほぼ同時編集の直後は `time-log 2.md` などのコンフリクトコピーが無いことも確認してから反映する。
+
 ```bash
 set -eu
 cd ~/dev/obsidian-time-tracker
@@ -101,6 +105,33 @@ rm "$FILELIST"
 ```
 
 復元: `tar xzf .backups/<stamp>.tgz -C vaults/prd`。`.backups/` は Git 管理外。
+
+### 本番反映のコピー方式（iPhone 対応）
+
+iCloud はシンボリックリンクをリンク先の内容として同期しないため、iPhone でプラグインを使い続けるには prd のプラグインディレクトリを実体コピーへ切り替える。**未切替の間、iPhone のプラグインは移行前の状態から更新されない。** 現在の方式は `ls -l ~/obsidian/.obsidian/plugins/` で確認できる（`time-tracker ->` と出ればシンボリックリンク運用）。
+
+初回切替（macOS ホストで実行。`data.json` ごとコピーして現在の設定を引き継ぐ）:
+
+```bash
+set -eu
+PLUGIN_DIR=~/obsidian/.obsidian/plugins/time-tracker
+test -L "$PLUGIN_DIR"        # リンクでなければ切替済み（再実行しない）
+rm "$PLUGIN_DIR"
+mkdir -p "$PLUGIN_DIR"
+rsync -a --exclude .hotreload ~/dev/obsidian-time-tracker/dist/ "$PLUGIN_DIR/"
+```
+
+以後の本番反映（main で `npm run build` した後にこれを実行して完了）:
+
+```bash
+set -eu
+rsync -a --exclude .hotreload --exclude data.json ~/dev/obsidian-time-tracker/dist/ ~/obsidian/.obsidian/plugins/time-tracker/
+```
+
+- 2回目以降は `--exclude data.json` で prd 側の設定を上書きしない（この時点で dev/prd の設定共有は解消される。上記⚠️参照）
+- `.hotreload` は検証 vault の Hot-Reload 用のためコピーしない（[docs/tech-stack.md](docs/tech-stack.md) 6.2）
+- 反映後は Mac の Obsidian で time-tracker を無効化→有効化するか再起動する
+- iPhone 側は iCloud の伝播を待ち、設定 → コミュニティプラグイン に time-tracker が表示・有効化できることと、基準40（[docs/spec.md](docs/spec.md) 4）が通ることを確認する
 
 ---
 
