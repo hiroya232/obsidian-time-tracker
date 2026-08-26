@@ -125,10 +125,11 @@ rsync -a --exclude .hotreload ~/dev/obsidian-time-tracker/dist/ "$PLUGIN_DIR/"
 
 ```bash
 set -eu
-rsync -a --exclude .hotreload --exclude data.json ~/dev/obsidian-time-tracker/dist/ ~/obsidian/.obsidian/plugins/time-tracker/
+rsync -a --delete --exclude .hotreload --exclude data.json ~/dev/obsidian-time-tracker/dist/ ~/obsidian/.obsidian/plugins/time-tracker/
 ```
 
 - 2回目以降は `--exclude data.json` で prd 側の設定を上書きしない（この時点で dev/prd の設定共有は解消される。上記⚠️参照）
+- `--delete` で `dist/` から消えた・リネームされたファイルを prd 側からも消し、成果物を一致させる。`--exclude` したファイルは削除からも保護されるため `data.json` が消えることはない
 - `.hotreload` は検証 vault の Hot-Reload 用のためコピーしない（[docs/tech-stack.md](docs/tech-stack.md) 6.2）
 - 反映後は Mac の Obsidian で time-tracker を無効化→有効化するか再起動する
 - iPhone 側は iCloud の伝播を待ち、設定 → コミュニティプラグイン に time-tracker が表示・有効化できることと、基準40（[docs/spec.md](docs/spec.md) 4）が通ることを確認する
