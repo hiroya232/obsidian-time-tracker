@@ -24,6 +24,8 @@ const { id: pluginId } = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 const vaultPluginDir = path.join('vault', '.obsidian', 'plugins', pluginId);
 // vault側でObsidianが書く/置くファイルは反映対象から除外する（上書き・削除しない）
 const deployExcludes = new Set(['data.json', '.hotreload']);
+// production単発ビルドでの反映失敗をexit codeへ伝えるためのフラグ（watchでは参照しない）
+let deployFailed = false;
 
 function deployToVault() {
   if (!fs.existsSync('vault')) {
@@ -63,8 +65,12 @@ const deployPlugin = {
       try {
         deployToVault();
       } catch (err) {
-        // watchを落とさない。反映失敗はログに出すに留める
+        // watchは反映失敗で落とさない（ログに出すに留め、次のリビルドを待つ）。
+        // productionの単発ビルドは「ビルド成功=vaultへの反映完了」が前提（AGENTS.md）のため、
+        // 反映失敗を握りつぶすと古い/中途半端な成果物のままビルド成功扱いになってしまう。
+        // ここでは投げ直さず記録だけし、prodかどうかは呼び出し側でexit codeに反映する
         console.error('[deploy] failed:', err);
+        deployFailed = true;
       }
     });
   },
@@ -105,7 +111,9 @@ const context = await esbuild.context({
 
 if (prod) {
   await context.rebuild();
-  process.exit(0);
+  // vaultへの反映に失敗した場合、ビルド自体は成功していても非ゼロで終了する。
+  // 「ビルド成功=vaultへ反映済み」（AGENTS.md）という前提を壊さないため
+  process.exit(deployFailed ? 1 : 0);
 } else {
   await context.watch();
 }
