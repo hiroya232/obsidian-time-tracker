@@ -87,7 +87,7 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 | --- | --- |
 | `versions.json` | **作らない。** Obsidian 版とプラグイン版の対応表であり、配布しないなら存在意義がない |
 | `version-bump.mjs` / `npm version` | **使わない。** 公式サンプルに同梱されているがリリース作業用のため削除する |
-| GitHub Releases への成果物アップロード | **行わない。** 検証 vault へシンボリックリンクで直接読ませる |
+| GitHub Releases への成果物アップロード | **行わない。** ビルドのたびに検証 vault（`vault/`）へ実体コピーで反映する（6.2） |
 | `manifest.json` の `version` | 必須フィールドのため `1.0.0` を入れて固定する。運用上バンプしない |
 | `manifest.json` の `minAppVersion` | **実際に使用している Obsidian の版を入れる**（[requirements.md](requirements.md) 5）。ただし 4.2 のとおり iPhone 側の版を上回らせない |
 
@@ -229,20 +229,20 @@ Obsidian は `main.js` をプラグイン有効化時に一度読むだけのた
 | 対象判定 | プラグインフォルダに `.git` または `.hotreload` があれば自動的に対象。設定ファイル不要 |
 | 副次効果 | ビルドが壊れて読み込みに失敗した後も、保存し直せば再度有効化を試みる |
 
-### 6.2 シンボリックリンクはディレクトリ単位にする（Hot-Reload 利用時）
+### 6.2 ビルド成果物は検証 vault へ実体コピーで反映する
 
-> [!warning]
-> Hot-Reload は**ファイルのシンボリックリンクをサポートしない**（ディレクトリのリンクは動作する）。`main.js` だけをリンクする構成にすると変更が検知されない。
+`vault/`（チェックアウト直下の実ディレクトリ、Git管理外）が検証用 vault。`esbuild.config.mjs` が `npm run build` / `npm run dev`（watch）のどちらのリビルドでも、ビルド成功のたびに `dist/` の内容を `vault/.obsidian/plugins/time-tracker/` へミラーリングする（`onEnd` フックで実行、Node標準APIのみで実装しrsync等の外部コマンドには依存しない）。`vault/` が存在しないチェックアウト（CIなど）では反映処理自体をスキップする。
 
-```
-検証vault/.obsidian/plugins/time-tracker  →(ディレクトリsymlink)→  dist/
-```
+反映時に vault 側の次のファイルは除外し、上書き・削除しない。
 
-`dist/` はビルド成果物（`main.js` / `manifest.json` / `styles.css`）に加え、Obsidian が書く `data.json` も同居する自己完結したディレクトリである（6.4）。worktree 検証時もこのリンク先を張り替えるだけでよく、ファイル単位のリンクへの切替は不要。
+| ファイル | 理由 |
+| --- | --- |
+| `data.json` | Obsidian がプラグイン設定として書き込む。`dist/` 側には存在しない |
+| `.hotreload` | Hot-Reload の対象判定用マーカー（下記）。`dist/` から運ぶものではない |
 
-`dist/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `dist/.hotreload` を空ファイルで作成し、対象判定を通す。`dist/` はビルドのたびに丸ごと削除しないため（6.4）、一度作成すれば再ビルドで消えない。
+worktree ごとに `vault/` が独立している（AGENTS.md 参照）ため、あるチェックアウトでの `npm run build` が他のチェックアウトの検証 vault に影響することはない。
 
-Hot-Reload の README が推奨する逆向き（vault 側を実体にし、バンドラが vault へ直接書き込む）は**標準運用には採用しない**。Obsidian を操作する vault は macOS ホスト側にあり、任意のホスト vault をビルド用コンテナへマウントする構成ではないためである。リポジトリ内の `vaults/dev` だけは bind mount の範囲に含まれる。
+`vault/.obsidian/plugins/time-tracker/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `vault/.obsidian/plugins/time-tracker/.hotreload` を空ファイルで作成し、対象判定を通す（反映処理が上表のとおり除外するため、ビルドのたびに消えることはない）。
 
 ### 6.3 `onunload()` の後始末が試される
 
@@ -256,7 +256,7 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 | --- | --- | --- |
 | `manifest.json` の置き場所 | ルート据え置き | `package.json` / `tsconfig.json` と同じリポジトリレベルのメタデータであり、`src/` の実装ファイルとは性質が異なる。加えて `eslint-plugin-obsidianmd` が `fs.readFileSync("manifest.json")` と cwd 決め打ちで読むため（`node_modules/eslint-plugin-obsidianmd/dist/lib/manifest.js:8`）、移動すると読み込みに失敗する |
 | `dist/manifest.json` の実体 | symlink ではなく実ファイル | `dist/` の外へ出るリンクが1本でもあると `cp -R` / `rsync` / `zip` での持ち出しが壊れ、「配布されるプラグインフォルダと同一内容の自己完結したディレクトリ」という `dist/` の目的を損なう。手書きの正本はルートの1つだけなので二重管理にはならない |
-| `dist/` のクリーン | ビルドのたびに丸ごと削除しない | Obsidian の `saveData()`（`src/main.ts`）が書く `data.json` が `dist/` に同居するため。削除するとビルドのたびに検証 vault 側の設定が消える |
+| `dist/` のクリーン | ビルドのたびに丸ごと削除しない | `dist/` はビルド成果物のみを持つ自己完結したディレクトリ（Obsidian の `saveData()` が書く `data.json` は検証 vault 側 `vault/.obsidian/plugins/time-tracker/` に同居し、`dist/` には無い。6.2）。削除しない運用自体は、リビルドごとの差分反映（6.2）の前提を単純に保つため踏襲する |
 
 `manifest.json` の実装への反映はビルド開始時の1回のみ（`esbuild.config.mjs` 冒頭で `fs.copyFileSync` を実行）。`npm run dev`（watch）起動中に編集した場合は再起動が必要になるが、5 のとおり運用上 `version` はバンプしないため編集頻度は事実上ゼロであり、既知の制約として許容する。
 
