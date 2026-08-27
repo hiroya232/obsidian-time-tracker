@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import esbuild from 'esbuild';
 import process from 'process';
 import builtins from 'builtin-modules';
@@ -16,6 +17,64 @@ const outdir = 'dist';
 // dist/ は丸ごと削除しない（Obsidian が書く data.json が同居するため）
 fs.mkdirSync(outdir, { recursive: true });
 fs.copyFileSync('manifest.json', `${outdir}/manifest.json`);
+
+// dist/ → 検証用vaultへの反映（旧symlink運用の代替。AGENTS.md・docs/tech-stack.md 6.2 参照）。
+// vault/ はチェックアウトごとの実ディレクトリ（Git管理外）で、CI・cleanなチェックアウトには存在しない。
+const { id: pluginId } = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+const vaultPluginDir = path.join('vault', '.obsidian', 'plugins', pluginId);
+// vault側でObsidianが書く/置くファイルは反映対象から除外する（上書き・削除しない）
+const deployExcludes = new Set(['data.json', '.hotreload']);
+// production単発ビルドでの反映失敗をexit codeへ伝えるためのフラグ（watchでは参照しない）
+let deployFailed = false;
+
+function deployToVault() {
+  if (!fs.existsSync('vault')) {
+    // vault/ が無いチェックアウト（CI等）では反映をスキップする
+    return;
+  }
+  fs.mkdirSync(vaultPluginDir, { recursive: true });
+
+  const distEntries = new Set(fs.readdirSync(outdir));
+
+  // dist/ から消えた・vault側にしかないファイルを削除する（rsync --delete相当）。
+  // ただし deployExcludes は保護する。
+  for (const entry of fs.readdirSync(vaultPluginDir)) {
+    if (deployExcludes.has(entry) || distEntries.has(entry)) continue;
+    fs.rmSync(path.join(vaultPluginDir, entry), { recursive: true, force: true });
+  }
+
+  // dist/ の内容をvault側へコピーする
+  for (const entry of distEntries) {
+    if (deployExcludes.has(entry)) continue;
+    fs.cpSync(path.join(outdir, entry), path.join(vaultPluginDir, entry), {
+      recursive: true,
+    });
+  }
+
+  console.log(`[deploy] dist/ -> ${vaultPluginDir}`);
+}
+
+// production・watchのどちらのリビルドでも走らせる。esbuildのonEndフックは
+// 単発ビルド（context.rebuild()）でもwatchの再ビルドでも呼ばれるため、
+// deploy処理を一箇所にまとめられる。
+const deployPlugin = {
+  name: 'deploy-to-vault',
+  setup(build) {
+    build.onEnd((result) => {
+      if (result.errors.length > 0) return; // ビルド失敗時は反映しない
+      try {
+        deployToVault();
+      } catch (err) {
+        // watchは反映失敗で落とさない（ログに出すに留め、次のリビルドを待つ）。
+        // productionの単発ビルドは「ビルド成功=vaultへの反映完了」が前提（AGENTS.md）のため、
+        // 反映失敗を握りつぶすと古い/中途半端な成果物のままビルド成功扱いになってしまう。
+        // ここでは投げ直さず記録だけし、prodかどうかは呼び出し側でexit codeに反映する
+        console.error('[deploy] failed:', err);
+        deployFailed = true;
+      }
+    });
+  },
+};
 
 const context = await esbuild.context({
   banner: {
@@ -47,11 +106,14 @@ const context = await esbuild.context({
   outdir,
   loader: { '.css': 'copy' },
   minify: prod,
+  plugins: [deployPlugin],
 });
 
 if (prod) {
   await context.rebuild();
-  process.exit(0);
+  // vaultへの反映に失敗した場合、ビルド自体は成功していても非ゼロで終了する。
+  // 「ビルド成功=vaultへ反映済み」（AGENTS.md）という前提を壊さないため
+  process.exit(deployFailed ? 1 : 0);
 } else {
   await context.watch();
 }

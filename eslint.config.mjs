@@ -4,8 +4,8 @@ import obsidianmd from 'eslint-plugin-obsidianmd';
 
 export default defineConfig([
   {
-    // vaults/ は検証用vault・本番vaultへのsymlinkを含む（Git追跡対象外、AGENTS.md参照）
-    ignores: ['dist/**', 'node_modules/**', 'apm_modules/**', 'vaults/**'],
+    // vault/ は検証用vaultの実ディレクトリ（Git追跡対象外、AGENTS.md参照）
+    ignores: ['dist/**', 'node_modules/**', 'apm_modules/**', 'vault/**'],
   },
   ...obsidianmd.configs.recommended,
   {
@@ -19,10 +19,14 @@ export default defineConfig([
     },
   },
   {
-    // ビルド用スクリプトはNode上でのみ実行され、プラグイン本体にバンドルされないため対象外にする
+    // ビルド用スクリプトはNode上でのみ実行され、プラグイン本体にバンドルされないため対象外にする。
+    // no-console: 反映結果をターミナルへ出すためのログで、プラグイン本体の実行時ログではない。
+    // hardcoded-config-path: 検証用vaultへの反映先パス構築であり、Obsidian実行時のVault API呼び出しではない。
     files: ['esbuild.config.mjs'],
     rules: {
       'obsidianmd/no-nodejs-modules': 'off',
+      'obsidianmd/rule-custom-message': 'off',
+      'obsidianmd/hardcoded-config-path': 'off',
     },
   },
   {

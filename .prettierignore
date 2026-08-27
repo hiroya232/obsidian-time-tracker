@@ -2,11 +2,8 @@ node_modules
 dist/
 apm_modules
 package-lock.json
-vaults
+vault
 .backups
-# 旧名（vaults/ 集約前）。移行前のチェックアウトやTime Machine復元等で残っている場合に備えて維持する
-verify-vault
-prod-vault
 
 # プラグイン実装のスコープ外（既存のリポジトリ運用ドキュメント・エージェント関連状態）
 .omc/
