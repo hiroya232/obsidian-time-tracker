@@ -8,7 +8,6 @@ author: hiroya232
 targets:
   - claude
   - codex
-  - copilot
 dependencies:
   apm:
     - hiroya232/agent-kit/plugins/core

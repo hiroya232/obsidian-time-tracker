@@ -1,11 +1,11 @@
 lockfile_version: '1'
-generated_at: '2026-08-29T11:46:24.325747+00:00'
+generated_at: '2026-08-30T04:44:09.431776+00:00'
 apm_version: 0.28.0
 dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: e9b46a73261a4e9e92c1272d6b6ce5d68daefa4b
+  resolved_commit: 9e674887e978dea83b11b721eeb95773b3b857f5
   version: 1.1.0
   virtual_path: plugins/core
   is_virtual: true
@@ -34,9 +34,6 @@ dependencies:
   - .claude/skills/reply-message/SKILL.md
   - .codex/agents/deep-researcher.toml
   - .codex/agents/fact-checker.toml
-  - .github/agents/deep-researcher.agent.md
-  - .github/agents/fact-checker.agent.md
-  - .github/instructions/base.instructions.md
   deployed_file_hashes:
     .agents/skills/collect-doc-links/SKILL.md: sha256:4d13475ed1f02baddd1b80ab1f1599648544dd6a975167f1824ac052808d4011
     .agents/skills/collect-doc-links/collect-doc-links.py: sha256:cf2ce5ddaf32601c831ca48eac0904dec3a300e1f648dff5644f7297dc080d1a
@@ -53,31 +50,17 @@ dependencies:
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .codex/agents/deep-researcher.toml: sha256:7101cf381efa95ce95bdbdaba2ef42b3b1ed0f17c52e1ce07d778cd7f7317b99
     .codex/agents/fact-checker.toml: sha256:fb9087ed5e8a061c5974684ea17c4cfbad0848e5dc4d7b5211bba450d0afa5e6
-    .github/agents/deep-researcher.agent.md: sha256:edc610258cfb9c547d7641f17cb7c4727cea03817fef8a5e6b7ea550177712b9
-    .github/agents/fact-checker.agent.md: sha256:43e0583f0eb02cd0f52bf2a6de4bf5b061bf824d0871e067e3994cbeec145589
-    .github/instructions/base.instructions.md: sha256:015fef082ce9131a1e67d906082c7b08c362715651260f2e6d358054a6bd537c
   content_hash: sha256:6294e69bbb10f23064d03e5d7818567f7f07a39eb1ba4d8da672e95cf0ebe4ce
   declared_license: UNLICENSED
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: e9b46a73261a4e9e92c1272d6b6ce5d68daefa4b
+  resolved_commit: 9e674887e978dea83b11b721eeb95773b3b857f5
   version: 6.0.0
   virtual_path: plugins/dev
   is_virtual: true
   package_type: apm_package
   deployed_files:
-  - .agents/skills/release-apm-plugin
-  - .agents/skills/release-apm-plugin/SKILL.md
-  - .agents/skills/release-apm-plugin/agents/openai.yaml
-  - .agents/skills/release-apm-plugin/scripts/check-release-tag.sh
-  - .agents/skills/test-apm-plugin
-  - .agents/skills/test-apm-plugin/SKILL.md
-  - .agents/skills/test-apm-plugin/agents/openai.yaml
-  - .agents/skills/test-apm-plugin/scripts/check-version-sync.sh
-  - .agents/skills/test-apm-plugin/scripts/run-smoke-test.sh
-  - .agents/skills/upstream-apm-plugin
-  - .agents/skills/upstream-apm-plugin/SKILL.md
   - .claude/agents/code-reviewer.md
   - .claude/agents/debugger.md
   - .claude/agents/tester.md
@@ -108,14 +91,6 @@ dependencies:
   - .claude/skills/sync-projects
   - .claude/skills/sync-projects/SKILL.md
   deployed_file_hashes:
-    .agents/skills/release-apm-plugin/SKILL.md: sha256:ab207508e7b5f8522c7bea8cd100f599fd0abc328f8c32bfd18350729dd41420
-    .agents/skills/release-apm-plugin/agents/openai.yaml: sha256:a29a951f66b92e0f15115ffbb9327e9bad5fe4c4b8cbdb5ace90d234816e238e
-    .agents/skills/release-apm-plugin/scripts/check-release-tag.sh: sha256:fa98ee989d28110e9239bce997aa4a201a647a61ca957a9e4a23719a0aa29150
-    .agents/skills/test-apm-plugin/SKILL.md: sha256:79af95d78cf964502de288e7df9887e400faaa5b19605dce84e8b20158dd6ed2
-    .agents/skills/test-apm-plugin/agents/openai.yaml: sha256:d5769032d1c9048f06ed76a9d0f568782409956fc1664fb28826c804e8bd047f
-    .agents/skills/test-apm-plugin/scripts/check-version-sync.sh: sha256:bf868ab1dba7d256d5227fbbc6992be0d841f4cb9d5aca081d3ee4a6a243766b
-    .agents/skills/test-apm-plugin/scripts/run-smoke-test.sh: sha256:bc973e57d4ac2cb5e8b80a4becee128996308fa7500bb988f8b62ad65796851d
-    .agents/skills/upstream-apm-plugin/SKILL.md: sha256:368bcb61aac05796452f1981e6b39c5cf522fc04d1c671602cd7aa119dcd2f2a
     .claude/agents/code-reviewer.md: sha256:2abb9009396fe8b9eeb0bd9c355529321534c99298906e85787850610ddb8f7f
     .claude/agents/debugger.md: sha256:2f9d23f965be8d5cdbc5adb7b72cdd112281fe57e2eda9b58be6d66a8e8fa703
     .claude/agents/tester.md: sha256:b020da3d6e50949a74d09fc92b520913e7bad478fa25e0c49564436044fa10e2
@@ -138,109 +113,10 @@ dependencies:
     .claude/skills/review-loop/scripts/run-primary.sh: sha256:d6126a32edbfa32728c0e2342034ad8a3aa615c1106e48831d07f477dafdfe2d
     .claude/skills/review-loop/scripts/write-receipt.sh: sha256:97843be4f14f86041b61b5967f3f5bfb3325941420a58d76f0f1a4569d8a1a6f
     .claude/skills/review-loop/scripts/write-scope.sh: sha256:29ebfbd6a7695374a79f283d823d9c6ea6750568184590043499ec38b5b012ec
-    .claude/skills/sync-projects/SKILL.md: sha256:9d3e81d35df13670428744d6440133a25e7291adaf090b0055814a1d32218e15
-  content_hash: sha256:4a91127a514d425e0efe4a5a742c5c5f94c7a7a51784409352fb3f7ccd10aaf2
+    .claude/skills/sync-projects/SKILL.md: sha256:1e271c625527025fc7b9e58f5d3cb368b95bf6894bb558121bc0775ce751b560
+  content_hash: sha256:a44d36c4953876d99eaf6c6f8f8c6e1bedc5e73412b7ee04b927e388004fa0b6
   declared_license: UNLICENSED
 deployments:
-- kind: project-relative
-  target: agents
-  value: .agents/skills/release-apm-plugin
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: agents
-  value: .agents/skills/release-apm-plugin/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:ab207508e7b5f8522c7bea8cd100f599fd0abc328f8c32bfd18350729dd41420
-- kind: project-relative
-  target: agents
-  value: .agents/skills/release-apm-plugin/agents/openai.yaml
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:a29a951f66b92e0f15115ffbb9327e9bad5fe4c4b8cbdb5ace90d234816e238e
-- kind: project-relative
-  target: agents
-  value: .agents/skills/release-apm-plugin/scripts/check-release-tag.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:fa98ee989d28110e9239bce997aa4a201a647a61ca957a9e4a23719a0aa29150
-- kind: project-relative
-  target: agents
-  value: .agents/skills/test-apm-plugin
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: agents
-  value: .agents/skills/test-apm-plugin/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:79af95d78cf964502de288e7df9887e400faaa5b19605dce84e8b20158dd6ed2
-- kind: project-relative
-  target: agents
-  value: .agents/skills/test-apm-plugin/agents/openai.yaml
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:d5769032d1c9048f06ed76a9d0f568782409956fc1664fb28826c804e8bd047f
-- kind: project-relative
-  target: agents
-  value: .agents/skills/test-apm-plugin/scripts/check-version-sync.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:bf868ab1dba7d256d5227fbbc6992be0d841f4cb9d5aca081d3ee4a6a243766b
-- kind: project-relative
-  target: agents
-  value: .agents/skills/test-apm-plugin/scripts/run-smoke-test.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:bc973e57d4ac2cb5e8b80a4becee128996308fa7500bb988f8b62ad65796851d
-- kind: project-relative
-  target: agents
-  value: .agents/skills/upstream-apm-plugin
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: null
-- kind: project-relative
-  target: agents
-  value: .agents/skills/upstream-apm-plugin/SKILL.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/dev
-  active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:368bcb61aac05796452f1981e6b39c5cf522fc04d1c671602cd7aa119dcd2f2a
 - kind: project-relative
   target: claude
   value: .claude/agents/code-reviewer.md
@@ -609,7 +485,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:9d3e81d35df13670428744d6440133a25e7291adaf090b0055814a1d32218e15
+  content_hash: sha256:1e271c625527025fc7b9e58f5d3cb368b95bf6894bb558121bc0775ce751b560
 - kind: project-relative
   target: codex
   value: .agents/skills/collect-doc-links
@@ -709,30 +585,3 @@ deployments:
   - hiroya232/agent-kit/plugins/core
   active_owner: hiroya232/agent-kit/plugins/core
   content_hash: sha256:fb9087ed5e8a061c5974684ea17c4cfbad0848e5dc4d7b5211bba450d0afa5e6
-- kind: project-relative
-  target: copilot
-  value: .github/agents/deep-researcher.agent.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/core
-  active_owner: hiroya232/agent-kit/plugins/core
-  content_hash: sha256:edc610258cfb9c547d7641f17cb7c4727cea03817fef8a5e6b7ea550177712b9
-- kind: project-relative
-  target: copilot
-  value: .github/agents/fact-checker.agent.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/core
-  active_owner: hiroya232/agent-kit/plugins/core
-  content_hash: sha256:43e0583f0eb02cd0f52bf2a6de4bf5b061bf824d0871e067e3994cbeec145589
-- kind: project-relative
-  target: copilot
-  value: .github/instructions/base.instructions.md
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/agent-kit/plugins/core
-  active_owner: hiroya232/agent-kit/plugins/core
-  content_hash: sha256:015fef082ce9131a1e67d906082c7b08c362715651260f2e6d358054a6bd537c
