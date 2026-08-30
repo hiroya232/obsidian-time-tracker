@@ -5,16 +5,18 @@ node_modules/
 *.log
 .DS_Store
 
-# APM dependencies (deployed by `apm install`; reproducible from apm.yml + apm.lock.yaml)
+# APM dependencies
 apm_modules/
-.claude/
-.codex/
-.agents/
-.github/agents/
-.github/hooks/
-.github/instructions/
-.github/prompts/
-.github/skills/
+
+# APM-generated project artifacts
+/.agents/
+/.claude/
+/.codex/
+/.github/agents/
+/.github/instructions/
+/.github/prompts/
+/.github/hooks/
+/.github/skills/
 
 # obsidian-time-tracker build artifacts
 dist/
