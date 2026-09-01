@@ -24,19 +24,22 @@ if ! bash .devcontainer/set-window-title.sh; then
   echo "ウィンドウタイトルの設定に失敗しました" >> "${FAILURE_LOG}"
 fi
 
-# 展開先（.claude/ .codex/ .agents/）は.gitignore対象で作成直後は存在しないため毎回展開する
+# 展開先（.claude/ .codex/ .agents/）は.gitignore対象で作成直後は存在しないため毎回展開する。
+# apm compile は tracked な AGENTS.md を、ローカルの plugins/ ではなく apm_modules/（remote
+# default branch のスナップショット）から再生成するため、作業ブランチに未コミット差分が
+# 出ることがある（コミットするかは手動判断）。
 # exec </dev/null は標準入力待ちのブロックしか防げず、GitHub認証やネットワークの
 # ハングは防げないため、timeoutで実行時間に上限を設ける。
-if ! timeout 180 bash -c 'apm install && apm update --yes'; then
+if ! timeout 180 bash -c 'apm install && apm update --yes && apm compile'; then
   cat >&2 <<'MSG'
 [!] APM依存のセットアップに失敗しました（コンテナ作成は継続します）。
     GitHub 認証が転送されていない、またはタイムアウト（180秒）した可能性があります。
     手動で次を実行してください:
       gh auth login
-      apm install && apm update
+      apm install && apm update && apm compile
 MSG
   cat >> "${FAILURE_LOG}" <<'MSG'
-APM依存のセットアップに失敗しました。復旧: gh auth login && apm install && apm update
+APM依存のセットアップに失敗しました。復旧: gh auth login && apm install && apm update && apm compile
 MSG
 fi
 
