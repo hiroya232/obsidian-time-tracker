@@ -10,6 +10,7 @@
     "source=aidd-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
   ],
   "containerEnv": {
+    "APM_GIT_PROTOCOL": "ssh",
     "NODE_OPTIONS": "--max-old-space-size=4096",
     "CLAUDE_CONFIG_DIR": "/home/node/.claude",
     "DISABLE_TELEMETRY": "1",
