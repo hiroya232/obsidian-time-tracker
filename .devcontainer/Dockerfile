@@ -37,12 +37,14 @@ RUN echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
 RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
-# APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
-RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
-
 USER node
 
 ENV PATH=/home/node/.local/bin:${PATH}
+
+# APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
+# root 段階ではインストーラが拒否するため node ユーザとして ~/.local に入れる
+# （Codex CLI と同様、node 所有にして self-update 時の EACCES を防ぐ）
+RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
