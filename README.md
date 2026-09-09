@@ -30,6 +30,35 @@ GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュア
 
 過去の実例: `dotfiles` リポジトリ（Codex不要のため `.codex` 関連mountを削除、service名・container_nameは `cc`／`dotfiles-cc`）、`agent-kit` リポジトリ（service名・container_name共に `agent-kit`）
 
+## PR テンプレート
+
+共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) に置く。GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
+
+各プロジェクトは aidd-template を remote として登録し、更新をマージして取り込む。共通ファイルは編集しない。
+
+```bash
+git remote add aidd-template https://github.com/hiroya232/aidd-template.git
+git fetch aidd-template
+git merge aidd-template/main   # 履歴が繋がらない場合は --allow-unrelated-histories
+```
+
+### プロジェクト固有のテンプレート
+
+共通テンプレートを残したまま、用途別のテンプレートを追加できる。`.github/PULL_REQUEST_TEMPLATE.md` は編集しない。
+
+1. `.github/PULL_REQUEST_TEMPLATE/<name>.md` を作成する
+2. `AGENTS.md` の `<!-- apm:end -->` より外側に、次の1行を追記する（マーカー内側は `apm compile` が上書きする）
+
+    ```markdown
+    PR本文は `.github/PULL_REQUEST_TEMPLATE/<name>.md` に従う。
+    ```
+
+3. 人間が Web UI から固有テンプレートを使う場合は、PR 作成 URL に `?quick_pull=1&template=<name>.md` を付ける
+
+ディレクトリ配下のファイルは GitHub Web UI では自動適用されない。固有テンプレートを持つプロジェクトでも、Web UI から PR を作ると共通テンプレートが入る。`AGENTS.md` の指示はエージェント向けであり、Web UI の挙動は変えない。
+
+`template` クエリパラメータの仕様は [Using query parameters to create a pull request](https://docs.github.com/en/pull-requests/reference/using-query-parameters-to-create-a-pull-request) を参照。`expand=1` は公式ドキュメントにない。
+
 ## 同梱ツール
 
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）:
