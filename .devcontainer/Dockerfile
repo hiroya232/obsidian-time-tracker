@@ -41,21 +41,24 @@ USER node
 
 ENV PATH=/home/node/.local/bin:${PATH}
 
+# node ユーザで npm global パッケージを管理し、self-update 時の EACCES を防ぐ
+ENV NPM_CONFIG_PREFIX=/home/node/.local
+
 # APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
 # root 段階ではインストーラが拒否するため node ユーザとして ~/.local に入れる
-# （Codex CLI と同様、node 所有にして self-update 時の EACCES を防ぐ）
 RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
-# OpenAI Codex CLI — node ユーザの npm global インストールとする。
-# 公式推奨の curl 版はバイナリを ~/.codex に置くが、~/.codex は named volume で覆われ
-# ビルド時のバイナリが初回起動で隠れてしまうため npm 版を採用する。
-# root でインストールすると /usr/local 配下が root 所有になり、Codex の自己更新
-# （node 権限での npm install -g）が EACCES で失敗するため、prefix を ~/.local
-# （node 所有・named volume 対象外）に向けて node ユーザとしてインストールする。
-ENV NPM_CONFIG_PREFIX=/home/node/.local
-RUN npm install -g @openai/codex && codex --version
+# OpenAI Codex CLI — 公式 curl インストーラで node ユーザとして導入する。
+# インストーラはバイナリ本体を $CODEX_HOME/packages/standalone に置き、
+# $CODEX_INSTALL_DIR/codex にシンボリックリンクを張る。
+# ~/.codex は named volume で覆われビルド時の内容が隠れるため、
+# ビルド時のみ CODEX_HOME を ~/.local/share/codex に向けて本体を volume 外に置く。
+# ランタイムの CODEX_HOME は既定（~/.codex = volume）のままなので認証・設定は永続化される。
+RUN CODEX_HOME=/home/node/.local/share/codex CODEX_INSTALL_DIR=/home/node/.local/bin \
+    sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' \
+    && codex --version
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
