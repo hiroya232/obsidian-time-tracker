@@ -1,0 +1,435 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+: "${CLAUDE_CODE_OAUTH_TOKEN:?CLAUDE_CODE_OAUTH_TOKEN is required}"
+claude_token="$CLAUDE_CODE_OAUTH_TOKEN"
+unset CLAUDE_CODE_OAUTH_TOKEN
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+trusted_default_sha="${TRUSTED_DEFAULT_SHA:?TRUSTED_DEFAULT_SHA is required}"
+git rev-parse --verify "$trusted_default_sha^{commit}" >/dev/null
+run_dir="$repo_root/.agent-run"
+rm -rf "$run_dir"
+mkdir -p "$run_dir"
+cp "$repo_root/.agent-input/issue.md" "$run_dir/issue.md"
+phase="initialization"
+
+on_error() {
+  local status=$?
+  set +e
+  printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
+    "$phase" "$status" >"$run_dir/failure.md"
+  if [[ -s "$run_dir/current.log" ]]; then
+    printf '\n```text\n' >>"$run_dir/failure.md"
+    tail -c 30000 "$run_dir/current.log" >>"$run_dir/failure.md"
+    printf '\n```\n' >>"$run_dir/failure.md"
+  fi
+  if [[ -s "$run_dir/current.err" ]]; then
+    printf '\nStandard error:\n\n```text\n' >>"$run_dir/failure.md"
+    tail -c 30000 "$run_dir/current.err" >>"$run_dir/failure.md"
+    printf '\n```\n' >>"$run_dir/failure.md"
+  fi
+  # 行頭の (::) と旧形式のインライン (##[) のActionsコマンドを無害化する。
+  tr '\r' '\n' <"$run_dir/failure.md" | sed 's/##\[/# #[/g; s/^/| /' >&2
+  exit "$status"
+}
+
+cleanup_trusted_checks() {
+  local status=$?
+  trap - EXIT
+  if [[ -d "${trusted_checks_root:-}" ]]; then
+    rm -rf -- "$trusted_checks_root" || true
+  fi
+  exit "$status"
+}
+
+trap on_error ERR
+trusted_checks_prefix="${HOME:?}/agent-trusted-checks."
+trusted_checks_root="$(mktemp -d "${trusted_checks_prefix}XXXXXX")"
+readonly trusted_checks_root
+chmod 700 "$trusted_checks_root"
+case "$trusted_checks_root" in
+  "${trusted_checks_prefix}"*) ;;
+  *)
+    printf 'Trusted check staging path is outside the expected home directory.\n' >&2
+    exit 1
+    ;;
+esac
+trap cleanup_trusted_checks EXIT
+git archive "$trusted_default_sha" | tar -x -C "$trusted_checks_root"
+trusted_npm_overlay="$trusted_checks_root/.agent-trusted-npm-overlay"
+mkdir "$trusted_npm_overlay"
+chmod 700 "$trusted_npm_overlay"
+mkdir "$trusted_npm_overlay/node_modules"
+for npm_file in .npmrc package.json npm-shrinkwrap.json package-lock.json; do
+  if [[ -f "$trusted_checks_root/$npm_file" ]]; then
+    cp "$trusted_checks_root/$npm_file" "$trusted_npm_overlay/$npm_file"
+  fi
+done
+if [[ ! -f "$trusted_npm_overlay/package.json" ]]; then
+  printf '{}\n' >"$trusted_npm_overlay/package.json"
+fi
+if [[ ! -f "$trusted_npm_overlay/.npmrc" ]]; then
+  : >"$trusted_npm_overlay/.npmrc"
+fi
+needs_trusted_npm_dependencies=false
+if [[ -f "$trusted_checks_root/package-lock.json" || -f "$trusted_checks_root/npm-shrinkwrap.json" ]]; then
+  if jq -e '.scripts | type == "object" and (.lint != null or .test != null or .build != null)' \
+      "$trusted_npm_overlay/package.json" >/dev/null || \
+    [[ -f "$trusted_checks_root/scripts/run-fast-checks.sh" ]]; then
+    needs_trusted_npm_dependencies=true
+  fi
+fi
+if [[ "$needs_trusted_npm_dependencies" == true ]]; then
+  if [[ ! -f "$trusted_npm_overlay/npm-shrinkwrap.json" && ! -f "$trusted_npm_overlay/package-lock.json" ]]; then
+    printf 'Trusted root package scripts require npm-shrinkwrap.json or package-lock.json.\n' >&2
+    exit 1
+  fi
+  (
+    cd "$trusted_npm_overlay"
+    npm ci --ignore-scripts --no-audit --no-fund
+  )
+fi
+chmod -R go-rwx "$trusted_npm_overlay"
+readonly trusted_npm_overlay
+trusted_check_target="$trusted_checks_root/.agent-check-target"
+mkdir "$trusted_check_target"
+chmod 700 "$trusted_check_target"
+readonly trusted_check_target
+checks_script="$trusted_checks_root/.github/scripts/run-agent-checks.sh"
+test -f "$checks_script"
+chmod +x "$checks_script"
+
+render_prompt() {
+  local template="$1" output="$2"
+  shift 2
+  python3 - "$trusted_default_sha" "$template" "$output" "$@" <<'PY'
+import re
+import pathlib
+import subprocess
+import sys
+
+trusted_ref, template, output, *pairs = sys.argv[1:]
+text = subprocess.run(
+    ["git", "show", f"{trusted_ref}:{template}"],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
+replacements = {}
+for pair in pairs:
+    marker, filename = pair.split("=", 1)
+    value = pathlib.Path(filename).read_text()
+    # レビューテンプレートは <untrusted-...> ブロックを使う。成果物の本文が終了タグを
+    # 与えてブロックを閉じ、指示になることを防ぐ。
+    replacements[marker] = re.sub(
+        r"</(untrusted-[a-z0-9-]+)>", r"<\\/\\1>", value
+    )
+text = re.sub(
+    r"\{\{([A-Z0-9_]+)\}\}",
+    lambda match: replacements.get(match.group(1), match.group(0)),
+    text,
+)
+pathlib.Path(output).write_text(text)
+PY
+}
+
+require_verdict() {
+  local expected="$1" file="$2"
+  # レビュー本文には信頼できないIssueや差分が引用され得る。VERDICT行は1つだけとし、
+  # レスポンスの最後の非空行であることを必須にする。
+  [[ -f "$file" && -r "$file" ]] || return 1
+  awk -v expected="$expected" '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[[:space:]]*$/) next
+
+      last_nonempty = $0
+      if ($0 ~ /^VERDICT: [A-Z]+$/) {
+        verdict_count += 1
+        verdict = $0
+      }
+    }
+    END {
+      expected_line = "VERDICT: " expected
+      exit(verdict_count == 1 && verdict == expected_line && last_nonempty == expected_line ? 0 : 1)
+    }
+  ' "$file"
+}
+
+run_logged() {
+  local stdout_file="$1" stderr_file="$2"
+  shift 2
+  local status=0
+
+  "$@" >"$stdout_file" 2>"$stderr_file" || status=$?
+  cp "$stdout_file" "$run_dir/current.log"
+  cp "$stderr_file" "$run_dir/current.err"
+  return "$status"
+}
+
+run_trusted_checks() {
+  local checks_script="$trusted_checks_root/.github/scripts/run-agent-checks.sh"
+  local bwrap_bin
+  bwrap_bin="$(command -v bwrap || true)"
+  if [[ "$bwrap_bin" != "/usr/bin/bwrap" ]]; then
+    printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >&2
+    return 1
+  fi
+  timeout --kill-after=10s 1800 "$bwrap_bin" \
+    --die-with-parent \
+    --ro-bind / / \
+    --dev /dev \
+    --proc /proc \
+    --unshare-pid \
+    --unshare-net \
+    --ro-bind "$trusted_checks_root" "$trusted_checks_root" \
+    --overlay-src "$repo_root" \
+    --overlay-src "$trusted_npm_overlay" \
+    --ro-overlay "$trusted_check_target" \
+    --ro-bind "$trusted_npm_overlay/node_modules" "$trusted_check_target/node_modules" \
+    --tmpfs /home/node/.codex \
+    --tmpfs /tmp \
+    --chdir "$trusted_check_target" \
+    --setenv AGENT_CHECK_TARGET_ROOT "$trusted_check_target" \
+    /bin/bash -c '
+      test ! -e /home/node/.codex/auth.json &&
+      test ! -w "$1" &&
+      exec /bin/bash "$2"
+    ' trusted-check "$trusted_check_target" "$checks_script"
+}
+
+run_untrusted_checks() {
+  local stdout_file="$1" stderr_file="$2"
+  local bwrap_bin
+  bwrap_bin="$(command -v bwrap || true)"
+  if [[ "$bwrap_bin" != "/usr/bin/bwrap" ]]; then
+    : >"$stdout_file"
+    printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >"$stderr_file"
+    return 1
+  fi
+  run_bounded_advisory "$stdout_file" "$stderr_file" 30000 \
+    timeout --kill-after=10s 1800 "$bwrap_bin" \
+    --die-with-parent \
+    --ro-bind / / \
+    --dev /dev \
+    --proc /proc \
+    --unshare-pid \
+    --unshare-net \
+    --ro-bind "$repo_root" "$repo_root" \
+    --tmpfs /home/node/.codex \
+    --tmpfs /tmp \
+    --chdir "$repo_root" \
+    /bin/bash -c '
+      test ! -e /home/node/.codex/auth.json &&
+      exec /bin/bash .github/scripts/run-agent-checks.sh
+    ' untrusted-check
+}
+
+run_bounded_advisory() {
+  local stdout_file="$1" stderr_file="$2" max_bytes="$3"
+  shift 3
+  python3 - "$stdout_file" "$stderr_file" "$max_bytes" "$@" <<'PY'
+import collections
+import subprocess
+import sys
+import threading
+
+stdout_file, stderr_file, max_bytes, *command = sys.argv[1:]
+max_bytes = int(max_bytes)
+
+class TailBuffer:
+    def __init__(self, limit):
+        self.limit = limit
+        self.chunks = collections.deque()
+        self.size = 0
+
+    def append(self, chunk):
+        if self.limit == 0:
+            return
+        self.chunks.append(chunk)
+        self.size += len(chunk)
+        while self.size > self.limit:
+            removed = self.chunks.popleft()
+            excess = self.size - self.limit
+            if len(removed) > excess:
+                self.chunks.appendleft(removed[excess:])
+                self.size -= excess
+            else:
+                self.size -= len(removed)
+
+    def write_to(self, path):
+        with open(path, "wb") as output:
+            output.write(b"".join(self.chunks))
+
+def drain(stream, buffer):
+    while True:
+        chunk = stream.read(65536)
+        if not chunk:
+            return
+        buffer.append(chunk)
+
+try:
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+except OSError as error:
+    open(stdout_file, "wb").close()
+    with open(stderr_file, "w", encoding="utf-8") as output:
+        print(error, file=output)
+    sys.exit(127)
+
+stdout_buffer = TailBuffer(max_bytes)
+stderr_buffer = TailBuffer(max_bytes)
+threads = [
+    threading.Thread(target=drain, args=(process.stdout, stdout_buffer)),
+    threading.Thread(target=drain, args=(process.stderr, stderr_buffer)),
+]
+for thread in threads:
+    thread.start()
+status = process.wait()
+for thread in threads:
+    thread.join()
+stdout_buffer.write_to(stdout_file)
+stderr_buffer.write_to(stderr_file)
+sys.exit(status if status >= 0 else 128 - status)
+PY
+}
+
+render_fenced_text() {
+  local input_file="$1" max_bytes="$2"
+  python3 - "$input_file" "$max_bytes" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+input_file, max_bytes = sys.argv[1:]
+content = Path(input_file).read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+
+# 信頼できるチェック用スクリプトが出力した結果も、本文は信頼できないデータとして扱う。
+content = content.replace(
+    b"</untrusted-check-results>", b"<\\/untrusted-check-results>"
+)
+def render(block):
+    longest_backtick_run = max((len(run) for run in re.findall(rb"`+", block)), default=0)
+    fence = b"`" * max(3, longest_backtick_run + 1)
+    output = fence + b"text\n" + block
+    if not block.endswith(b"\n"):
+        output += b"\n"
+    return output + fence + b"\n"
+
+def valid_utf8_suffix(data, length):
+    return data[-length:].decode("utf-8", errors="ignore").encode("utf-8") if length else b""
+
+if max_bytes:
+    budget = int(max_bytes)
+    low, high = 0, len(content)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(render(valid_utf8_suffix(content, middle))) <= budget:
+            low = middle
+        else:
+            high = middle - 1
+    content = valid_utf8_suffix(content, low)
+
+output = render(content)
+sys.stdout.buffer.write(output)
+PY
+}
+
+test -s "$run_dir/issue.md"
+
+phase="Codex read-only sandbox preflight"
+run_logged "$run_dir/sandbox-read-only.log" "$run_dir/sandbox-read-only.err" \
+  codex sandbox -c 'sandbox_mode="read-only"' -- /bin/true
+
+phase="Codex workspace-write sandbox preflight"
+run_logged "$run_dir/sandbox-workspace-write.log" "$run_dir/sandbox-workspace-write.err" \
+  codex sandbox -c 'sandbox_mode="workspace-write"' -- /bin/true
+
+phase="Claude implementation planning"
+render_prompt .github/agent-prompts/claude-plan.md "$run_dir/plan-prompt.md" "ISSUE=$run_dir/issue.md"
+run_logged "$run_dir/plan.md" "$run_dir/plan.err" \
+  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/plan-prompt.md"
+test -s "$run_dir/plan.md"
+
+phase="Codex plan review"
+render_prompt .github/agent-prompts/codex-plan-review.md "$run_dir/plan-review-prompt.md" \
+  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md"
+run_logged "$run_dir/plan-review.md" "$run_dir/plan-review.err" \
+  codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/plan-review-prompt.md"
+if ! require_verdict PASS "$run_dir/plan-review.md"; then
+  require_verdict REVISE "$run_dir/plan-review.md"
+fi
+
+if require_verdict PASS "$run_dir/plan-review.md"; then
+  cp "$run_dir/plan.md" "$run_dir/final-plan.md"
+else
+  phase="Claude final planning"
+  render_prompt .github/agent-prompts/claude-final-plan.md "$run_dir/final-plan-prompt.md" \
+    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md" "REVIEW=$run_dir/plan-review.md"
+  run_logged "$run_dir/final-plan.md" "$run_dir/final-plan.err" \
+    env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/final-plan-prompt.md"
+  test -s "$run_dir/final-plan.md"
+fi
+
+phase="Codex implementation"
+render_prompt .github/agent-prompts/codex-implement.md "$run_dir/implementation-prompt.md" \
+  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md"
+run_logged "$run_dir/implementation.md" "$run_dir/implementation.err" \
+  codex exec --sandbox workspace-write -C "$repo_root" - <"$run_dir/implementation-prompt.md"
+implementation_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input'; then
+  echo "No implementation changes exist relative to the trusted default." >"$run_dir/current.log"
+  false
+fi
+
+phase="lint, test, and build checks"
+run_logged "$run_dir/trusted-checks.log" "$run_dir/trusted-checks.err" run_trusted_checks
+
+phase="untrusted working-tree checks"
+untrusted_status=0
+run_untrusted_checks "$run_dir/untrusted-checks.log" "$run_dir/untrusted-checks.err" || untrusted_status=$?
+cp "$run_dir/untrusted-checks.log" "$run_dir/current.log"
+cp "$run_dir/untrusted-checks.err" "$run_dir/current.err"
+
+{
+  printf '%s\n\n' '## Trusted checks (authoritative)'
+  printf '%s\n\n' 'These checks use scripts from the trusted default branch and gate the workflow.'
+  printf 'Exit status: 0\n\n'
+  render_fenced_text "$run_dir/trusted-checks.log" 30000
+  if [[ -s "$run_dir/trusted-checks.err" ]]; then
+    printf '\nStandard error:\n\n'
+    render_fenced_text "$run_dir/trusted-checks.err" 30000
+  fi
+
+  printf '\n%s\n\n' '## Untrusted checks (advisory)'
+  printf '%s\n\n' 'These checks use working-tree scripts in a read-only, network-isolated sandbox and do not gate the workflow.'
+  printf 'Exit status: %s\n\n' "$untrusted_status"
+  render_fenced_text "$run_dir/untrusted-checks.log" 30000
+  if [[ -s "$run_dir/untrusted-checks.err" ]]; then
+    printf '\nStandard error:\n\n'
+    render_fenced_text "$run_dir/untrusted-checks.err" 30000
+  fi
+} >"$run_dir/checks.md"
+git reset --quiet -- .
+git add -A -- ':!.agent-run' ':!.agent-input'
+git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff"
+test -s "$run_dir/implementation.diff"
+
+phase="Claude implementation review"
+render_prompt .github/agent-prompts/claude-implementation-review.md "$run_dir/claude-review-prompt.md" \
+  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+  "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+run_logged "$run_dir/claude-review.md" "$run_dir/claude-review.err" \
+  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/claude-review-prompt.md"
+require_verdict PASS "$run_dir/claude-review.md"
+
+phase="Codex implementation review"
+render_prompt .github/agent-prompts/codex-implementation-review.md "$run_dir/codex-review-prompt.md" \
+  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+  "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+run_logged "$run_dir/codex-review.md" "$run_dir/codex-review.err" \
+  codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/codex-review-prompt.md"
+require_verdict PASS "$run_dir/codex-review.md"
+
+trap - ERR

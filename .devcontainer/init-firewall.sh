@@ -4,6 +4,72 @@
 set -euo pipefail
 IFS=$'\n\t'
 
+# 名前解決やルール更新に失敗した場合でも、許可的な既定値を持つ中途半端な
+# ファイアウォールを残さない。フィルターポリシーがまだ ACCEPT の初回実行も保護する。
+fail_closed() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 )); then
+    set +e
+    iptables -P INPUT DROP
+    iptables -P FORWARD DROP
+    iptables -P OUTPUT DROP
+    iptables -F
+    iptables -X
+  fi
+  exit "$status"
+}
+trap fail_closed EXIT
+
+# GitHub Actions runner は送信元IPを共有するため、未認証APIの利用上限に
+# 達し得る。ワークフロー実行時は短命のAppトークンを使い、ローカルの
+# Dev Container/Codespacesでは未認証リクエストを維持する。
+GITHUB_META_URL="https://api.github.com/meta"
+github_meta_curl_args=(
+  --fail
+  --silent
+  --show-error
+  --location
+  --retry 3
+  --retry-delay 1
+  --retry-max-time 45
+  --connect-timeout 10
+  --max-time 30
+  --header 'Accept: application/vnd.github+json'
+)
+if [[ -n "${GITHUB_APM_PAT:-}" ]]; then
+  github_meta_curl_args+=(--header "Authorization: Bearer ${GITHUB_APM_PAT}")
+elif [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  github_meta_curl_args+=(--header "Authorization: Bearer ${GITHUB_TOKEN}")
+fi
+
+if ! gh_ranges=$(curl "${github_meta_curl_args[@]}" "$GITHUB_META_URL"); then
+  echo "FIREWALL ERROR: failed to fetch GitHub Meta API ($GITHUB_META_URL); refusing to continue (fail-closed)." >&2
+  exit 1
+fi
+
+# エラーレスポンスにもJSONはあるが、期待する配列を含まない場合がある。不正な
+# レスポンスや空のIPv4許可リストは、不完全なファイアウォールを黙って作らず失敗にする。
+if ! gh_cidrs=$(jq -r '
+  if type != "object" then
+    error("response is not a JSON object")
+  else
+    [ .web, .api, .git ]
+    | map(if . == null then [] elif type == "array" then . else error("address list is not an array") end)
+    | add
+    | .[]
+    | select(type == "string")
+    | select(contains(":") | not)
+  end
+' <<<"$gh_ranges" | sort -u); then
+  echo "FIREWALL ERROR: GitHub Meta API returned invalid address data; refusing to continue (fail-closed)." >&2
+  exit 1
+fi
+if [[ -z "$gh_cidrs" ]]; then
+  echo "FIREWALL ERROR: GitHub Meta API returned no IPv4 ranges; refusing to continue (fail-closed)." >&2
+  exit 1
+fi
+
 DOCKER_DNS_RULES=$(iptables-save -t nat | grep "127\.0\.0\.11" || true)
 iptables -F && iptables -X
 iptables -t nat -F && iptables -t nat -X
@@ -26,11 +92,9 @@ iptables -A INPUT  -i lo -j ACCEPT
 iptables -A OUTPUT -o lo -j ACCEPT
 
 ipset create allowed-domains hash:net
-gh_ranges=$(curl -s https://api.github.com/meta)
-echo "$gh_ranges" | jq -r '(.web + .api + .git)[]' | grep -v ':' | sort -u | \
-  while read -r cidr; do
-    ipset add allowed-domains "$cidr" -exist
-  done
+while IFS= read -r cidr; do
+  ipset add allowed-domains "$cidr" -exist
+done <<<"$gh_cidrs"
 
 # プロジェクトに応じて追加ドメインをここに記載する
 ALLOWED_DOMAINS=(

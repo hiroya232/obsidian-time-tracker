@@ -3,9 +3,11 @@ FROM node:24-trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     bubblewrap \
+    socat \
     curl \
     sudo \
     jq \
+    yq \
     iptables \
     ipset \
     iproute2 \
@@ -27,8 +29,11 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 RUN chmod +x /usr/local/bin/init-firewall.sh
 
-# postStartCommand で sudo を使うために必要
-RUN echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
+# postStartCommand で sudo を使うために必要。Workflowから渡す短命トークンは
+# init-firewall.sh のGitHub Meta API取得にだけ使い、値をsudoersへ保存しない。
+RUN printf '%s\n' \
+    'Defaults!/usr/local/bin/init-firewall.sh env_keep += "GITHUB_APM_PAT GITHUB_TOKEN"' \
+    'node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh' \
     > /etc/sudoers.d/node-firewall \
     && chmod 0440 /etc/sudoers.d/node-firewall
 
