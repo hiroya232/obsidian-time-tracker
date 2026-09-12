@@ -30,6 +30,10 @@ GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュア
 
 過去の実例: `dotfiles` リポジトリ（Codex不要のため `.codex` 関連mountを削除、service名・container_nameは `cc`／`dotfiles-cc`）、`agent-kit` リポジトリ（service名・container_name共に `agent-kit`）
 
+## Issue の AI 自動実装  
+
+Issue に `agent` ラベルを付けると、AI が DevContainer 内で計画、実装、レビュー、チェックを実行し、`agent/issue-<number>` ブランチの Pull Request を作成または更新する。設定する GitHub App、Actions secrets、AWS OIDC の詳細は [`.github/agent-automation.md`](.github/agent-automation.md) を参照。Pull Request のマージは自動化せず、人間の承認を必要とする。  
+
 ## PR テンプレート
 
 共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) に置く。GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。

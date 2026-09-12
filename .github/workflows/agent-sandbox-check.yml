@@ -1,0 +1,103 @@
+name: agent-sandbox-check
+
+on:
+  pull_request:
+    paths:
+      - .devcontainer/**
+      - .github/apparmor/**
+      - .github/scripts/agent-implement.sh
+      - .github/scripts/prepare-agent-sandbox.sh
+      - .github/scripts/run-agent-checks.sh
+      - .github/scripts/test-agent-sandbox.sh
+      - .github/workflows/agent-implement.yml
+      - .github/workflows/agent-sandbox-check.yml
+  push:
+    branches: [main]
+    paths:
+      - .devcontainer/**
+      - .github/apparmor/**
+      - .github/scripts/agent-implement.sh
+      - .github/scripts/prepare-agent-sandbox.sh
+      - .github/scripts/run-agent-checks.sh
+      - .github/scripts/test-agent-sandbox.sh
+      - .github/workflows/agent-implement.yml
+      - .github/workflows/agent-sandbox-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-sandbox-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Dev Container CLI
+        run: npm install --global @devcontainers/cli
+
+      - name: Prepare the enforced AppArmor profile
+        run: |
+          set -euo pipefail
+          cp .github/apparmor/agent-kit-sandbox "$RUNNER_TEMP/agent-kit-sandbox.apparmor"
+          cp .github/scripts/prepare-agent-sandbox.sh "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+          bash "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+
+      - name: Start the DevContainer with the enforced profile
+        run: |
+          devcontainer up \
+            --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            --skip-post-create
+
+      - name: Verify the DevContainer security settings
+        run: |
+          set -euo pipefail
+          container_id="$(docker ps -q --filter "label=devcontainer.local_folder=$GITHUB_WORKSPACE")"
+          if [[ -z "$container_id" ]]; then
+            echo "::error::Could not find the DevContainer for $GITHUB_WORKSPACE." >&2
+            exit 1
+          fi
+          if [[ "$(wc -w <<<"$container_id")" -ne 1 ]]; then
+            echo "::error::Found multiple DevContainers for $GITHUB_WORKSPACE." >&2
+            exit 1
+          fi
+
+          docker inspect "$container_id" | jq -e '
+            .[0] as $container
+            | [
+                $container.AppArmorProfile == "agent-kit-sandbox",
+                (($container.HostConfig.SecurityOpt | index("apparmor=agent-kit-sandbox")) != null),
+                (($container.HostConfig.SecurityOpt | index("seccomp:unconfined")) != null),
+                ($container.HostConfig.MaskedPaths == []),
+                ($container.HostConfig.ReadonlyPaths == [])
+              ]
+            | all
+          ' >/dev/null
+
+      - name: Verify Codex and trusted-check sandbox boundaries
+        run: |
+          devcontainer exec \
+            --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            bash .github/scripts/test-agent-sandbox.sh
+
+      - name: Capture nested sandbox denial details
+        if: failure()
+        run: |
+          set +e
+          while IFS= read -r container_id; do
+            [[ -n "$container_id" ]] || continue
+            docker inspect --format 'container={{.Name}} apparmor={{.AppArmorProfile}} security_opt={{json .HostConfig.SecurityOpt}}' "$container_id"
+          done < <(docker ps -aq --filter label=devcontainer.local_folder)
+
+          sudo dmesg --ctime 2>/dev/null \
+            | grep -Ei 'apparmor="(DENIED|ALLOWED)"|type=1326|SECCOMP|seccomp' \
+            | tail -n 100 || true

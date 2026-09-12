@@ -1,0 +1,223 @@
+name: agent-implement
+
+on:
+  issues:
+    types: [labeled]
+
+# checkoutだけはGITHUB_TOKENを使う。変更を伴うGitHub操作はすべて、以下で作成する
+# 短命のインストールトークンを使う。
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: codex-auth-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  implement:
+    if: github.event.label.name == 'agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-metadata: read
+
+      - name: Check out the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Stage result publisher
+        run: cp .github/scripts/publish-agent-results.sh "$RUNNER_TEMP/publish-agent-results.sh"
+
+      - name: Stage trusted agent runner
+        run: cp .github/scripts/agent-implement.sh "$RUNNER_TEMP/agent-implement.sh"
+
+      - name: Stage AppArmor sandbox configuration
+        run: |
+          cp .github/apparmor/agent-kit-sandbox "$RUNNER_TEMP/agent-kit-sandbox.apparmor"
+          cp .github/scripts/prepare-agent-sandbox.sh "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+
+      - name: Show AWS OIDC trust claims
+        env:
+          OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+        run: .github/scripts/print-oidc-claims.sh
+
+      - name: Prepare the enforced AppArmor profile
+        run: |
+          set -euo pipefail
+          npm install --global @devcontainers/cli
+          bash "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+
+      - name: Authenticate to AWS with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AGENT_AWS_REGION }}
+          audience: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+          role-session-name: agent-${{ github.run_id }}
+
+      - name: Restore Codex subscription credentials
+        id: restore-auth
+        env:
+          CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}
+        run: |
+          set -euo pipefail
+          umask 077
+          aws secretsmanager get-secret-value \
+            --secret-id "$CODEX_AUTH_SECRET_NAME" \
+            --query SecretString --output text >"$RUNNER_TEMP/codex-auth.json"
+          jq -e 'type == "object"' "$RUNNER_TEMP/codex-auth.json" >/dev/null
+
+      - name: Create GitHub App token for DevContainer dependencies
+        id: apm-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          # このテンプレートを別アカウントで利用しても、APM依存はhiroya232にある。
+          # 意図的に別の非公開依存所有者を使うフォークだけ、ownerを上書きする。
+          owner: ${{ vars.AGENT_APM_APP_OWNER || 'hiroya232' }}
+          permission-contents: read
+          permission-metadata: read
+
+      - name: Start the existing DevContainer
+        env:
+          # --remote-envはライフサイクルコマンドにだけ適用する。installation tokenを
+          # コンテナの永続設定へ残さず、GH_TOKENではなくAPM専用の読み取り専用トークン変数を使う。
+          GITHUB_APM_PAT: ${{ steps.apm-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GITHUB_APM_PAT" ]]; then
+            echo "::error::GitHub App installation token is unavailable; refusing to start the DevContainer." >&2
+            exit 1
+          fi
+          devcontainer up --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            --remote-env "APM_GIT_PROTOCOL=https" \
+            --remote-env "GITHUB_APM_PAT=$GITHUB_APM_PAT" \
+            --remote-env "GIT_TERMINAL_PROMPT=0"
+
+      - name: Install Codex credentials in the DevContainer
+        id: install-codex-auth
+        run: |
+          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            sh -c 'set -eu; umask 077; mkdir -p "$HOME/.codex"; chmod 700 "$HOME/.codex"; cat >"$HOME/.codex/auth.json"; chmod 600 "$HOME/.codex/auth.json"' \
+            <"$RUNNER_TEMP/codex-auth.json"
+
+      - name: Prepare the idempotent issue branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          branch="agent/issue-$ISSUE_NUMBER"
+          default_branch="$DEFAULT_BRANCH"
+          gh auth setup-git
+          git restore --source=HEAD --staged --worktree -- .
+          git fetch origin "$default_branch"
+          trusted_default_sha="$(git rev-parse "origin/$default_branch")"
+          printf 'TRUSTED_DEFAULT_SHA=%s\n' "$trusted_default_sha" >>"$GITHUB_ENV"
+          if git fetch origin "$branch"; then
+            git checkout -B "$branch" "origin/$branch"
+            git rebase "$trusted_default_sha"
+          else
+            git checkout -B "$branch" "origin/$default_branch"
+          fi
+          git restore --source=HEAD --staged --worktree -- .
+          mkdir -p .agent-input
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
+            --jq '"Title: " + .title + "\n\n" + (.body // "")' >.agent-input/issue.md
+
+      - name: Plan, implement, and review
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            --remote-env ISSUE_NUMBER="$ISSUE_NUMBER" \
+            --remote-env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            --remote-env CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN" \
+            --remote-env TRUSTED_DEFAULT_SHA="$TRUSTED_DEFAULT_SHA" \
+            bash -s <"$RUNNER_TEMP/agent-implement.sh"
+
+      - name: Upload agent diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-run-${{ github.run_id }}
+          path: .agent-run
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Create GitHub App installation token for publishing
+        if: always()
+        continue-on-error: true
+        id: publisher-app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-metadata: read
+
+      - name: Publish results with the GitHub App
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.publisher-app-token.outputs.token || steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AGENT_RESULT: ${{ job.status }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash "$RUNNER_TEMP/publish-agent-results.sh"
+
+      - name: Read updated Codex credentials
+        if: always() && steps.install-codex-auth.outcome == 'success'
+        id: read-updated-auth
+        run: |
+          set -euo pipefail
+          umask 077
+          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            sh -c 'test -s /home/node/.codex/auth.json && cat /home/node/.codex/auth.json' \
+            >"$RUNNER_TEMP/codex-auth-updated.json"
+          jq -e 'type == "object"' "$RUNNER_TEMP/codex-auth-updated.json" >/dev/null
+
+      - name: Re-authenticate to AWS with OIDC before persisting Codex credentials
+        if: always() && steps.read-updated-auth.outcome == 'success'
+        id: refresh-aws
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AGENT_AWS_REGION }}
+          audience: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+          role-session-name: agent-${{ github.run_id }}
+
+      - name: Persist updated Codex credentials
+        if: always() && steps.read-updated-auth.outcome == 'success' && steps.refresh-aws.outcome == 'success'
+        env:
+          CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}
+        run: |
+          aws secretsmanager put-secret-value \
+            --secret-id "$CODEX_AUTH_SECRET_NAME" \
+            --secret-string "file://$RUNNER_TEMP/codex-auth-updated.json" >/dev/null
