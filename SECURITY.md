@@ -12,7 +12,7 @@
 許可ドメインの追加は [`init-firewall.sh`](.devcontainer/init-firewall.sh) を直接編集する。deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。デフォルトで許可しているドメイン:
 
 - **Anthropic**: `api.anthropic.com`, `claude.ai`, `downloads.claude.ai`, `console.anthropic.com`
-- **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`
+- **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`, `releases.openai.com`
 - **その他**: GitHub, npm, VS Code Marketplace, Statsig, Sentry
 
 ## Codex CLI 用の seccomp 緩和
