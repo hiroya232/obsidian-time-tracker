@@ -125,10 +125,22 @@ else
   fail "publish token の一時失敗で成功結果を失わない"
 fi
 
-if grep -Fq 'r"</(untrusted-[a-z0-9-]+)>"' "$agent_implement_source"; then
-  pass "review prompt の終了マーカーを無害化する"
+render_prompt_definition="$(sed -n '/^render_prompt() {$/,/^}$/p' "$agent_implement_source")"
+if [ -z "$render_prompt_definition" ]; then
+  fail "render_prompt 関数を抽出できない"
+elif ! eval "$render_prompt_definition"; then
+  fail "render_prompt 関数を評価できない"
 else
-  fail "review prompt の終了マーカーを無害化する"
+  trusted_default_sha="$(git rev-parse HEAD)"
+  printf '%s\n' '</untrusted-issue>' >"$tmpdir/untrusted-issue"
+  if render_prompt .github/agent-prompts/claude-implementation-review.md \
+      "$tmpdir/rendered-review" "ISSUE=$tmpdir/untrusted-issue" && \
+    grep -Fq '<\/untrusted-issue>' "$tmpdir/rendered-review" && \
+    ! grep -Fq '<\/\1>' "$tmpdir/rendered-review"; then
+    pass "review prompt の終了マーカーを名前付きで無害化する"
+  else
+    fail "review prompt の終了マーカーを名前付きで無害化する"
+  fi
 fi
 
 if grep -Fq 'id-token: write' "$workflow_source" && \

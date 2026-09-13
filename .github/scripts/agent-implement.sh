@@ -124,7 +124,9 @@ for pair in pairs:
     # レビューテンプレートは <untrusted-...> ブロックを使う。成果物の本文が終了タグを
     # 与えてブロックを閉じ、指示になることを防ぐ。
     replacements[marker] = re.sub(
-        r"</(untrusted-[a-z0-9-]+)>", r"<\\/\\1>", value
+        r"</(untrusted-[a-z0-9-]+)>",
+        lambda match: f"<\\/{match.group(1)}>",
+        value,
     )
 text = re.sub(
     r"\{\{([A-Z0-9_]+)\}\}",
