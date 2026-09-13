@@ -22,6 +22,10 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 | [AGENTS.md](AGENTS.md) | 開発ガイド — 実装上の不変条件・vault 運用 |
 | [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
+## Issue の AI 自動実装  
+
+Issue に `agent` ラベルを付けると、AI が DevContainer 内で計画、実装、レビュー、チェックを実行し、`agent/issue-<number>` ブランチの Pull Request を作成または更新する。設定する GitHub App、Actions secrets、AWS OIDC の詳細は [`.github/agent-automation.md`](.github/agent-automation.md) を参照。Pull Request のマージは自動化せず、人間の承認を必要とする。  
+
 ## PR テンプレート
 
 共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) に置く。GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
@@ -57,7 +61,7 @@ git merge aidd-template/main   # 履歴が繋がらない場合は --allow-unrel
 
 - [Claude Code](https://claude.ai/) — `curl -fsSL https://claude.ai/install.sh | bash`
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用。ユーザレベルのセットアップ (`~/.claude/RTK.md` 等) は `postStartCommand` で `rtk init -g --auto-patch` を実行して整える（dotfiles 展開後のタイミングで走らせる必要があるため）
-- [Codex CLI](https://github.com/openai/codex) (`@openai/codex`) — `npm install -g @openai/codex` でグローバルインストール済み（公式推奨の curl 版はバイナリを `~/.codex` に置くが、`~/.codex` は named volume で覆われるため npm 版を採用）。VS Code 拡張 (`openai.chatgpt`) も同梱
+- [Codex CLI](https://github.com/openai/codex) — `curl -fsSL https://chatgpt.com/codex/install.sh | sh` でインストール済み（バイナリ本体は `~/.codex` が named volume で覆われるため、ビルド時のみ `CODEX_HOME` を `~/.local/share/codex` に向けて配置）。更新は `codex update`。VS Code 拡張 (`openai.chatgpt`) も同梱  
 - [APM](https://github.com/microsoft/apm) (Agent Package Manager) — `curl -fsSL https://aka.ms/apm-unix | sh && apm --version` でインストール済み。マーケットプレイスの publisher/consumer 運用に使用
 
 ## セキュリティ
