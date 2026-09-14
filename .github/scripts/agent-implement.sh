@@ -10,14 +10,13 @@ cd "$repo_root"
 trusted_default_sha="${TRUSTED_DEFAULT_SHA:?TRUSTED_DEFAULT_SHA is required}"
 git rev-parse --verify "$trusted_default_sha^{commit}" >/dev/null
 run_dir="$repo_root/.agent-run"
-rm -rf "$run_dir"
-mkdir -p "$run_dir"
-cp "$repo_root/.agent-input/issue.md" "$run_dir/issue.md"
+rm -rf -- "$run_dir"
 phase="initialization"
 
 on_error() {
   local status=$?
   set +e
+  mkdir -p "$run_dir"
   printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
     "$phase" "$status" >"$run_dir/failure.md"
   if [[ -s "$run_dir/current.log" ]]; then
@@ -30,6 +29,7 @@ on_error() {
     tail -c 30000 "$run_dir/current.err" >>"$run_dir/failure.md"
     printf '\n```\n' >>"$run_dir/failure.md"
   fi
+  materialize_run_artifacts
   # 行頭の (::) と旧形式のインライン (##[) のActionsコマンドを無害化する。
   tr '\r' '\n' <"$run_dir/failure.md" | sed 's/##\[/# #[/g; s/^/| /' >&2
   exit "$status"
@@ -42,6 +42,14 @@ cleanup_trusted_checks() {
     rm -rf -- "$trusted_checks_root" || true
   fi
   exit "$status"
+}
+
+materialize_run_artifacts() {
+  local publish_run_dir="$repo_root/.agent-run"
+  [[ "$run_dir" == "$publish_run_dir" ]] && return 0
+  rm -rf -- "$publish_run_dir"
+  mkdir -p "$publish_run_dir"
+  cp -a "$run_dir/." "$publish_run_dir/"
 }
 
 trap on_error ERR
@@ -58,6 +66,9 @@ case "$trusted_checks_root" in
 esac
 trap cleanup_trusted_checks EXIT
 git archive "$trusted_default_sha" | tar -x -C "$trusted_checks_root"
+run_dir="$trusted_checks_root/agent-run"
+mkdir -p "$run_dir"
+cp "$repo_root/.agent-input/issue.md" "$run_dir/issue.md"
 trusted_npm_overlay="$trusted_checks_root/.agent-trusted-npm-overlay"
 mkdir "$trusted_npm_overlay"
 chmod 700 "$trusted_npm_overlay"
@@ -392,8 +403,7 @@ collect_checks_and_diff() {
 }
 
 implementation_review_with_fix() {
-  local reviewer="$1" label review_template review_prompt review_file
-  local review_snapshot review_snapshot_base64
+  local reviewer="$1" label review_template review_prompt review_file review_snapshot
   case "$reviewer" in
     claude)
       label="Claude"
@@ -423,11 +433,10 @@ implementation_review_with_fix() {
   fi
   require_verdict FAIL "$review_file"
 
-  # Keep the original findings outside Codex's workspace-write area and retain
-  # an in-memory copy so a fixer cannot rewrite the source used for confirmation.
+  # Keep the original findings outside Codex's workspace-write area. All run
+  # artifacts are staged outside the workspace until no writer remains.
   review_snapshot="$trusted_checks_root/$reviewer-review.md"
-  review_snapshot_base64="$(base64 <"$review_file" | tr -d '\n')"
-  printf '%s' "$review_snapshot_base64" | base64 --decode >"$review_snapshot"
+  cp "$review_file" "$review_snapshot"
   chmod 400 "$review_snapshot"
 
   cp "$run_dir/implementation.diff" "$run_dir/implementation-before-$reviewer-fix.diff"
@@ -438,22 +447,28 @@ implementation_review_with_fix() {
   run_logged "$run_dir/$reviewer-fix.md" "$run_dir/$reviewer-fix.err" \
     codex exec --sandbox workspace-write -C "$repo_root" - <"$fix_prompt"
 
-  chmod 600 "$review_snapshot" 2>/dev/null || true
-  printf '%s' "$review_snapshot_base64" | base64 --decode >"$review_snapshot"
-  chmod 400 "$review_snapshot"
-  if ! cmp -s "$review_snapshot" "$review_file"; then
-    cp "$review_snapshot" "$review_file"
-    printf 'The Codex fix attempted to modify the original review findings; the review was restored.\n' >"$run_dir/current.log"
-    false
-  fi
-
   collect_checks_and_diff " after the $label review fix"
+
+  failed_reviewers+=("$reviewer")
+}
+
+confirm_review_fix() {
+  local reviewer="$1" label
+  case "$reviewer" in
+    claude) label="Claude" ;;
+    codex) label="Codex" ;;
+    *)
+      printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
+      return 2
+      ;;
+  esac
 
   phase="$label confirmation of the review fix"
   local confirm_prompt="$run_dir/$reviewer-fix-confirm-prompt.md"
   local confirm_file="$run_dir/$reviewer-fix-confirm.md"
   render_prompt .github/agent-prompts/implementation-fix-confirmation.md "$confirm_prompt" \
-    "FINDINGS=$review_snapshot" "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+    "FINDINGS=$trusted_checks_root/$reviewer-review.md" \
+    "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
   run_logged "$confirm_file" "$run_dir/$reviewer-fix-confirm.err" run_reviewer "$reviewer" "$confirm_prompt"
   require_verdict PASS "$confirm_file"
 }
@@ -506,7 +521,13 @@ if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" 
 fi
 
 collect_checks_and_diff
+failed_reviewers=()
 implementation_review_with_fix claude
 implementation_review_with_fix codex
+for reviewer in "${failed_reviewers[@]}"; do
+  confirm_review_fix "$reviewer"
+done
+
+materialize_run_artifacts
 
 trap - ERR

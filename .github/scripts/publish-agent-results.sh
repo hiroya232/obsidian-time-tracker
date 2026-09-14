@@ -116,7 +116,7 @@ render_pr_body() {
     printf '## 対応方針\n\n### Final Implementation Plan\n\n'
     append_capped "$run_dir/final-plan.md" "$plan_body_limit"
     printf '\n\n```mermaid\nflowchart LR\n  Issue[Issue #%s] --> Plan[Final Plan]\n  Plan --> Implementation[Codex implementation]\n  Implementation --> Checks[lint / test / build]\n  Checks --> Reviews[Claude and Codex reviews]\n  Reviews -->|PASS| Human[Human review and merge]\n  Reviews -->|FAIL| Fix[Codex fix] --> Checks\n```\n' "$ISSUE_NUMBER"
-    printf '\n## 変更内容\n\n| 対象 | 変更 | 備考 |\n| --- | --- | --- |\n| Issue #%s | Final Plan に基づく実装 | 詳細は以下の実装概要を参照 |\n\n### 実装概要\n\n' "$ISSUE_NUMBER"
+    printf '\n## 変更内容\n\n| 対象 | 変更 | 備考 |\n| --- | --- | --- |\n| Issue #%s | Final Plan に基づく実装 | 詳細は以下の修正前の実装概要と最終差分を参照 |\n\n### 修正前の実装概要\n\n' "$ISSUE_NUMBER"
     append_capped "$run_dir/implementation.md" "$implementation_body_limit"
     printf '\n\n## 検証\n\n- [x] リポジトリで定義されたチェック（未定義の項目は SKIP）\n'
     if [[ -s "$run_dir/claude-fix-confirm.md" ]]; then

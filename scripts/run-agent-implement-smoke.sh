@@ -93,11 +93,18 @@ fi
 
 if grep -Fq 'review_snapshot="$trusted_checks_root/$reviewer-review.md"' "$agent_implement_source" &&
    grep -Fq '"REVIEW=$review_snapshot"' "$agent_implement_source" &&
-   grep -Fq '"FINDINGS=$review_snapshot"' "$agent_implement_source" &&
-   grep -Fq 'cmp -s "$review_snapshot" "$review_file"' "$agent_implement_source"; then
-  pass "Codex 修正からレビュー findings を保護して確認に渡す"
+   grep -Fq '"FINDINGS=$trusted_checks_root/$reviewer-review.md"' "$agent_implement_source"; then
+  pass "Codex 修正からレビュー findings を隔離して確認に渡す"
 else
-  fail "Codex 修正からレビュー findings を保護して確認に渡す"
+  fail "Codex 修正からレビュー findings を隔離して確認に渡す"
+fi
+
+if grep -Fq 'run_dir="$trusted_checks_root/agent-run"' "$agent_implement_source" &&
+   grep -Fq 'materialize_run_artifacts() {' "$agent_implement_source" &&
+   grep -Fq 'cp -a "$run_dir/." "$publish_run_dir/"' "$agent_implement_source"; then
+  pass "レビュー成果物を workspace-write の外で保護してから公開する"
+else
+  fail "レビュー成果物を workspace-write の外で保護してから公開する"
 fi
 
 claude_fix_call_count="$(grep -Fc 'implementation_review_with_fix claude' "$agent_implement_source" || true)"
@@ -110,6 +117,14 @@ if [[ "$claude_fix_call_count" -eq 1 && "$codex_fix_call_count" -eq 1 &&
   pass "Claude の修正ラウンドは Codex より先に各1回実行する"
 else
   fail "Claude の修正ラウンドは Codex より先に各1回実行する"
+fi
+
+final_confirmation_loop_line="$(grep -nFx 'for reviewer in "${failed_reviewers[@]}"; do' "$agent_implement_source" | cut -d: -f1)"
+if [[ -n "$final_confirmation_loop_line" && "$final_confirmation_loop_line" -gt "$codex_fix_call_line" ]] &&
+   grep -Fq 'confirm_review_fix "$reviewer"' "$agent_implement_source"; then
+  pass "全修正後に FAIL だった各レビューを再確認する"
+else
+  fail "全修正後に FAIL だった各レビューを再確認する"
 fi
 
 workspace_write_count="$(grep -Fc 'codex exec --sandbox workspace-write' "$agent_implement_source" || true)"
@@ -323,6 +338,7 @@ else
   run_dir="$no_fix_root/.agent-run"
   if render_pr_body "$no_fix_body" &&
      grep -Fq 'すべて PASS' "$no_fix_body" &&
+     grep -Fq '修正前の実装概要' "$no_fix_body" &&
      grep -Fq 'Claude Code Implementation Review（PASS）' "$no_fix_body" &&
      grep -Fq 'Codex Implementation Review（PASS）' "$no_fix_body" &&
      ! grep -Fq '#### Codex による修正内容' "$no_fix_body" &&
