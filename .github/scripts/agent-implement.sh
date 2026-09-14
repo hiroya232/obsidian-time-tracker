@@ -338,6 +338,126 @@ sys.stdout.buffer.write(output)
 PY
 }
 
+run_reviewer() {
+  local reviewer="$1" prompt="$2"
+  case "$reviewer" in
+    claude)
+      env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$prompt"
+      ;;
+    codex)
+      codex exec --sandbox read-only -C "$repo_root" - <"$prompt"
+      ;;
+    *)
+      printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
+      return 2
+      ;;
+  esac
+}
+
+collect_checks_and_diff() {
+  local stage_suffix="${1:-}"
+  phase="lint, test, and build checks${stage_suffix}"
+  run_logged "$run_dir/trusted-checks.log" "$run_dir/trusted-checks.err" run_trusted_checks
+
+  phase="untrusted working-tree checks${stage_suffix}"
+  local untrusted_status=0
+  run_untrusted_checks "$run_dir/untrusted-checks.log" "$run_dir/untrusted-checks.err" || untrusted_status=$?
+  cp "$run_dir/untrusted-checks.log" "$run_dir/current.log"
+  cp "$run_dir/untrusted-checks.err" "$run_dir/current.err"
+
+  {
+    printf '%s\n\n' '## Trusted checks (authoritative)'
+    printf '%s\n\n' 'These checks use scripts from the trusted default branch and gate the workflow.'
+    printf 'Exit status: 0\n\n'
+    render_fenced_text "$run_dir/trusted-checks.log" 30000
+    if [[ -s "$run_dir/trusted-checks.err" ]]; then
+      printf '\nStandard error:\n\n'
+      render_fenced_text "$run_dir/trusted-checks.err" 30000
+    fi
+
+    printf '\n%s\n\n' '## Untrusted checks (advisory)'
+    printf '%s\n\n' 'These checks use working-tree scripts in a read-only, network-isolated sandbox and do not gate the workflow.'
+    printf 'Exit status: %s\n\n' "$untrusted_status"
+    render_fenced_text "$run_dir/untrusted-checks.log" 30000
+    if [[ -s "$run_dir/untrusted-checks.err" ]]; then
+      printf '\nStandard error:\n\n'
+      render_fenced_text "$run_dir/untrusted-checks.err" 30000
+    fi
+  } >"$run_dir/checks.md"
+
+  git reset --quiet -- .
+  git add -A -- ':!.agent-run' ':!.agent-input'
+  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff"
+  test -s "$run_dir/implementation.diff"
+}
+
+implementation_review_with_fix() {
+  local reviewer="$1" label review_template review_prompt review_file
+  local review_snapshot review_snapshot_base64
+  case "$reviewer" in
+    claude)
+      label="Claude"
+      review_template=.github/agent-prompts/claude-implementation-review.md
+      review_prompt="$run_dir/claude-review-prompt.md"
+      review_file="$run_dir/claude-review.md"
+      ;;
+    codex)
+      label="Codex"
+      review_template=.github/agent-prompts/codex-implementation-review.md
+      review_prompt="$run_dir/codex-review-prompt.md"
+      review_file="$run_dir/codex-review.md"
+      ;;
+    *)
+      printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
+      return 2
+      ;;
+  esac
+
+  phase="$label implementation review"
+  render_prompt "$review_template" "$review_prompt" \
+    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+    "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+  run_logged "$review_file" "$run_dir/$reviewer-review.err" run_reviewer "$reviewer" "$review_prompt"
+  if require_verdict PASS "$review_file"; then
+    return 0
+  fi
+  require_verdict FAIL "$review_file"
+
+  # Keep the original findings outside Codex's workspace-write area and retain
+  # an in-memory copy so a fixer cannot rewrite the source used for confirmation.
+  review_snapshot="$trusted_checks_root/$reviewer-review.md"
+  review_snapshot_base64="$(base64 <"$review_file" | tr -d '\n')"
+  printf '%s' "$review_snapshot_base64" | base64 --decode >"$review_snapshot"
+  chmod 400 "$review_snapshot"
+
+  cp "$run_dir/implementation.diff" "$run_dir/implementation-before-$reviewer-fix.diff"
+  phase="Codex fix for $label review findings"
+  local fix_prompt="$run_dir/$reviewer-fix-prompt.md"
+  render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
+    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "REVIEW=$review_snapshot"
+  run_logged "$run_dir/$reviewer-fix.md" "$run_dir/$reviewer-fix.err" \
+    codex exec --sandbox workspace-write -C "$repo_root" - <"$fix_prompt"
+
+  chmod 600 "$review_snapshot" 2>/dev/null || true
+  printf '%s' "$review_snapshot_base64" | base64 --decode >"$review_snapshot"
+  chmod 400 "$review_snapshot"
+  if ! cmp -s "$review_snapshot" "$review_file"; then
+    cp "$review_snapshot" "$review_file"
+    printf 'The Codex fix attempted to modify the original review findings; the review was restored.\n' >"$run_dir/current.log"
+    false
+  fi
+
+  collect_checks_and_diff " after the $label review fix"
+
+  phase="$label confirmation of the review fix"
+  local confirm_prompt="$run_dir/$reviewer-fix-confirm-prompt.md"
+  local confirm_file="$run_dir/$reviewer-fix-confirm.md"
+  render_prompt .github/agent-prompts/implementation-fix-confirmation.md "$confirm_prompt" \
+    "FINDINGS=$review_snapshot" "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+  run_logged "$confirm_file" "$run_dir/$reviewer-fix-confirm.err" run_reviewer "$reviewer" "$confirm_prompt"
+  require_verdict PASS "$confirm_file"
+}
+
 test -s "$run_dir/issue.md"
 
 phase="Codex read-only sandbox preflight"
@@ -385,53 +505,8 @@ if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" 
   false
 fi
 
-phase="lint, test, and build checks"
-run_logged "$run_dir/trusted-checks.log" "$run_dir/trusted-checks.err" run_trusted_checks
-
-phase="untrusted working-tree checks"
-untrusted_status=0
-run_untrusted_checks "$run_dir/untrusted-checks.log" "$run_dir/untrusted-checks.err" || untrusted_status=$?
-cp "$run_dir/untrusted-checks.log" "$run_dir/current.log"
-cp "$run_dir/untrusted-checks.err" "$run_dir/current.err"
-
-{
-  printf '%s\n\n' '## Trusted checks (authoritative)'
-  printf '%s\n\n' 'These checks use scripts from the trusted default branch and gate the workflow.'
-  printf 'Exit status: 0\n\n'
-  render_fenced_text "$run_dir/trusted-checks.log" 30000
-  if [[ -s "$run_dir/trusted-checks.err" ]]; then
-    printf '\nStandard error:\n\n'
-    render_fenced_text "$run_dir/trusted-checks.err" 30000
-  fi
-
-  printf '\n%s\n\n' '## Untrusted checks (advisory)'
-  printf '%s\n\n' 'These checks use working-tree scripts in a read-only, network-isolated sandbox and do not gate the workflow.'
-  printf 'Exit status: %s\n\n' "$untrusted_status"
-  render_fenced_text "$run_dir/untrusted-checks.log" 30000
-  if [[ -s "$run_dir/untrusted-checks.err" ]]; then
-    printf '\nStandard error:\n\n'
-    render_fenced_text "$run_dir/untrusted-checks.err" 30000
-  fi
-} >"$run_dir/checks.md"
-git reset --quiet -- .
-git add -A -- ':!.agent-run' ':!.agent-input'
-git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff"
-test -s "$run_dir/implementation.diff"
-
-phase="Claude implementation review"
-render_prompt .github/agent-prompts/claude-implementation-review.md "$run_dir/claude-review-prompt.md" \
-  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-  "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
-run_logged "$run_dir/claude-review.md" "$run_dir/claude-review.err" \
-  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/claude-review-prompt.md"
-require_verdict PASS "$run_dir/claude-review.md"
-
-phase="Codex implementation review"
-render_prompt .github/agent-prompts/codex-implementation-review.md "$run_dir/codex-review-prompt.md" \
-  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-  "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
-run_logged "$run_dir/codex-review.md" "$run_dir/codex-review.err" \
-  codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/codex-review-prompt.md"
-require_verdict PASS "$run_dir/codex-review.md"
+collect_checks_and_diff
+implementation_review_with_fix claude
+implementation_review_with_fix codex
 
 trap - ERR

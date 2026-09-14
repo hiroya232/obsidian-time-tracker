@@ -81,39 +81,89 @@ plan_body_limit=8000
 implementation_body_limit=10000
 checks_body_limit=8000
 review_body_limit=8000
+fix_body_limit=3000
+confirm_body_limit=3000
 
-{
-  printf '## 概要\n\nIssue #%s の要求を Final Implementation Plan に従って実装します。Claude Code と Codex の実装レビュー、およびリポジトリの自動検証はすべて PASS しています。\n\n' "$ISSUE_NUMBER"
-  printf '## 対応方針\n\n### Final Implementation Plan\n\n'
-  append_capped "$run_dir/final-plan.md" "$plan_body_limit"
-  printf '\n\n```mermaid\nflowchart LR\n  Issue[Issue #%s] --> Plan[Final Plan]\n  Plan --> Implementation[Codex implementation]\n  Implementation --> Checks[lint / test / build]\n  Checks --> Reviews[Claude and Codex reviews]\n  Reviews --> Human[Human review and merge]\n```\n' "$ISSUE_NUMBER"
-  printf '\n## 変更内容\n\n| 対象 | 変更 | 備考 |\n| --- | --- | --- |\n| Issue #%s | Final Plan に基づく実装 | 詳細は以下の実装概要を参照 |\n\n### 実装概要\n\n' "$ISSUE_NUMBER"
-  append_capped "$run_dir/implementation.md" "$implementation_body_limit"
-  printf '\n\n## 検証\n\n- [x] リポジトリで定義されたチェック（未定義の項目は SKIP）\n- [x] Claude Code Implementation Review\n- [x] Codex Implementation Review\n\n> 実行結果（lint / test / build の実行・SKIPを含む）\n>\n'
-  append_capped "$run_dir/checks.md" "$checks_body_limit" | sed 's/^/> /'
-  printf '\n\n### Claude Code Implementation Review\n\n'
-  append_capped "$run_dir/claude-review.md" "$review_body_limit"
-  printf '\n\n### Codex Implementation Review\n\n'
-  append_capped "$run_dir/codex-review.md" "$review_body_limit"
-  printf '\n\n## リスク・影響範囲\n\n自動生成された変更のため、main へのマージ前に人間による差分とレビュー結果の確認が必要です。\n'
-  printf '\n## 関連\n\nCloses #%s\n' "$ISSUE_NUMBER"
-} >"$RUNNER_TEMP/agent-pr.md"
+append_review_section() {
+  local reviewer="$1" heading="$2"
+  local fix_file="$run_dir/$reviewer-fix.md"
+  local confirm_file="$run_dir/$reviewer-fix-confirm.md"
 
-# コードフェンス内のコマンド出力やMermaid構文は変えずに、生成文を
-# リポジトリのMarkdown表記規約に合わせる。
-awk '
-  /^```/ { fenced = !fenced; print; next }
-  fenced || /^$/ { print; next }
-  { print $0 "  " }
-' "$RUNNER_TEMP/agent-pr.md" >"$RUNNER_TEMP/agent-pr-formatted.md"
-mv "$RUNNER_TEMP/agent-pr-formatted.md" "$RUNNER_TEMP/agent-pr.md"
+  printf '\n\n### %s Implementation Review\n\n' "$heading"
+  append_capped "$run_dir/$reviewer-review.md" "$review_body_limit"
+  if [[ -s "$confirm_file" ]]; then
+    printf '\n\n#### Codex による修正内容\n\n'
+    append_capped "$fix_file" "$fix_body_limit"
+    printf '\n\n#### 指摘解消の確認\n\n'
+    append_capped "$confirm_file" "$confirm_body_limit"
+  fi
+}
 
-body_size="$(wc -c <"$RUNNER_TEMP/agent-pr.md")"
-if (( body_size > pr_body_limit )); then
-  printf 'Generated pull request body exceeded %s bytes; truncating it.\n' "$pr_body_limit" >&2
-  utf8_head "$RUNNER_TEMP/agent-pr.md" "$pr_body_limit" >"$RUNNER_TEMP/agent-pr-truncated.md"
-  mv "$RUNNER_TEMP/agent-pr-truncated.md" "$RUNNER_TEMP/agent-pr.md"
-fi
+render_pr_body() {
+  local output_file="$1"
+  local raw_file="${output_file}.raw"
+  local truncated_file="${output_file}.truncated"
+  local footer_file="${output_file}.footer"
+  local notice=$'\n\n[Output truncated at 60000 bytes; full output remains in workflow artifacts.]  \n\n'
+  local notice_size footer_size head_limit body_size
+
+  {
+    if [[ -s "$run_dir/claude-fix-confirm.md" || -s "$run_dir/codex-fix-confirm.md" ]]; then
+      printf '## 概要\n\nIssue #%s の要求を Final Implementation Plan に従って実装します。Claude Code と Codex の実装レビューは各 1 回実施しました。FAIL となったレビューの指摘は Codex が修正し、指摘を出したレビュアーが解消を確認しています。リポジトリの自動検証も成功しています。\n\n' "$ISSUE_NUMBER"
+    else
+      printf '## 概要\n\nIssue #%s の要求を Final Implementation Plan に従って実装します。Claude Code と Codex の実装レビュー、およびリポジトリの自動検証はすべて PASS しています。\n\n' "$ISSUE_NUMBER"
+    fi
+    printf '## 対応方針\n\n### Final Implementation Plan\n\n'
+    append_capped "$run_dir/final-plan.md" "$plan_body_limit"
+    printf '\n\n```mermaid\nflowchart LR\n  Issue[Issue #%s] --> Plan[Final Plan]\n  Plan --> Implementation[Codex implementation]\n  Implementation --> Checks[lint / test / build]\n  Checks --> Reviews[Claude and Codex reviews]\n  Reviews -->|PASS| Human[Human review and merge]\n  Reviews -->|FAIL| Fix[Codex fix] --> Checks\n```\n' "$ISSUE_NUMBER"
+    printf '\n## 変更内容\n\n| 対象 | 変更 | 備考 |\n| --- | --- | --- |\n| Issue #%s | Final Plan に基づく実装 | 詳細は以下の実装概要を参照 |\n\n### 実装概要\n\n' "$ISSUE_NUMBER"
+    append_capped "$run_dir/implementation.md" "$implementation_body_limit"
+    printf '\n\n## 検証\n\n- [x] リポジトリで定義されたチェック（未定義の項目は SKIP）\n'
+    if [[ -s "$run_dir/claude-fix-confirm.md" ]]; then
+      printf '%s\n' '- [x] Claude Code Implementation Review（FAIL → Codex が修正 → 指摘解消を確認 PASS）'
+    else
+      printf '%s\n' '- [x] Claude Code Implementation Review（PASS）'
+    fi
+    if [[ -s "$run_dir/codex-fix-confirm.md" ]]; then
+      printf '%s\n' '- [x] Codex Implementation Review（FAIL → Codex が修正 → 指摘解消を確認 PASS）'
+    else
+      printf '%s\n' '- [x] Codex Implementation Review（PASS）'
+    fi
+    printf '\n> 実行結果（lint / test / build の実行・SKIPを含む）\n>\n'
+    append_capped "$run_dir/checks.md" "$checks_body_limit" | sed 's/^/> /'
+    append_review_section claude 'Claude Code'
+    append_review_section codex 'Codex'
+    printf '\n\n## リスク・影響範囲\n\n自動生成された変更のため、main へのマージ前に人間による差分とレビュー結果の確認が必要です。\n'
+  } >"$raw_file"
+
+  # コードフェンス内のコマンド出力やMermaid構文は変えずに、生成文を
+  # リポジトリのMarkdown表記規約に合わせる。
+  awk '
+    /^```/ { fenced = !fenced; print; next }
+    fenced || /^$/ { print; next }
+    { print $0 "  " }
+  ' "$raw_file" >"$output_file"
+  printf '\n## 関連  \n\nCloses #%s  \n' "$ISSUE_NUMBER" >>"$output_file"
+
+  body_size="$(wc -c <"$output_file")"
+  if (( body_size > pr_body_limit )); then
+    printf 'Generated pull request body exceeded %s bytes; truncating it.\n' "$pr_body_limit" >&2
+    printf '## 関連  \n\nCloses #%s  \n' "$ISSUE_NUMBER" >"$footer_file"
+    notice_size="$(printf '%s' "$notice" | wc -c)"
+    footer_size="$(wc -c <"$footer_file")"
+    head_limit=$((pr_body_limit - notice_size - footer_size))
+    {
+      utf8_head "$output_file" "$head_limit"
+      printf '%s' "$notice"
+      cat "$footer_file"
+    } >"$truncated_file"
+    mv "$truncated_file" "$output_file"
+  fi
+
+  rm -f -- "$raw_file" "$truncated_file" "$footer_file"
+}
+
+render_pr_body "$RUNNER_TEMP/agent-pr.md"
 
 git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"

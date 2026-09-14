@@ -18,7 +18,7 @@ jobs:
   implement:
     if: github.event.label.name == 'agent'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - name: Create GitHub App installation token
         id: app-token
