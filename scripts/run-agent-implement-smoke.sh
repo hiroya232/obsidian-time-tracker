@@ -83,12 +83,119 @@ check_failure "行の一部にある verdict を拒否する" PASS "$tmpdir/embe
 
 check_failure "存在しないファイルを拒否する" PASS "$tmpdir/missing"
 
+printf '## VERDICT: PASS\n' >"$tmpdir/heading-pass"
+check_success "Markdown 見出し付き PASS を受け入れる" PASS "$tmpdir/heading-pass"
+
+printf '**VERDICT: FAIL**\n' >"$tmpdir/bold-fail"
+check_success "太字付き FAIL を受け入れる" FAIL "$tmpdir/bold-fail"
+
+printf '`VERDICT: REVISE`\n' >"$tmpdir/code-revise"
+check_success "コード付き REVISE を受け入れる" REVISE "$tmpdir/code-revise"
+
+printf 'VERDICT: PASS \n' >"$tmpdir/trailing-space-pass"
+check_success "末尾空白付き PASS を受け入れる" PASS "$tmpdir/trailing-space-pass"
+
+printf '**VERDICT: PASS**\nVERDICT: FAIL\n' >"$tmpdir/decorated-pass-then-fail"
+check_failure "装飾付き verdict を含む重複を PASS として拒否する" PASS "$tmpdir/decorated-pass-then-fail"
+check_failure "装飾付き verdict を含む重複を FAIL として拒否する" FAIL "$tmpdir/decorated-pass-then-fail"
+
+printf '## VERDICT: PASS\nfollow-up text\n' >"$tmpdir/heading-pass-follow-up"
+check_failure "見出し付き verdict より後の本文を拒否する" PASS "$tmpdir/heading-pass-follow-up"
+
+printf '#VERDICT: PASS\n' >"$tmpdir/invalid-heading-pass"
+check_failure "空白のない見出し記号付き PASS を拒否する" PASS "$tmpdir/invalid-heading-pass"
+
+on_error_definition="$(sed -n '/^on_error() {$/,/^}$/p' "$agent_implement_source")"
+reject_invalid_verdict_definition="$(sed -n '/^reject_invalid_verdict() {$/,/^}$/p' "$agent_implement_source")"
+confirm_review_fix_definition="$(sed -n '/^confirm_review_fix() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$on_error_definition" || -z "$reject_invalid_verdict_definition" || -z "$confirm_review_fix_definition" ]]; then
+  fail "invalid verdict の失敗診断に必要な関数を抽出できない"
+else
+  invalid_verdict_fixture="$tmpdir/invalid-verdict-failure"
+  invalid_verdict_run_dir="$invalid_verdict_fixture/trusted-run"
+  invalid_verdict_output="$tmpdir/invalid-verdict-error-output"
+  invalid_verdict_status=0
+  (
+    set -Eeuo pipefail
+    run_dir="$invalid_verdict_run_dir"
+    repo_root="$invalid_verdict_fixture"
+    phase="Claude implementation review"
+    failure_reason=""
+    materialize_run_artifacts() { :; }
+    eval "$on_error_definition"
+    eval "$reject_invalid_verdict_definition"
+    trap on_error ERR
+    reject_invalid_verdict "$run_dir/claude-review.md" "PASS or FAIL"
+  ) >"$invalid_verdict_output" 2>&1
+  invalid_verdict_status=$?
+  if [[ "$invalid_verdict_status" -ne 0 ]] &&
+     grep -Fq 'The reviewer output must end with exactly one plain `VERDICT: PASS or FAIL` line as its final non-empty line' \
+       "$invalid_verdict_run_dir/failure.md"; then
+    pass "不正な verdict は ERR トラップ経由で failure.md に理由を記録する"
+  else
+    fail "不正な verdict は ERR トラップ経由で failure.md に理由を記録する"
+  fi
+
+  check_confirmation_fail() {
+    local label="$1" confirmation_output="$2"
+    local confirmation_fixture="$tmpdir/confirmation-fail-${label// /-}"
+    local confirmation_run_dir="$confirmation_fixture/trusted-run"
+    local confirmation_error_output="$tmpdir/confirmation-fail-${label// /-}-error-output"
+    local confirmation_status=0
+    (
+      set -Eeuo pipefail
+      run_dir="$confirmation_run_dir"
+      repo_root="$confirmation_fixture"
+      trusted_checks_root="$confirmation_fixture/trusted-checks"
+      phase="initialization"
+      failure_reason=""
+      materialize_run_artifacts() { :; }
+      render_prompt() { :; }
+      run_logged() {
+        local stdout_file="$1" stderr_file="$2"
+        mkdir -p "$(dirname "$stdout_file")"
+        printf '%s' "$confirmation_output" >"$stdout_file"
+        : >"$stderr_file"
+      }
+      run_reviewer() { :; }
+      eval "$on_error_definition"
+      eval "$require_verdict_definition"
+      eval "$reject_invalid_verdict_definition"
+      eval "$confirm_review_fix_definition"
+      trap on_error ERR
+      confirm_review_fix claude
+    ) >"$confirmation_error_output" 2>&1
+    confirmation_status=$?
+    if [[ "$confirmation_status" -ne 0 ]] &&
+       grep -Fq 'Claude review-fix confirmation returned FAIL; findings remain unresolved.' \
+         "$confirmation_run_dir/failure.md" &&
+       ! grep -Fq 'The reviewer output must end with exactly one plain' \
+         "$confirmation_run_dir/failure.md"; then
+      pass "${label} の FAIL は未解消の指摘として failure.md に記録する"
+    else
+      fail "${label} の FAIL は未解消の指摘として failure.md に記録する"
+    fi
+  }
+
+  check_confirmation_fail "通常の confirmation" $'VERDICT: FAIL\n'
+  check_confirmation_fail "装飾付き confirmation" $'**VERDICT: FAIL**\n'
+fi
+
 implementation_review_definition="$(sed -n '/^implementation_review_with_fix() {$/,/^}$/p' "$agent_implement_source")"
 if [[ "$implementation_review_definition" == *'require_verdict FAIL "$review"'* ||
       "$implementation_review_definition" == *'require_verdict FAIL "$review_file"'* ]]; then
   pass "実装レビューの FAIL を明示的に分岐する"
 else
   fail "実装レビューの FAIL を明示的に分岐する"
+fi
+
+if grep -Eq '^[[:space:]]*require_verdict FAIL "\$review_file" \|\| reject_invalid_verdict "\$review_file" "PASS or FAIL"[[:space:]]*$' "$agent_implement_source" &&
+   grep -Eq 'failure_reason="\$label review-fix confirmation returned FAIL; findings remain unresolved\. See the output below\."' "$agent_implement_source" &&
+   grep -Eq '^[[:space:]]*reject_invalid_verdict "\$confirm_file" "PASS or FAIL"[[:space:]]*$' "$agent_implement_source" &&
+   grep -Eq '^[[:space:]]*require_verdict REVISE "\$run_dir/plan-review\.md" \|\| reject_invalid_verdict "\$run_dir/plan-review\.md" "PASS or REVISE"[[:space:]]*$' "$agent_implement_source"; then
+  pass "review・confirmation・plan の verdict は理由付きで停止する"
+else
+  fail "review・confirmation・plan の verdict は理由付きで停止する"
 fi
 
 if grep -Fq 'review_snapshot="$trusted_checks_root/$reviewer-review.md"' "$agent_implement_source" &&

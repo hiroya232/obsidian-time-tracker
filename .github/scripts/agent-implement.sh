@@ -12,6 +12,7 @@ git rev-parse --verify "$trusted_default_sha^{commit}" >/dev/null
 run_dir="$repo_root/.agent-run"
 rm -rf -- "$run_dir"
 phase="initialization"
+failure_reason=""
 
 on_error() {
   local status=$?
@@ -19,6 +20,7 @@ on_error() {
   mkdir -p "$run_dir"
   printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
     "$phase" "$status" >"$run_dir/failure.md"
+  [[ -n "$failure_reason" ]] && printf '\n%s\n' "$failure_reason" >>"$run_dir/failure.md"
   if [[ -s "$run_dir/current.log" ]]; then
     printf '\n```text\n' >>"$run_dir/failure.md"
     tail -c 30000 "$run_dir/current.log" >>"$run_dir/failure.md"
@@ -157,11 +159,15 @@ require_verdict() {
     {
       sub(/\r$/, "")
       if ($0 ~ /^[[:space:]]*$/) next
-
-      last_nonempty = $0
-      if ($0 ~ /^VERDICT: [A-Z]+$/) {
+      line = $0
+      # Markdown 装飾（見出し・太字/斜体・コード・前後空白）を剥がしてから判定する
+      sub(/^[[:space:]]*(#+[[:space:]]+)?/, "", line)
+      sub(/^[*_`]+/, "", line)
+      sub(/[*_`[:space:]]+$/, "", line)
+      last_nonempty = line
+      if (line ~ /^VERDICT: [A-Z]+$/) {
         verdict_count += 1
-        verdict = $0
+        verdict = line
       }
     }
     END {
@@ -169,6 +175,12 @@ require_verdict() {
       exit(verdict_count == 1 && verdict == expected_line && last_nonempty == expected_line ? 0 : 1)
     }
   ' "$file"
+}
+
+reject_invalid_verdict() {
+  # $1: 出力ファイル, $2: 許容する verdict の説明（例: "PASS or FAIL"）
+  failure_reason="The reviewer output must end with exactly one plain \`VERDICT: $2\` line as its final non-empty line (Markdown heading/bold/code decoration is tolerated). See the output below."
+  return 1
 }
 
 run_logged() {
@@ -431,7 +443,7 @@ implementation_review_with_fix() {
   if require_verdict PASS "$review_file"; then
     return 0
   fi
-  require_verdict FAIL "$review_file"
+  require_verdict FAIL "$review_file" || reject_invalid_verdict "$review_file" "PASS or FAIL"
 
   # Keep the original findings outside Codex's workspace-write area. All run
   # artifacts are staged outside the workspace until no writer remains.
@@ -470,7 +482,14 @@ confirm_review_fix() {
     "FINDINGS=$trusted_checks_root/$reviewer-review.md" \
     "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
   run_logged "$confirm_file" "$run_dir/$reviewer-fix-confirm.err" run_reviewer "$reviewer" "$confirm_prompt"
-  require_verdict PASS "$confirm_file"
+  if require_verdict PASS "$confirm_file"; then
+    return 0
+  fi
+  if require_verdict FAIL "$confirm_file"; then
+    failure_reason="$label review-fix confirmation returned FAIL; findings remain unresolved. See the output below."
+    return 1
+  fi
+  reject_invalid_verdict "$confirm_file" "PASS or FAIL"
 }
 
 test -s "$run_dir/issue.md"
@@ -495,7 +514,7 @@ render_prompt .github/agent-prompts/codex-plan-review.md "$run_dir/plan-review-p
 run_logged "$run_dir/plan-review.md" "$run_dir/plan-review.err" \
   codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/plan-review-prompt.md"
 if ! require_verdict PASS "$run_dir/plan-review.md"; then
-  require_verdict REVISE "$run_dir/plan-review.md"
+  require_verdict REVISE "$run_dir/plan-review.md" || reject_invalid_verdict "$run_dir/plan-review.md" "PASS or REVISE"
 fi
 
 if require_verdict PASS "$run_dir/plan-review.md"; then
