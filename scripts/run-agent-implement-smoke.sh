@@ -19,6 +19,46 @@ cleanup() { [ -z "$tmpdir" ] || rm -rf "$tmpdir"; }
 trap cleanup EXIT
 tmpdir="$(mktemp -d)" || { echo "mktemp に失敗しました" >&2; exit 1; }
 
+# pre-push hook では Git が呼び出し元リポジトリを指す環境変数を継承する。
+# fixture の Git 操作は環境を初期化し、呼び出し元の index や object database に触れない。
+fixture_git_home="$tmpdir/git-home"
+fixture_git_config="$tmpdir/git-config"
+fixture_git_template="$tmpdir/git-template"
+mkdir -p "$fixture_git_home" "$fixture_git_config" "$fixture_git_template"
+
+fixture_git() {
+  env -i \
+    PATH="$PATH" \
+    HOME="$fixture_git_home" \
+    XDG_CONFIG_HOME="$fixture_git_config" \
+    GIT_CONFIG_NOSYSTEM=1 \
+    GIT_TEMPLATE_DIR="$fixture_git_template" \
+    git "$@"
+}
+
+init_fixture_repo() {
+  local fixture_repo="$1"
+  mkdir -p "$fixture_repo"
+  fixture_git -C "$fixture_repo" init -q &&
+    [[ "$(fixture_git -C "$fixture_repo" rev-parse --absolute-git-dir)" == "$fixture_repo/.git" ]]
+}
+
+run_in_fixture_repo() (
+  local fixture_repo="$1"
+  shift
+  unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CEILING_DIRECTORIES GIT_COMMON_DIR \
+    GIT_DIR GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_INDEX_FILE GIT_NAMESPACE \
+    GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_REPLACE_REF_BASE GIT_WORK_TREE
+  export HOME="$fixture_git_home"
+  export XDG_CONFIG_HOME="$fixture_git_config"
+  export GIT_CONFIG_NOSYSTEM=1
+  export GIT_TEMPLATE_DIR="$fixture_git_template"
+  export GIT_DIR="$fixture_repo/.git"
+  export GIT_WORK_TREE="$fixture_repo"
+  cd "$fixture_repo" || exit 1
+  "$@"
+)
+
 agent_implement_source="${AGENT_RUNNER_SOURCE:-$REPO_ROOT/.github/scripts/agent-implement.sh}"
 require_verdict_definition="$(sed -n '/^require_verdict() {$/,/^}$/p' "$agent_implement_source")"
 if [ -z "$require_verdict_definition" ]; then
@@ -365,10 +405,10 @@ else
   mkdir -p "$fixture_repo/$(dirname "$review_template")"
   if cp "$REPO_ROOT/$review_template" "$fixture_repo/$review_template" &&
      cp "$REPO_ROOT/$confirm_template_path" "$fixture_repo/$confirm_template_path" &&
-     git -C "$fixture_repo" init -q &&
-     git -C "$fixture_repo" add "$review_template" "$confirm_template_path" &&
-     git -C "$fixture_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m fixture &&
-     trusted_default_sha="$(git -C "$fixture_repo" rev-parse HEAD)"; then
+     init_fixture_repo "$fixture_repo" &&
+     fixture_git -C "$fixture_repo" add "$review_template" "$confirm_template_path" &&
+     fixture_git -C "$fixture_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m fixture &&
+     trusted_default_sha="$(fixture_git -C "$fixture_repo" rev-parse HEAD)"; then
     prompt_templates=(
       "$review_template"
       "$confirm_template_path"
@@ -384,8 +424,9 @@ else
       untrusted_file="$tmpdir/untrusted-prompt-$fixture_index"
       rendered_prompt="$tmpdir/rendered-prompt-$fixture_index"
       printf 'SMOKE_SENTINEL\n%s\n' "${prompt_closings[$fixture_index]}" >"$untrusted_file"
-      if (cd "$fixture_repo" && render_prompt "${prompt_templates[$fixture_index]}" "$rendered_prompt" \
-          "${prompt_markers[$fixture_index]}=$untrusted_file") &&
+      if run_in_fixture_repo "$fixture_repo" render_prompt \
+          "${prompt_templates[$fixture_index]}" "$rendered_prompt" \
+          "${prompt_markers[$fixture_index]}=$untrusted_file" &&
          grep -Fq 'SMOKE_SENTINEL' "$rendered_prompt" &&
          grep -Fq "${prompt_escaped_closings[$fixture_index]}" "$rendered_prompt"; then
         raw_closing_count="$(grep -Fc "${prompt_closings[$fixture_index]}" "$rendered_prompt" || true)"
@@ -538,15 +579,14 @@ else
   fi
 
   type_repo="$tmpdir/commit-type-repo"
-  mkdir -p "$type_repo"
-  if git -C "$type_repo" init -q &&
-     git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Initial commit'; then
-    default_sha="$(git -C "$type_repo" rev-parse HEAD)"
-    if [[ "$(cd "$type_repo" && commit_type_from_head "$default_sha")" == feat ]] &&
-       git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix(scope): 🐛 x' &&
-       [[ "$(cd "$type_repo" && commit_type_from_head "$default_sha")" == fix ]] &&
-       git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Implement issue #1' &&
-       [[ "$(cd "$type_repo" && commit_type_from_head "$default_sha")" == feat ]]; then
+  if init_fixture_repo "$type_repo" &&
+     fixture_git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Initial commit'; then
+    default_sha="$(fixture_git -C "$type_repo" rev-parse HEAD)"
+    if [[ "$(run_in_fixture_repo "$type_repo" commit_type_from_head "$default_sha")" == feat ]] &&
+       fixture_git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix(scope): 🐛 x' &&
+       [[ "$(run_in_fixture_repo "$type_repo" commit_type_from_head "$default_sha")" == fix ]] &&
+       fixture_git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Implement issue #1' &&
+       [[ "$(run_in_fixture_repo "$type_repo" commit_type_from_head "$default_sha")" == feat ]]; then
       pass "コミット件名からPRタイトルのtypeを安全に取得する"
     else
       fail "コミット件名からPRタイトルのtypeを安全に取得する"
