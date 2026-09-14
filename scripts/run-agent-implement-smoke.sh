@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Issue自動実装パイプラインがレビュー結果の verdict を安全に判定できることを検証する。
+# Issue自動実装パイプラインの verdict 判定と PR 本文整形を検証する。
 # モデル呼び出しは無く、無料・決定的。
 #
 # 使い方: scripts/run-agent-implement-smoke.sh
@@ -191,6 +191,23 @@ else
 
   check_confirmation_fail "通常の confirmation" $'VERDICT: FAIL\n'
   check_confirmation_fail "装飾付き confirmation" $'**VERDICT: FAIL**\n'
+commit_subject_pattern='^[a-z]+(\([^()]+\))?!?: .+'
+if grep -Fq '[[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]' "$agent_implement_source"; then
+  pass "commit phase は ! を任意にする Conventional Commit 正規表現を使う"
+else
+  fail "commit phase は ! を任意にする Conventional Commit 正規表現を使う"
+fi
+for subject in 'fix: correct the fallback' 'fix(scope): correct the fallback' 'fix!: correct the fallback'; do
+  if [[ "$subject" =~ $commit_subject_pattern ]]; then
+    pass "コミット件名 $subject を受け入れる"
+  else
+    fail "コミット件名 $subject を受け入れる"
+  fi
+done
+if [[ 'fix correct the fallback' =~ $commit_subject_pattern ]]; then
+  fail "コロンのないコミット件名を拒否する"
+else
+  pass "コロンのないコミット件名を拒否する"
 fi
 
 implementation_review_definition="$(sed -n '/^implementation_review_with_fix() {$/,/^}$/p' "$agent_implement_source")"
@@ -408,7 +425,7 @@ else
 fi
 
 publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
-publish_function_names=(utf8_head append_capped append_review_section render_pr_body)
+publish_function_names=(utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
 publish_function_definitions=""
 publish_functions_complete=true
 for function_name in "${publish_function_names[@]}"; do
@@ -428,26 +445,53 @@ else
   ISSUE_NUMBER=4242
   RUNNER_TEMP="$tmpdir"
   pr_body_limit=60000
-  plan_body_limit=8000
-  implementation_body_limit=10000
-  checks_body_limit=8000
-  review_body_limit=8000
-  fix_body_limit=3000
-  confirm_body_limit=3000
+  agent_body_limit=20000
+  review_note_limit=4000
+  AGENT_MENTION_USER=hiroya232
 
   write_publish_fixture() {
     local fixture_root="$1" with_fix="$2"
     run_dir="$fixture_root/.agent-run"
     mkdir -p "$run_dir"
-    printf 'Fixture implementation plan.\n' >"$run_dir/final-plan.md"
-    printf 'Fixture implementation summary.\n' >"$run_dir/implementation.md"
-    printf 'Trusted checks passed.\n' >"$run_dir/checks.md"
-    printf 'Claude review result.\n\nVERDICT: PASS\n' >"$run_dir/claude-review.md"
-    printf 'Codex review result.\n\nVERDICT: PASS\n' >"$run_dir/codex-review.md"
+    printf '%s\n' \
+      '## 概要' \
+      '' \
+      'Issue の要求を実装します。' \
+      '' \
+      '## 対応方針' \
+      '' \
+      '```mermaid' \
+      '  A --> B' \
+      '```' \
+      '' \
+      'Closes #1 と fixes hiroya232/agent-kit#2 は本文で無害化します。' \
+      '' \
+      '## 変更内容' \
+      '' \
+      '| 対象 | 変更 |' \
+      '| --- | --- |' \
+      '| publisher | 本文を生成 |' \
+      '' \
+      '## 検証' \
+      '' \
+      '- [x] スモークテスト' \
+      '' \
+      '## リスク・影響範囲' \
+      '' \
+      '追加の移行は不要です。' \
+      '' \
+      '## 関連' \
+      '' \
+      'Closes #3' \
+      '' \
+      '## 要確認項目' \
+      '' \
+      '- 設定値を確認する' \
+      '- fixes GH-9 を人手で確認する' >"$run_dir/pr-body.md"
     if [[ "$with_fix" == true ]]; then
-      printf 'Claude finding requires a fix.\n\nVERDICT: FAIL\n' >"$run_dir/claude-review.md"
-      printf 'Codex fix addressed the Claude finding.\n' >"$run_dir/claude-fix.md"
-      printf 'Claude confirms the finding is resolved.\n\nVERDICT: PASS\n' >"$run_dir/claude-fix-confirm.md"
+      printf 'Implementation Review and Trusted checks must not be copied.\n' >"$run_dir/claude-review.md"
+      printf 'Fixture implementation plan must not be copied.\n' >"$run_dir/final-plan.md"
+      printf 'Fixture fix confirmation must not be copied.\n' >"$run_dir/claude-fix-confirm.md"
     fi
   }
 
@@ -455,35 +499,76 @@ else
   no_fix_body="$tmpdir/pr-no-fix.md"
   write_publish_fixture "$no_fix_root" false
   run_dir="$no_fix_root/.agent-run"
-  if render_pr_body "$no_fix_body" &&
-     grep -Fq 'すべて PASS' "$no_fix_body" &&
-     grep -Fq '修正前の実装概要' "$no_fix_body" &&
-     grep -Fq 'Claude Code Implementation Review（PASS）' "$no_fix_body" &&
-     grep -Fq 'Codex Implementation Review（PASS）' "$no_fix_body" &&
-     ! grep -Fq '#### Codex による修正内容' "$no_fix_body" &&
-     ! grep -Fq '#### 指摘解消の確認' "$no_fix_body" &&
-     grep -Fq 'Closes #4242' "$no_fix_body"; then
-    pass "修正なしのPR本文は両レビューの PASS を示し Closes # を保つ"
+  no_fix_notes="$tmpdir/pr-no-fix-notes.md"
+  no_fix_comment="$tmpdir/pr-no-fix-comment.md"
+  if render_pr_body "$no_fix_body" "$no_fix_notes" &&
+     render_review_comment "$no_fix_notes" "$no_fix_comment" &&
+     [[ "$(grep -nE '^## (概要|対応方針|変更内容|検証|リスク・影響範囲|関連)' "$no_fix_body" | cut -d: -f2 | sed 's/[[:space:]]*$//' | tr '\n' ' ')" == '## 概要 ## 対応方針 ## 変更内容 ## 検証 ## リスク・影響範囲 ## 関連 ' ]] &&
+     ! grep -Fq '## 要確認項目' "$no_fix_body" &&
+     ! grep -Eq 'Implementation Review|Trusted checks|Fixture implementation plan|Fixture fix' "$no_fix_body" &&
+     [[ "$(grep -c '^## 関連' "$no_fix_body")" -eq 1 ]] &&
+     [[ "$(grep -Fc 'Closes #4242' "$no_fix_body")" -eq 1 ]] &&
+     [[ "$(grep -v '^$' "$no_fix_body" | tail -1)" == 'Closes #4242  ' ]] &&
+     ! grep -Fq 'Closes #3' "$no_fix_body" &&
+     grep -Fq 'Closes `#1`' "$no_fix_body" &&
+     grep -Fq 'fixes `hiroya232/agent-kit#2`' "$no_fix_body" &&
+     grep -Fq '@hiroya232 要確認項目:  ' "$no_fix_comment" &&
+     grep -Fq -- '- 設定値を確認する' "$no_fix_comment" &&
+     grep -Fq -- '- fixes `GH-9` を人手で確認する' "$no_fix_comment"; then
+    pass "PR本文はテンプレート順・要確認コメント・安全な Closes を保つ"
   else
-    fail "修正なしのPR本文は両レビューの PASS を示し Closes # を保つ"
+    fail "PR本文はテンプレート順・要確認コメント・安全な Closes を保つ"
   fi
 
   fix_root="$tmpdir/publish-with-fix"
   fix_body="$tmpdir/pr-with-fix.md"
   write_publish_fixture "$fix_root" true
   run_dir="$fix_root/.agent-run"
-  if render_pr_body "$fix_body" &&
-     ! grep -Fq 'すべて PASS' "$fix_body" &&
-     grep -Fq 'Claude Code Implementation Review（FAIL → Codex が修正 → 指摘解消を確認 PASS）' "$fix_body" &&
-     grep -Fq 'Codex Implementation Review（PASS）' "$fix_body" &&
-     grep -Fq '#### Codex による修正内容' "$fix_body" &&
-     grep -Fq 'Codex fix addressed the Claude finding.' "$fix_body" &&
-     grep -Fq '#### 指摘解消の確認' "$fix_body" &&
-     grep -Fq 'Claude confirms the finding is resolved.' "$fix_body" &&
-     grep -Fq 'Closes #4242' "$fix_body"; then
-    pass "修正ありのPR本文は修正・確認とレビュー状態を示し Closes # を保つ"
+  if render_pr_body "$fix_body" "$tmpdir/pr-with-fix-notes.md" &&
+     ! grep -Eq 'Implementation Review|Trusted checks|Fixture implementation plan|Fixture fix' "$fix_body"; then
+    pass "修正ラウンドの成果物をPR本文へ転記しない"
   else
-    fail "修正ありのPR本文は修正・確認とレビュー状態を示し Closes # を保つ"
+    fail "修正ラウンドの成果物をPR本文へ転記しない"
+  fi
+
+  if [[ "$(format_pr_title feat 'Issue タイトル' 4242)" == 'feat: Issue タイトル (#4242)' ]]; then
+    pass "PRタイトルをIssueタイトルと番号から生成する"
+  else
+    fail "PRタイトルをIssueタイトルと番号から生成する"
+  fi
+
+  type_repo="$tmpdir/commit-type-repo"
+  mkdir -p "$type_repo"
+  if git -C "$type_repo" init -q &&
+     git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Initial commit'; then
+    default_sha="$(git -C "$type_repo" rev-parse HEAD)"
+    if [[ "$(cd "$type_repo" && commit_type_from_head "$default_sha")" == feat ]] &&
+       git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix(scope): 🐛 x' &&
+       [[ "$(cd "$type_repo" && commit_type_from_head "$default_sha")" == fix ]] &&
+       git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Implement issue #1' &&
+       [[ "$(cd "$type_repo" && commit_type_from_head "$default_sha")" == feat ]]; then
+      pass "コミット件名からPRタイトルのtypeを安全に取得する"
+    else
+      fail "コミット件名からPRタイトルのtypeを安全に取得する"
+    fi
+  else
+    fail "commit type 検証用の fixture リポジトリを作成できない"
+  fi
+
+  fallback_root="$tmpdir/publish-fallback"
+  fallback_body="$tmpdir/pr-fallback.md"
+  fallback_notes="$tmpdir/pr-fallback-notes.md"
+  fallback_comment="$tmpdir/pr-fallback-comment.md"
+  mkdir -p "$fallback_root/.agent-run"
+  run_dir="$fallback_root/.agent-run"
+  if render_pr_body "$fallback_body" "$fallback_notes" &&
+     render_review_comment "$fallback_notes" "$fallback_comment" &&
+     grep -Fq '## 概要' "$fallback_body" &&
+     grep -Fq 'Closes #4242' "$fallback_body" &&
+     grep -Fq '@hiroya232 要確認項目はありません。  ' "$fallback_comment"; then
+    pass "Claude本文が無い場合は安全な本文とコメントへフォールバックする"
+  else
+    fail "Claude本文が無い場合は安全な本文とコメントへフォールバックする"
   fi
 fi
 

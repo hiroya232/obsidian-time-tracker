@@ -6,16 +6,21 @@ set -euo pipefail
 : "${GH_TOKEN:?}"
 : "${AGENT_RESULT:?}"
 : "${DEFAULT_BRANCH:?}"
+: "${AGENT_MENTION_USER:?}"
+: "${TRUSTED_DEFAULT_SHA:?}"
 
 run_dir=.agent-run
 branch="agent/issue-$ISSUE_NUMBER"
 
 comment_artifact() {
-  local heading="$1" file="$2"
+  local description="$1" file="$2"
   [[ -s "$file" ]] || return 0
-  { printf '## %s\n\n' "$heading"; utf8_head "$file" 60000; } >"$RUNNER_TEMP/agent-comment.md"
+  {
+    printf '@%s %s\n\n' "$AGENT_MENTION_USER" "$description"
+    utf8_head "$file" 60000
+  } >"$RUNNER_TEMP/agent-comment.md"
   if ! gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-comment.md"; then
-    printf 'Warning: failed to post the `%s` issue comment.\n' "$heading" >&2
+    printf 'Warning: failed to post the issue comment.\n' >&2
   fi
   return 0
 }
@@ -36,26 +41,12 @@ sys.stdout.buffer.write(data)
 PY
 }
 
-append_capped() {
-  local file="$1" limit="$2" size
-  [[ -s "$file" ]] || return 0
-  utf8_head "$file" "$limit"
-  size="$(wc -c <"$file")"
-  if (( size > limit )); then
-    printf '\n\n[Output truncated at %s bytes; full output remains in workflow artifacts.]\n' "$limit"
-  fi
-}
-
-comment_artifact "Claude implementation plan" "$run_dir/plan.md"
-comment_artifact "Codex plan review" "$run_dir/plan-review.md"
-comment_artifact "Final implementation plan" "$run_dir/final-plan.md"
-
 if [[ "$AGENT_RESULT" != success ]]; then
   if [[ ! -s "$run_dir/failure.md" ]]; then
     mkdir -p "$run_dir"
     printf 'The workflow failed before an AI phase produced diagnostics. Inspect the GitHub Actions job.\n' >"$run_dir/failure.md"
   fi
-  comment_artifact "Agent workflow failed" "$run_dir/failure.md"
+  comment_artifact "ワークフローが失敗しました。" "$run_dir/failure.md"
   exit 0
 fi
 
@@ -71,73 +62,136 @@ if [[ -n "$existing_pr" ]]; then
   if [[ "$pr_state" == MERGED ]]; then
     mkdir -p "$run_dir"
     printf 'A pull request for `%s` is already merged; no commit or push was performed.\n' "$branch" >"$run_dir/failure.md"
-    comment_artifact "Agent workflow stopped" "$run_dir/failure.md"
+    comment_artifact "ワークフローを停止しました。" "$run_dir/failure.md"
     exit 0
   fi
 fi
 
 pr_body_limit=60000
-plan_body_limit=8000
-implementation_body_limit=10000
-checks_body_limit=8000
-review_body_limit=8000
-fix_body_limit=3000
-confirm_body_limit=3000
+agent_body_limit=20000
+review_note_limit=4000
 
-append_review_section() {
-  local reviewer="$1" heading="$2"
-  local fix_file="$run_dir/$reviewer-fix.md"
-  local confirm_file="$run_dir/$reviewer-fix-confirm.md"
+compose_agent_body() {
+  local agent_file="$1" body_out="$2" notes_out="$3"
+  python3 - "$agent_file" "$body_out" "$notes_out" "$ISSUE_NUMBER" "$agent_body_limit" "$review_note_limit" <<'PY'
+from pathlib import Path
+import re
+import sys
 
-  printf '\n\n### %s Implementation Review\n\n' "$heading"
-  append_capped "$run_dir/$reviewer-review.md" "$review_body_limit"
-  if [[ -s "$confirm_file" ]]; then
-    printf '\n\n#### Codex による修正内容\n\n'
-    append_capped "$fix_file" "$fix_body_limit"
-    printf '\n\n#### 指摘解消の確認\n\n'
-    append_capped "$confirm_file" "$confirm_body_limit"
+agent_path, body_path, notes_path, issue_number, body_limit, notes_limit = sys.argv[1:]
+body_limit, notes_limit = int(body_limit), int(notes_limit)
+fallback = (
+    f"## 概要\n\nIssue #{issue_number} を実装します。"
+    "実装の詳細は `.agent-run/` のワークフロー成果物を参照してください。\n\n"
+    "## 検証\n\n- [ ] 差分の人間によるレビュー\n"
+)
+source = Path(agent_path).read_text(encoding="utf-8") if Path(agent_path).is_file() else ""
+sections = []
+for match in re.finditer(r"^## (.+?)\s*$", source, re.MULTILINE):
+    sections.append((match.start(), match.end(), match.group(1).strip()))
+body_sections = []
+notes = ""
+for index, section in enumerate(sections):
+    start, end, title = section
+    next_start = sections[index + 1][0] if index + 1 < len(sections) else len(source)
+    content = source[end:next_start]
+    if title == "関連":
+        continue
+    if title == "要確認項目":
+        notes = content.strip()
+        continue
+    body_sections.append(source[start:next_start].strip())
+body = "\n\n".join(section for section in body_sections if section)
+if not re.search(r"^## 概要\s*$", body, re.MULTILINE):
+    print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
+    body = fallback
+    notes = ""
+if notes.strip() in ("", "- なし"):
+    notes = ""
+
+reference = re.compile(
+    r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(\s*:?\s*)"
+    r"((?:(?:[\w.-]+/[\w.-]+)?#\d+)|GH-\d+|https://github\.com/[^\s/]+/(?:issues|pull)/\d+)"
+)
+def sanitize(text):
+    pieces = re.split(r"(`[^`\n]*`)", text)
+    for index in range(0, len(pieces), 2):
+        pieces[index] = reference.sub(lambda match: match.group(1) + match.group(2) + "`" + match.group(3) + "`", pieces[index])
+    return "".join(pieces)
+
+def limit_text(text, limit):
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text
+    notice = "\n\n[Output truncated; full output remains in workflow artifacts.]\n"
+    fence = "\n```"
+    available = max(0, limit - len(notice.encode("utf-8")) - len(fence.encode("utf-8")))
+    shortened = data[:available].decode("utf-8", errors="ignore")
+    if shortened.count("```") % 2:
+        shortened += fence
+    return shortened + notice
+
+body = limit_text(sanitize(body).strip() + "\n", body_limit)
+notes = limit_text(sanitize(notes).strip() + "\n", notes_limit) if notes else ""
+Path(body_path).write_text(body, encoding="utf-8")
+Path(notes_path).write_text(notes, encoding="utf-8")
+PY
+}
+
+commit_type_from_head() {
+  local default_sha="$1" subject pattern
+  if [[ "$(git rev-parse HEAD)" == "$default_sha" ]]; then
+    printf 'feat\n'
+    return 0
+  fi
+  subject="$(git log -1 --format=%s)"
+  pattern='^([a-z]+)(\([^()]+\))?!?: '
+  if [[ "$subject" =~ $pattern ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    printf 'feat\n'
+  fi
+}
+
+format_pr_title() {
+  local type="$1" title="$2" number="$3"
+  title="${title//$'\r'/}"
+  title="${title//$'\n'/ }"
+  printf '%s: %s (#%s)\n' "$type" "$title" "$number"
+}
+
+render_pr_title() {
+  local output_file="$1" issue_title type
+  type="$(commit_type_from_head "$TRUSTED_DEFAULT_SHA")"
+  if issue_title="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .title)"; then
+    format_pr_title "$type" "$issue_title" "$ISSUE_NUMBER" >"$output_file"
+  else
+    printf 'Warning: failed to retrieve the issue title; using the fallback PR title.\n' >&2
+    format_pr_title "$type" "implement issue #$ISSUE_NUMBER" "$ISSUE_NUMBER" >"$output_file"
+  fi
+}
+
+render_review_comment() {
+  local notes_file="$1" output_file="$2"
+  if [[ -s "$notes_file" ]]; then
+    {
+      printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+      cat "$notes_file"
+    } >"$output_file"
+  else
+    printf '@%s 要確認項目はありません。  \n' "$AGENT_MENTION_USER" >"$output_file"
   fi
 }
 
 render_pr_body() {
-  local output_file="$1"
+  local output_file="$1" notes_file="$2"
   local raw_file="${output_file}.raw"
   local truncated_file="${output_file}.truncated"
   local footer_file="${output_file}.footer"
   local notice=$'\n\n[Output truncated at 60000 bytes; full output remains in workflow artifacts.]  \n\n'
   local notice_size footer_size head_limit body_size
 
-  {
-    if [[ -s "$run_dir/claude-fix-confirm.md" || -s "$run_dir/codex-fix-confirm.md" ]]; then
-      printf '## 概要\n\nIssue #%s の要求を Final Implementation Plan に従って実装します。Claude Code と Codex の実装レビューは各 1 回実施しました。FAIL となったレビューの指摘は Codex が修正し、指摘を出したレビュアーが解消を確認しています。リポジトリの自動検証も成功しています。\n\n' "$ISSUE_NUMBER"
-    else
-      printf '## 概要\n\nIssue #%s の要求を Final Implementation Plan に従って実装します。Claude Code と Codex の実装レビュー、およびリポジトリの自動検証はすべて PASS しています。\n\n' "$ISSUE_NUMBER"
-    fi
-    printf '## 対応方針\n\n### Final Implementation Plan\n\n'
-    append_capped "$run_dir/final-plan.md" "$plan_body_limit"
-    printf '\n\n```mermaid\nflowchart LR\n  Issue[Issue #%s] --> Plan[Final Plan]\n  Plan --> Implementation[Codex implementation]\n  Implementation --> Checks[lint / test / build]\n  Checks --> Reviews[Claude and Codex reviews]\n  Reviews -->|PASS| Human[Human review and merge]\n  Reviews -->|FAIL| Fix[Codex fix] --> Checks\n```\n' "$ISSUE_NUMBER"
-    printf '\n## 変更内容\n\n| 対象 | 変更 | 備考 |\n| --- | --- | --- |\n| Issue #%s | Final Plan に基づく実装 | 詳細は以下の修正前の実装概要と最終差分を参照 |\n\n### 修正前の実装概要\n\n' "$ISSUE_NUMBER"
-    append_capped "$run_dir/implementation.md" "$implementation_body_limit"
-    printf '\n\n## 検証\n\n- [x] リポジトリで定義されたチェック（未定義の項目は SKIP）\n'
-    if [[ -s "$run_dir/claude-fix-confirm.md" ]]; then
-      printf '%s\n' '- [x] Claude Code Implementation Review（FAIL → Codex が修正 → 指摘解消を確認 PASS）'
-    else
-      printf '%s\n' '- [x] Claude Code Implementation Review（PASS）'
-    fi
-    if [[ -s "$run_dir/codex-fix-confirm.md" ]]; then
-      printf '%s\n' '- [x] Codex Implementation Review（FAIL → Codex が修正 → 指摘解消を確認 PASS）'
-    else
-      printf '%s\n' '- [x] Codex Implementation Review（PASS）'
-    fi
-    printf '\n> 実行結果（lint / test / build の実行・SKIPを含む）\n>\n'
-    append_capped "$run_dir/checks.md" "$checks_body_limit" | sed 's/^/> /'
-    append_review_section claude 'Claude Code'
-    append_review_section codex 'Codex'
-    printf '\n\n## リスク・影響範囲\n\n自動生成された変更のため、main へのマージ前に人間による差分とレビュー結果の確認が必要です。\n'
-  } >"$raw_file"
-
-  # コードフェンス内のコマンド出力やMermaid構文は変えずに、生成文を
-  # リポジトリのMarkdown表記規約に合わせる。
+  compose_agent_body "$run_dir/pr-body.md" "$raw_file" "$notes_file"
   awk '
     /^```/ { fenced = !fenced; print; next }
     fenced || /^$/ { print; next }
@@ -163,7 +217,9 @@ render_pr_body() {
   rm -f -- "$raw_file" "$truncated_file" "$footer_file"
 }
 
-render_pr_body "$RUNNER_TEMP/agent-pr.md"
+render_pr_title "$RUNNER_TEMP/agent-pr-title.txt"
+pr_title="$(<"$RUNNER_TEMP/agent-pr-title.txt")"
+render_pr_body "$RUNNER_TEMP/agent-pr.md" "$RUNNER_TEMP/agent-pr-notes.md"
 
 git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"
@@ -173,19 +229,24 @@ git add -A -- ':!.agent-run' ':!.agent-input'
 if git diff --cached --quiet; then
   printf 'No new changes to commit; updating the existing branch without an empty commit.\n'
 else
-  git -c core.hooksPath=/dev/null commit --no-verify -m "Implement issue #$ISSUE_NUMBER"
+  git -c core.hooksPath=/dev/null commit --no-verify -m "$pr_title"
 fi
 git -c core.hooksPath=/dev/null push --no-verify --force-with-lease --set-upstream origin "HEAD:$branch"
 
 if [[ -n "$existing_pr" ]]; then
   [[ "$pr_state" == OPEN ]] || gh pr reopen "$existing_pr" --repo "$GITHUB_REPOSITORY"
   gh pr edit "$existing_pr" --repo "$GITHUB_REPOSITORY" \
-    --title "feat: implement issue #$ISSUE_NUMBER" \
+    --title "$pr_title" \
     --body-file "$RUNNER_TEMP/agent-pr.md"
   pr_url="$(gh pr view "$existing_pr" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+  pr_number="$existing_pr"
 else
   pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
-    --title "feat: implement issue #$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/agent-pr.md")"
+    --title "$pr_title" --body-file "$RUNNER_TEMP/agent-pr.md")"
+  pr_number="${pr_url##*/}"
 fi
-printf 'Pull request ready for human review: %s\n' "$pr_url" >"$RUNNER_TEMP/agent-success.md"
-comment_artifact "Agent workflow completed" "$RUNNER_TEMP/agent-success.md"
+render_review_comment "$RUNNER_TEMP/agent-pr-notes.md" "$RUNNER_TEMP/agent-pr-comment.md"
+if ! gh pr comment "$pr_number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-pr-comment.md"; then
+  printf 'Warning: failed to post the pull request review comment.\n' >&2
+fi
+printf 'Pull request ready for human review: %s\n' "$pr_url"

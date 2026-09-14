@@ -111,6 +111,12 @@ jobs:
             --remote-env "GITHUB_APM_PAT=$GITHUB_APM_PAT" \
             --remote-env "GIT_TERMINAL_PROMPT=0"
 
+      - name: Verify the commit skill landed in the DevContainer
+        run: |
+          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            sh -c 'test -s /workspace/.claude/skills/commit/SKILL.md && test -s /workspace/.claude/settings.json'
+
       - name: Install Codex credentials in the DevContainer
         id: install-codex-auth
         run: |
@@ -141,6 +147,7 @@ jobs:
           fi
           git restore --source=HEAD --staged --worktree -- .
           mkdir -p .agent-input
+          printf '.agent-input/\n.agent-run/\n' >>.git/info/exclude
           gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
             --jq '"Title: " + .title + "\n\n" + (.body // "")' >.agent-input/issue.md
 
@@ -189,6 +196,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           AGENT_RESULT: ${{ job.status }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
         run: bash "$RUNNER_TEMP/publish-agent-results.sh"
 
       - name: Read updated Codex credentials

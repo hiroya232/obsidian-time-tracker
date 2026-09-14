@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 : "${CLAUDE_CODE_OAUTH_TOKEN:?CLAUDE_CODE_OAUTH_TOKEN is required}"
+: "${ISSUE_NUMBER:?ISSUE_NUMBER is required}"
 claude_token="$CLAUDE_CODE_OAUTH_TOKEN"
 unset CLAUDE_CODE_OAUTH_TOKEN
 
@@ -505,6 +506,56 @@ confirm_review_fix() {
   reject_invalid_verdict "$confirm_file" "PASS or FAIL"
 }
 
+compose_fix_rounds() {
+  local reviewer label
+  local found=false
+  for reviewer in claude codex; do
+    case "$reviewer" in
+      claude) label="Claude" ;;
+      codex) label="Codex" ;;
+    esac
+    if [[ -f "$run_dir/$reviewer-fix-confirm.md" ]]; then
+      found=true
+      printf '### %s review fix\n\n' "$label"
+      cat "$run_dir/$reviewer-fix.md"
+      printf '\n\n### %s confirmation\n\n' "$label"
+      cat "$run_dir/$reviewer-fix-confirm.md"
+      printf '\n\n'
+    fi
+  done
+  if [[ "$found" == false ]]; then
+    printf '%s\n' 'No fix round was needed; both reviews passed on the first attempt.'
+  fi
+}
+
+verify_commit_phase() {
+  local head_before="$1" head_after subject commit_count
+
+  git diff --no-ext-diff --binary "$trusted_default_sha" -- \
+    . ':!.agent-run' ':!.agent-input' >"$run_dir/commit-phase.diff"
+  if ! cmp -s "$run_dir/implementation.diff" "$run_dir/commit-phase.diff"; then
+    printf 'The commit phase changed the reviewed implementation diff.\n' >&2
+    false
+  fi
+
+  head_after="$(git rev-parse HEAD)"
+  if [[ "$head_after" == "$head_before" ]]; then
+    printf 'Warning: the commit phase did not create a commit; the publisher will commit with the fallback message.\n' >&2
+    return 0
+  fi
+
+  commit_count="$(git rev-list --count "$head_before..$head_after")"
+  subject="$(git log -1 --format=%s)"
+  if [[ "$commit_count" == 1 ]] &&
+    [[ -z "$(git status --porcelain -- . ':!.agent-run' ':!.agent-input')" ]] &&
+    [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]; then
+    return 0
+  fi
+
+  printf 'Warning: the commit phase produced an invalid commit state; the publisher will commit with the fallback message.\n' >&2
+  git reset --soft "$head_before"
+}
+
 test -s "$run_dir/issue.md"
 
 phase="Codex read-only sandbox preflight"
@@ -559,6 +610,36 @@ implementation_review_with_fix codex
 for reviewer in "${failed_reviewers[@]}"; do
   confirm_review_fix "$reviewer"
 done
+
+phase="Claude pull request description"
+git show "$trusted_default_sha:.github/PULL_REQUEST_TEMPLATE.md" >"$run_dir/pr-template.md"
+compose_fix_rounds >"$run_dir/fix-rounds.md"
+render_prompt .github/agent-prompts/claude-pr-body.md "$run_dir/pr-body-prompt.md" \
+  "TEMPLATE=$run_dir/pr-template.md" "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+  "DIFF=$run_dir/implementation.diff" "IMPLEMENTATION=$run_dir/implementation.md" \
+  "CHECKS=$run_dir/checks.md" "CLAUDE_REVIEW=$run_dir/claude-review.md" \
+  "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds.md"
+if ! run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \
+  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/pr-body-prompt.md" ||
+  ! grep -q '^## 概要' "$run_dir/pr-body.md"; then
+  printf 'Warning: the pull request description phase did not produce a usable body; the publisher will use the fallback.\n' >&2
+fi
+
+phase="Claude commit"
+git config user.name "agent-implement[bot]"
+git config user.email "agent-implement[bot]@users.noreply.github.com"
+printf '%s\n' "$ISSUE_NUMBER" >"$run_dir/issue-number.txt"
+render_prompt .github/agent-prompts/claude-commit.md "$run_dir/commit-prompt.md" \
+  "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"
+head_before="$(git rev-parse HEAD)"
+if ! run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
+  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --output-format text \
+    --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)' \
+    --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch' \
+    <"$run_dir/commit-prompt.md"; then
+  printf 'Warning: the commit phase failed; the publisher will commit with the fallback message.\n' >&2
+fi
+verify_commit_phase "$head_before"
 
 materialize_run_artifacts
 
