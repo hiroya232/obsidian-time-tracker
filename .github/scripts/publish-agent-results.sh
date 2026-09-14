@@ -7,9 +7,11 @@ set -euo pipefail
 : "${AGENT_RESULT:?}"
 : "${DEFAULT_BRANCH:?}"
 : "${AGENT_MENTION_USER:?}"
+: "${GITHUB_RUN_ID:?}"
 
 run_dir=.agent-run
 branch="agent/issue-$ISSUE_NUMBER"
+github_server_url="${GITHUB_SERVER_URL:-https://github.com}"
 
 comment_artifact() {
   local description="$1" file="$2"
@@ -45,6 +47,10 @@ if [[ "$AGENT_RESULT" != success ]]; then
     mkdir -p "$run_dir"
     printf 'The workflow failed before an AI phase produced diagnostics. Inspect the GitHub Actions job.\n' >"$run_dir/failure.md"
   fi
+  {
+    printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+    printf '詳細ログはアーティファクト `agent-run-%s` で確認できます。\n' "$GITHUB_RUN_ID"
+  } >>"$run_dir/failure.md"
   comment_artifact "ワークフローが失敗しました。" "$run_dir/failure.md"
   exit 0
 fi
@@ -273,7 +279,11 @@ git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"
 gh auth setup-git
 git reset --quiet -- .
-git add -A -- ':!.agent-run' ':!.agent-input'
+# .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
+# 無視済みディレクトリを除外 pathspec で名指しすると Git が
+# 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
+git add -A
+git reset --quiet -- .agent-run .agent-input
 if git diff --cached --quiet; then
   printf 'No new changes to commit; updating the existing branch without an empty commit.\n'
 else

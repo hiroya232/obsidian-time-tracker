@@ -22,19 +22,19 @@ on_error() {
   printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
     "$phase" "$status" >"$run_dir/failure.md"
   [[ -n "$failure_reason" ]] && printf '\n%s\n' "$failure_reason" >>"$run_dir/failure.md"
-  if [[ -s "$run_dir/current.log" ]]; then
-    printf '\n```text\n' >>"$run_dir/failure.md"
-    tail -c 30000 "$run_dir/current.log" >>"$run_dir/failure.md"
-    printf '\n```\n' >>"$run_dir/failure.md"
-  fi
-  if [[ -s "$run_dir/current.err" ]]; then
-    printf '\nStandard error:\n\n```text\n' >>"$run_dir/failure.md"
-    tail -c 30000 "$run_dir/current.err" >>"$run_dir/failure.md"
-    printf '\n```\n' >>"$run_dir/failure.md"
-  fi
   materialize_run_artifacts
   # 行頭の (::) と旧形式のインライン (##[) のActionsコマンドを無害化する。
-  tr '\r' '\n' <"$run_dir/failure.md" | sed 's/##\[/# #[/g; s/^/| /' >&2
+  {
+    cat "$run_dir/failure.md"
+    if [[ -s "$run_dir/current.log" ]]; then
+      printf '\nStandard output (last 30000 bytes):\n'
+      tail -c 30000 "$run_dir/current.log"
+    fi
+    if [[ -s "$run_dir/current.err" ]]; then
+      printf '\nStandard error (last 30000 bytes):\n'
+      tail -c 30000 "$run_dir/current.err"
+    fi
+  } | tr '\r' '\n' | sed 's/##\[/# #[/g; s/^/| /' >&2
   exit "$status"
 }
 
@@ -391,6 +391,14 @@ run_reviewer() {
   esac
 }
 
+stage_implementation_changes() {
+  # .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
+  # 無視済みディレクトリを git add の除外 pathspec で名指しすると Git が
+  # 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
+  git add -A
+  git reset --quiet -- .agent-run .agent-input
+}
+
 collect_checks_and_diff() {
   local stage_suffix="${1:-}"
   phase="lint, test, and build checks${stage_suffix}"
@@ -422,8 +430,7 @@ collect_checks_and_diff() {
     fi
   } >"$run_dir/checks.md"
 
-  git reset --quiet -- .
-  git add -A -- ':!.agent-run' ':!.agent-input'
+  stage_implementation_changes
   git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff"
   test -s "$run_dir/implementation.diff"
 }

@@ -123,6 +123,72 @@ check_failure "行の一部にある verdict を拒否する" PASS "$tmpdir/embe
 
 check_failure "存在しないファイルを拒否する" PASS "$tmpdir/missing"
 
+stage_implementation_changes_definition="$(sed -n '/^stage_implementation_changes() {$/,/^}$/p' "$agent_implement_source")"
+if [ -z "$stage_implementation_changes_definition" ]; then
+  fail "実装差分をstageする関数を抽出できない"
+elif ! eval "$stage_implementation_changes_definition"; then
+  fail "実装差分をstageする関数を評価できない"
+else
+  check_stage_implementation_changes() {
+    local label="$1" use_exclude="$2"
+    local stage_fixture="$tmpdir/stage-implementation-${use_exclude}"
+    local cached_files
+    if init_fixture_repo "$stage_fixture" &&
+       fixture_git -C "$stage_fixture" -c user.name=smoke -c user.email=smoke@example.invalid \
+         commit --allow-empty -qm 'chore: base'; then
+      mkdir -p "$stage_fixture/.agent-input"
+      printf 'implementation change\n' >"$stage_fixture/src.txt"
+      printf 'untrusted issue input\n' >"$stage_fixture/.agent-input/issue.md"
+      if [[ "$use_exclude" == yes ]]; then
+        mkdir -p "$stage_fixture/.git/info"
+        printf '.agent-input/\n.agent-run/\n' >>"$stage_fixture/.git/info/exclude"
+      fi
+      if run_in_fixture_repo "$stage_fixture" stage_implementation_changes; then
+        cached_files="$(run_in_fixture_repo "$stage_fixture" git diff --cached --name-only)"
+        if [[ "$cached_files" == src.txt ]]; then
+          pass "$label"
+        else
+          fail "$label"
+        fi
+      else
+        fail "$label"
+      fi
+    else
+      fail "${label} 用の fixture リポジトリを作成できない"
+    fi
+  }
+
+  check_stage_implementation_changes ".git/info/exclude があっても実装ファイルだけをstageする" yes
+  check_stage_implementation_changes "exclude がなくても untrusted input をstageしない" no
+fi
+
+publish_source_for_staging="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
+if ! grep -Fq "git add -A -- ':!" "$agent_implement_source" &&
+   ! grep -Fq "git add -A -- ':!" "$publish_source_for_staging"; then
+  pass "実装・公開スクリプトはgit addのpathspec除外を使わない"
+else
+  fail "実装・公開スクリプトはgit addのpathspec除外を使わない"
+fi
+
+commit_subject_pattern='^[a-z]+(\([^()]+\))?!?: .+'
+if grep -Fq '[[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]' "$agent_implement_source"; then
+  pass "commit phase は ! を任意にする Conventional Commit 正規表現を使う"
+else
+  fail "commit phase は ! を任意にする Conventional Commit 正規表現を使う"
+fi
+for subject in 'fix: correct the fallback' 'fix(scope): correct the fallback' 'fix!: correct the fallback'; do
+  if [[ "$subject" =~ $commit_subject_pattern ]]; then
+    pass "コミット件名 $subject を受け入れる"
+  else
+    fail "コミット件名 $subject を受け入れる"
+  fi
+done
+if [[ 'fix correct the fallback' =~ $commit_subject_pattern ]]; then
+  fail "コロンのないコミット件名を拒否する"
+else
+  pass "コロンのないコミット件名を拒否する"
+fi
+
 is_usable_pr_body_definition="$(sed -n '/^is_usable_pr_body() {$/,/^}$/p' "$agent_implement_source")"
 if [ -z "$is_usable_pr_body_definition" ]; then
   fail "PR本文の有効性判定関数を抽出できない"
@@ -306,6 +372,8 @@ else
   invalid_verdict_run_dir="$invalid_verdict_fixture/trusted-run"
   invalid_verdict_output="$tmpdir/invalid-verdict-error-output"
   invalid_verdict_status=0
+  mkdir -p "$invalid_verdict_run_dir"
+  printf 'SMOKE_INVALID_VERDICT_LOG\n' >"$invalid_verdict_run_dir/current.log"
   (
     set -Eeuo pipefail
     run_dir="$invalid_verdict_run_dir"
@@ -321,10 +389,12 @@ else
   invalid_verdict_status=$?
   if [[ "$invalid_verdict_status" -ne 0 ]] &&
      grep -Fq 'The reviewer output must end with exactly one plain `VERDICT: PASS or FAIL` line as its final non-empty line' \
-       "$invalid_verdict_run_dir/failure.md"; then
-    pass "不正な verdict は ERR トラップ経由で failure.md に理由を記録する"
+       "$invalid_verdict_run_dir/failure.md" &&
+     ! grep -Fq 'SMOKE_INVALID_VERDICT_LOG' "$invalid_verdict_run_dir/failure.md" &&
+     ! grep -Fq '```text' "$invalid_verdict_run_dir/failure.md"; then
+    pass "不正な verdict は理由だけを failure.md に記録する"
   else
-    fail "不正な verdict は ERR トラップ経由で failure.md に理由を記録する"
+    fail "不正な verdict は理由だけを failure.md に記録する"
   fi
 
   check_confirmation_fail() {
@@ -615,6 +685,13 @@ if awk '
   pass "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
 else
   fail "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
+fi
+
+failure_comment_branch="$(sed -n '/^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/,/^fi$/p' "$publish_source")"
+if [[ "$failure_comment_branch" == *'/actions/runs/'* ]]; then
+  pass "失敗コメントにActionsログへのURLを含める"
+else
+  fail "失敗コメントにActionsログへのURLを含める"
 fi
 
 publish_function_names=(utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
