@@ -49,7 +49,6 @@ if [[ "$AGENT_RESULT" != success ]]; then
   fi
   {
     printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-    printf '詳細ログはアーティファクト `agent-run-%s` で確認できます。\n' "$GITHUB_RUN_ID"
   } >>"$run_dir/failure.md"
   comment_artifact "ワークフローが失敗しました。" "$run_dir/failure.md"
   exit 0

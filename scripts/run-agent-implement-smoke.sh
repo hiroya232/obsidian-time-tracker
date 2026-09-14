@@ -687,11 +687,42 @@ else
   fail "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
 fi
 
-failure_comment_branch="$(sed -n '/^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/,/^fi$/p' "$publish_source")"
+extract_failure_comment_branch() {
+  awk '
+    /^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/ { in_failure_branch = 1 }
+    in_failure_branch && /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { exit }
+    in_failure_branch { print }
+  ' "$1"
+}
+
+failure_comment_branch="$(extract_failure_comment_branch "$publish_source")"
 if [[ "$failure_comment_branch" == *'/actions/runs/'* ]]; then
   pass "失敗コメントにActionsログへのURLを含める"
 else
   fail "失敗コメントにActionsログへのURLを含める"
+fi
+
+if [[ "$failure_comment_branch" != *'agent-run-'* ]]; then
+  pass "失敗コメントで未確認の成果物を案内しない"
+else
+  fail "失敗コメントで未確認の成果物を案内しない"
+fi
+
+failure_branch_fixture="$tmpdir/failure-comment-branch-fixture"
+printf '%s\n' \
+  'if [[ "$AGENT_RESULT" != success ]]; then' \
+  '  if [[ ! -s "$run_dir/failure.md" ]]; then' \
+  '    printf "diagnostic\\n" >"$run_dir/failure.md"' \
+  '  fi' \
+  '  comment_artifact "ワークフローが失敗しました。agent-run-123" "$run_dir/failure.md"' \
+  '  exit 0' \
+  'fi' \
+  '' \
+  ': "${TRUSTED_DEFAULT_SHA:?}"' >"$failure_branch_fixture"
+if [[ "$(extract_failure_comment_branch "$failure_branch_fixture")" == *'agent-run-123'* ]]; then
+  pass "失敗分岐抽出は内側のfi後にある旧artifact案内を検出する"
+else
+  fail "失敗分岐抽出は内側のfi後にある旧artifact案内を検出する"
 fi
 
 publish_function_names=(utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
