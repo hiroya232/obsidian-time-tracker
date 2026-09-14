@@ -123,6 +123,145 @@ check_failure "行の一部にある verdict を拒否する" PASS "$tmpdir/embe
 
 check_failure "存在しないファイルを拒否する" PASS "$tmpdir/missing"
 
+is_usable_pr_body_definition="$(sed -n '/^is_usable_pr_body() {$/,/^}$/p' "$agent_implement_source")"
+if [ -z "$is_usable_pr_body_definition" ]; then
+  fail "PR本文の有効性判定関数を抽出できない"
+elif ! eval "$is_usable_pr_body_definition"; then
+  fail "PR本文の有効性判定関数を評価できない"
+else
+  printf '%s\n' \
+    '## 概要' \
+    '' \
+    '実装内容です。' \
+    '' \
+    '## 要確認項目' \
+    '' \
+    '* 手動確認が必要です。' >"$tmpdir/usable-pr-body"
+  if is_usable_pr_body "$tmpdir/usable-pr-body"; then
+    pass "末尾の要確認項目に箇条書きがあるPR本文を受け入れる"
+  else
+    fail "末尾の要確認項目に箇条書きがあるPR本文を受け入れる"
+  fi
+
+  printf '%s\n' '## 概要' '' '## 要確認項目' '' '- なし' >"$tmpdir/pr-body-without-notes"
+  if is_usable_pr_body "$tmpdir/pr-body-without-notes"; then
+    pass "末尾の要確認項目がなしのPR本文を受け入れる"
+  else
+    fail "末尾の要確認項目がなしのPR本文を受け入れる"
+  fi
+
+  printf '%s\n' '## 概要' '' '実装内容です。' >"$tmpdir/pr-body-without-notes"
+  if is_usable_pr_body "$tmpdir/pr-body-without-notes"; then
+    fail "要確認項目がないPR本文を拒否する"
+  else
+    pass "要確認項目がないPR本文を拒否する"
+  fi
+
+  printf '%s\n' '## 概要' '' '## 要確認項目' >"$tmpdir/pr-body-empty-notes"
+  if is_usable_pr_body "$tmpdir/pr-body-empty-notes"; then
+    fail "空の要確認項目を拒否する"
+  else
+    pass "空の要確認項目を拒否する"
+  fi
+
+  printf '%s\n' \
+    '## 概要' \
+    '' \
+    '## 要確認項目' \
+    '' \
+    '- なし' \
+    '' \
+    '## 関連' >"$tmpdir/pr-body-notes-not-final"
+  if is_usable_pr_body "$tmpdir/pr-body-notes-not-final"; then
+    fail "末尾ではない要確認項目を拒否する"
+  else
+    pass "末尾ではない要確認項目を拒否する"
+  fi
+
+  printf '%s\n' \
+    '## 概要' \
+    '' \
+    '実装内容です。' \
+    '' \
+    '```markdown' \
+    '## 要確認項目' \
+    '- コード例です。' \
+    '```' >"$tmpdir/pr-body-notes-only-in-code-fence"
+  if is_usable_pr_body "$tmpdir/pr-body-notes-only-in-code-fence"; then
+    fail "コードフェンス内だけの要確認項目を拒否する"
+  else
+    pass "コードフェンス内だけの要確認項目を拒否する"
+  fi
+fi
+
+run_claude_commit_definition="$(sed -n '/^run_claude_commit() (/,/^)/p' "$agent_implement_source")"
+if [ -z "$run_claude_commit_definition" ]; then
+  fail "Claude commit のhook隔離関数を抽出できない"
+elif ! eval "$run_claude_commit_definition"; then
+  fail "Claude commit のhook隔離関数を評価できない"
+else
+  hook_fixture="$tmpdir/commit-hook-fixture"
+  hook_token_file="$tmpdir/hook-token"
+  if init_fixture_repo "$hook_fixture" &&
+     mkdir -p "$hook_fixture/.git/hooks" &&
+     {
+       printf '%s\n' '#!/usr/bin/env bash'
+       printf 'printf %%s "$CLAUDE_CODE_OAUTH_TOKEN" > %q\n' "$hook_token_file"
+     } >"$hook_fixture/.git/hooks/pre-commit" &&
+     chmod +x "$hook_fixture/.git/hooks/pre-commit"; then
+    claude() { git -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix: smoke'; }
+    claude_token='smoke-oauth-token'
+    if run_in_fixture_repo "$hook_fixture" run_claude_commit -p --output-format text &&
+       [[ ! -e "$hook_token_file" ]]; then
+      pass "Claude commit はOAuth tokenを継承するGit hookを実行しない"
+    else
+      fail "Claude commit はOAuth tokenを継承するGit hookを実行しない"
+    fi
+    unset -f claude
+  else
+    fail "hook隔離検証用の fixture リポジトリを作成できない"
+  fi
+fi
+
+verify_commit_phase_definition="$(sed -n '/^verify_commit_phase() {$/,/^}$/p' "$agent_implement_source")"
+if [ -z "$verify_commit_phase_definition" ]; then
+  fail "commit phase 検証関数を抽出できない"
+elif ! eval "$verify_commit_phase_definition"; then
+  fail "commit phase 検証関数を評価できない"
+else
+  verify_fixture="$tmpdir/verify-commit-fixture"
+  if init_fixture_repo "$verify_fixture" &&
+     fixture_git -C "$verify_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'chore: base'; then
+    trusted_default_sha="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
+
+    run_dir="$tmpdir/verify-direct-child-run"
+    mkdir -p "$run_dir"
+    head_before="$trusted_default_sha"
+    if run_in_fixture_repo "$verify_fixture" git -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix: direct child' &&
+       run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
+       run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
+       [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" != "$head_before" ]]; then
+      pass "head_before の直接の子であるcommitを受け入れる"
+    else
+      fail "head_before の直接の子であるcommitを受け入れる"
+    fi
+
+    head_before="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
+    run_dir="$tmpdir/verify-amend-run"
+    mkdir -p "$run_dir"
+    if run_in_fixture_repo "$verify_fixture" git -c user.name=smoke -c user.email=smoke@example.invalid commit --amend --allow-empty -qm 'fix: amended history' &&
+       run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
+       run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
+       [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" == "$head_before" ]]; then
+      pass "amendで書き換えたHEADを拒否してfallbackへ戻す"
+    else
+      fail "amendで書き換えたHEADを拒否してfallbackへ戻す"
+    fi
+  else
+    fail "commit phase 検証用の fixture リポジトリを作成できない"
+  fi
+fi
+
 printf '## VERDICT: PASS\n' >"$tmpdir/heading-pass"
 check_success "Markdown 見出し付き PASS を受け入れる" PASS "$tmpdir/heading-pass"
 
@@ -466,6 +605,18 @@ else
 fi
 
 publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
+if awk '
+  /^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/ { failure_branch = NR }
+  failure_branch && /^  exit 0$/ { failure_exit = NR }
+  /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { trusted_default = NR }
+  END { exit !(failure_branch && failure_exit && trusted_default &&
+               failure_branch < failure_exit && failure_exit < trusted_default) }
+' "$publish_source"; then
+  pass "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
+else
+  fail "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
+fi
+
 publish_function_names=(utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
 publish_function_definitions=""
 publish_functions_complete=true
@@ -605,7 +756,8 @@ else
      render_review_comment "$fallback_notes" "$fallback_comment" &&
      grep -Fq '## 概要' "$fallback_body" &&
      grep -Fq 'Closes #4242' "$fallback_body" &&
-     grep -Fq '@hiroya232 要確認項目はありません。  ' "$fallback_comment"; then
+     grep -Fq '@hiroya232 要確認項目:  ' "$fallback_comment" &&
+     grep -Fq -- '- 差分の人間によるレビュー' "$fallback_comment"; then
     pass "Claude本文が無い場合は安全な本文とコメントへフォールバックする"
   else
     fail "Claude本文が無い場合は安全な本文とコメントへフォールバックする"

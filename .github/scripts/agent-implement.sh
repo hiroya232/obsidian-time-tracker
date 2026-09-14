@@ -529,7 +529,7 @@ compose_fix_rounds() {
 }
 
 verify_commit_phase() {
-  local head_before="$1" head_after subject commit_count
+  local head_before="$1" head_after subject commit_count parent
 
   git diff --no-ext-diff --binary "$trusted_default_sha" -- \
     . ':!.agent-run' ':!.agent-input' >"$run_dir/commit-phase.diff"
@@ -546,7 +546,9 @@ verify_commit_phase() {
 
   commit_count="$(git rev-list --count "$head_before..$head_after")"
   subject="$(git log -1 --format=%s)"
+  parent="$(git rev-parse "$head_after^")"
   if [[ "$commit_count" == 1 ]] &&
+    [[ "$parent" == "$head_before" ]] &&
     [[ -z "$(git status --porcelain -- . ':!.agent-run' ':!.agent-input')" ]] &&
     [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]; then
     return 0
@@ -555,6 +557,62 @@ verify_commit_phase() {
   printf 'Warning: the commit phase produced an invalid commit state; the publisher will commit with the fallback message.\n' >&2
   git reset --soft "$head_before"
 }
+
+is_usable_pr_body() {
+  local body="$1"
+
+  python3 - "$body" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+def unfenced_lines(text):
+    fence = None
+    for line in text.splitlines(keepends=True):
+        fence_match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif marker[0] == fence[0] and len(marker) >= fence[1]:
+                fence = None
+            yield line, False
+            continue
+        yield line, fence is None
+
+overview = False
+notes_count = 0
+notes_are_final = False
+notes_are_usable = False
+for line, is_unfenced in unfenced_lines(Path(sys.argv[1]).read_text(encoding="utf-8")):
+    if not is_unfenced:
+        continue
+    if re.match(r"^## 概要\s*$", line):
+        overview = True
+    elif re.match(r"^## 要確認項目\s*$", line):
+        notes_count += 1
+        notes_are_final = True
+    elif re.match(r"^##\s", line):
+        if notes_count:
+            notes_are_final = False
+    elif notes_count and notes_are_final and (
+        re.match(r"^-\s+なし\s*$", line) or re.match(r"^[-*+]\s+\S", line)
+    ):
+        notes_are_usable = True
+
+sys.exit(not (overview and notes_count == 1 and notes_are_final and notes_are_usable))
+PY
+}
+
+run_claude_commit() (
+  # Claude の OAuth token を継承する Git hook に外部副作用を起こさせない。
+  # 子プロセスだけで hooksPath を上書きし、リポジトリの既存設定は変更しない。
+  unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0=core.hooksPath
+  export GIT_CONFIG_VALUE_0=/dev/null
+  CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude "$@"
+)
 
 test -s "$run_dir/issue.md"
 
@@ -621,7 +679,7 @@ render_prompt .github/agent-prompts/claude-pr-body.md "$run_dir/pr-body-prompt.m
   "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds.md"
 if ! run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \
   env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/pr-body-prompt.md" ||
-  ! grep -q '^## 概要' "$run_dir/pr-body.md"; then
+  ! is_usable_pr_body "$run_dir/pr-body.md"; then
   printf 'Warning: the pull request description phase did not produce a usable body; the publisher will use the fallback.\n' >&2
 fi
 
@@ -633,7 +691,7 @@ render_prompt .github/agent-prompts/claude-commit.md "$run_dir/commit-prompt.md"
   "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"
 head_before="$(git rev-parse HEAD)"
 if ! run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
-  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --output-format text \
+  run_claude_commit -p --output-format text \
     --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)' \
     --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch' \
     <"$run_dir/commit-prompt.md"; then

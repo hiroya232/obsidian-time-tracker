@@ -7,7 +7,6 @@ set -euo pipefail
 : "${AGENT_RESULT:?}"
 : "${DEFAULT_BRANCH:?}"
 : "${AGENT_MENTION_USER:?}"
-: "${TRUSTED_DEFAULT_SHA:?}"
 
 run_dir=.agent-run
 branch="agent/issue-$ISSUE_NUMBER"
@@ -50,6 +49,8 @@ if [[ "$AGENT_RESULT" != success ]]; then
   exit 0
 fi
 
+: "${TRUSTED_DEFAULT_SHA:?}"
+
 actual_branch="$(git branch --show-current)"
 if [[ "$actual_branch" != "$branch" ]]; then
   printf 'Expected branch `%s`, but checked out `%s`; refusing to commit.\n' "$branch" "${actual_branch:-DETACHED HEAD}" >&2
@@ -83,12 +84,59 @@ body_limit, notes_limit = int(body_limit), int(notes_limit)
 fallback = (
     f"## 概要\n\nIssue #{issue_number} を実装します。"
     "実装の詳細は `.agent-run/` のワークフロー成果物を参照してください。\n\n"
-    "## 検証\n\n- [ ] 差分の人間によるレビュー\n"
+    "## 検証\n\n- [ ] 差分の人間によるレビュー\n\n"
+    "## 要確認項目\n\n- 差分の人間によるレビュー\n"
 )
 source = Path(agent_path).read_text(encoding="utf-8") if Path(agent_path).is_file() else ""
-sections = []
-for match in re.finditer(r"^## (.+?)\s*$", source, re.MULTILINE):
-    sections.append((match.start(), match.end(), match.group(1).strip()))
+
+def unfenced_lines(text):
+    fence = None
+    for line in text.splitlines(keepends=True):
+        fence_match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif marker[0] == fence[0] and len(marker) >= fence[1]:
+                fence = None
+            yield line, False
+            continue
+        yield line, fence is None
+
+def find_sections(text):
+    sections = []
+    offset = 0
+    for line, is_unfenced in unfenced_lines(text):
+        match = re.match(r"^## (.+?)\s*$", line) if is_unfenced else None
+        if match:
+            sections.append((offset, offset + len(line), match.group(1).strip()))
+        offset += len(line)
+    return sections
+
+def has_valid_review_notes(text):
+    return text == "- なし" or any(
+        re.match(r"^[-*+]\s+\S", line)
+        for line, is_unfenced in unfenced_lines(text)
+        if is_unfenced
+    )
+
+sections = find_sections(source)
+notes_section = next(
+    ((index, section) for index, section in enumerate(sections) if section[2] == "要確認項目"),
+    None,
+)
+if notes_section is None:
+    print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
+    source = fallback
+    sections = find_sections(source)
+else:
+    notes_index, (_, notes_end, _) = notes_section
+    notes_start = sections[notes_index + 1][0] if notes_index + 1 < len(sections) else len(source)
+    notes = source[notes_end:notes_start].strip()
+    if notes_index != len(sections) - 1 or not has_valid_review_notes(notes):
+        print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
+        source = fallback
+        sections = find_sections(source)
 body_sections = []
 notes = ""
 for index, section in enumerate(sections):
