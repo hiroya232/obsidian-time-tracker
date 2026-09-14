@@ -105,6 +105,18 @@ check_failure "見出し付き verdict より後の本文を拒否する" PASS "
 printf '#VERDICT: PASS\n' >"$tmpdir/invalid-heading-pass"
 check_failure "空白のない見出し記号付き PASS を拒否する" PASS "$tmpdir/invalid-heading-pass"
 
+printf 'VERDICT: PASS_\n' >"$tmpdir/unmatched-suffix-pass"
+check_failure "対応しない末尾 Markdown 記号付き PASS を拒否する" PASS "$tmpdir/unmatched-suffix-pass"
+
+printf 'VERDICT: PASS***\n' >"$tmpdir/unmatched-bold-suffix-pass"
+check_failure "対応しない太字記号だけの末尾付き PASS を拒否する" PASS "$tmpdir/unmatched-bold-suffix-pass"
+
+printf '_VERDICT: PASS\n' >"$tmpdir/unmatched-prefix-pass"
+check_failure "対応しない先頭 Markdown 記号付き PASS を拒否する" PASS "$tmpdir/unmatched-prefix-pass"
+
+printf '**VERDICT: PASS*\n' >"$tmpdir/unmatched-wrapper-pass"
+check_failure "対応しない Markdown ラッパー付き PASS を拒否する" PASS "$tmpdir/unmatched-wrapper-pass"
+
 on_error_definition="$(sed -n '/^on_error() {$/,/^}$/p' "$agent_implement_source")"
 reject_invalid_verdict_definition="$(sed -n '/^reject_invalid_verdict() {$/,/^}$/p' "$agent_implement_source")"
 confirm_review_fix_definition="$(sed -n '/^confirm_review_fix() {$/,/^}$/p' "$agent_implement_source")"

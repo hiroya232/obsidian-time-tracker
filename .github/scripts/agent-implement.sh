@@ -160,10 +160,23 @@ require_verdict() {
       sub(/\r$/, "")
       if ($0 ~ /^[[:space:]]*$/) next
       line = $0
-      # Markdown 装飾（見出し・太字/斜体・コード・前後空白）を剥がしてから判定する
+      # Markdown 装飾（見出し・太字/斜体・コード・前後空白）を剥がしてから判定する。
+      # 装飾は対応する記号が揃う場合だけ許可し、片側だけの記号は不正な verdict として残す。
       sub(/^[[:space:]]*(#+[[:space:]]+)?/, "", line)
-      sub(/^[*_`]+/, "", line)
-      sub(/[*_`[:space:]]+$/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      if (line ~ /^\*\*\*VERDICT: [A-Z]+\*\*\*$/) {
+        sub(/^\*\*\*/, "", line)
+        sub(/\*\*\*$/, "", line)
+      } else if (line ~ /^\*\*VERDICT: [A-Z]+\*\*$/ ||
+                 line ~ /^__VERDICT: [A-Z]+__$/) {
+        sub(/^\*\*|^__/, "", line)
+        sub(/\*\*$|__$/, "", line)
+      } else if (line ~ /^\*VERDICT: [A-Z]+\*$/ ||
+                 line ~ /^_VERDICT: [A-Z]+_$/ ||
+                 line ~ /^`VERDICT: [A-Z]+`$/) {
+        sub(/^[*_`]/, "", line)
+        sub(/[*_`]$/, "", line)
+      }
       last_nonempty = line
       if (line ~ /^VERDICT: [A-Z]+$/) {
         verdict_count += 1
