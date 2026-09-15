@@ -6,16 +6,22 @@ set -euo pipefail
 : "${GH_TOKEN:?}"
 : "${AGENT_RESULT:?}"
 : "${DEFAULT_BRANCH:?}"
+: "${AGENT_MENTION_USER:?}"
+: "${GITHUB_RUN_ID:?}"
 
 run_dir=.agent-run
 branch="agent/issue-$ISSUE_NUMBER"
+github_server_url="${GITHUB_SERVER_URL:-https://github.com}"
 
 comment_artifact() {
-  local heading="$1" file="$2"
+  local description="$1" file="$2"
   [[ -s "$file" ]] || return 0
-  { printf '## %s\n\n' "$heading"; utf8_head "$file" 60000; } >"$RUNNER_TEMP/agent-comment.md"
+  {
+    printf '@%s %s\n\n' "$AGENT_MENTION_USER" "$description"
+    utf8_head "$file" 60000
+  } >"$RUNNER_TEMP/agent-comment.md"
   if ! gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-comment.md"; then
-    printf 'Warning: failed to post the `%s` issue comment.\n' "$heading" >&2
+    printf 'Warning: failed to post the issue comment.\n' >&2
   fi
   return 0
 }
@@ -36,28 +42,25 @@ sys.stdout.buffer.write(data)
 PY
 }
 
-append_capped() {
-  local file="$1" limit="$2" size
-  [[ -s "$file" ]] || return 0
-  utf8_head "$file" "$limit"
-  size="$(wc -c <"$file")"
-  if (( size > limit )); then
-    printf '\n\n[Output truncated at %s bytes; full output remains in workflow artifacts.]\n' "$limit"
-  fi
-}
-
-comment_artifact "Claude implementation plan" "$run_dir/plan.md"
-comment_artifact "Codex plan review" "$run_dir/plan-review.md"
-comment_artifact "Final implementation plan" "$run_dir/final-plan.md"
-
 if [[ "$AGENT_RESULT" != success ]]; then
   if [[ ! -s "$run_dir/failure.md" ]]; then
     mkdir -p "$run_dir"
     printf 'The workflow failed before an AI phase produced diagnostics. Inspect the GitHub Actions job.\n' >"$run_dir/failure.md"
   fi
-  comment_artifact "Agent workflow failed" "$run_dir/failure.md"
+  {
+    printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+  } >>"$run_dir/failure.md"
+  comment_artifact "ワークフローが失敗しました。" "$run_dir/failure.md"
   exit 0
 fi
+
+if [[ -s "$run_dir/stopped.md" ]]; then
+  printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$run_dir/stopped.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
+  exit 0
+fi
+
+: "${TRUSTED_DEFAULT_SHA:?}"
 
 actual_branch="$(git branch --show-current)"
 if [[ "$actual_branch" != "$branch" ]]; then
@@ -65,77 +68,300 @@ if [[ "$actual_branch" != "$branch" ]]; then
   exit 1
 fi
 
-existing_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all --json number,state --jq '.[0].number // empty')"
+existing_pr=""
+pr_state=""
+pr_list_line="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all \
+  --json number,state --jq '.[0] | select(.) | [.number, .state] | @tsv')"
+if [[ -n "$pr_list_line" ]]; then
+  IFS=$'\t' read -r existing_pr pr_state <<<"$pr_list_line"
+fi
 if [[ -n "$existing_pr" ]]; then
-  pr_state="$(gh pr view "$existing_pr" --repo "$GITHUB_REPOSITORY" --json state --jq .state)"
   if [[ "$pr_state" == MERGED ]]; then
     mkdir -p "$run_dir"
     printf 'A pull request for `%s` is already merged; no commit or push was performed.\n' "$branch" >"$run_dir/failure.md"
-    comment_artifact "Agent workflow stopped" "$run_dir/failure.md"
+    comment_artifact "ワークフローを停止しました。" "$run_dir/failure.md"
     exit 0
   fi
 fi
 
 pr_body_limit=60000
-plan_body_limit=8000
-implementation_body_limit=10000
-checks_body_limit=8000
-review_body_limit=8000
+agent_body_limit=20000
+review_note_limit=4000
 
-{
-  printf '## 概要\n\nIssue #%s の要求を Final Implementation Plan に従って実装します。Claude Code と Codex の実装レビュー、およびリポジトリの自動検証はすべて PASS しています。\n\n' "$ISSUE_NUMBER"
-  printf '## 対応方針\n\n### Final Implementation Plan\n\n'
-  append_capped "$run_dir/final-plan.md" "$plan_body_limit"
-  printf '\n\n```mermaid\nflowchart LR\n  Issue[Issue #%s] --> Plan[Final Plan]\n  Plan --> Implementation[Codex implementation]\n  Implementation --> Checks[lint / test / build]\n  Checks --> Reviews[Claude and Codex reviews]\n  Reviews --> Human[Human review and merge]\n```\n' "$ISSUE_NUMBER"
-  printf '\n## 変更内容\n\n| 対象 | 変更 | 備考 |\n| --- | --- | --- |\n| Issue #%s | Final Plan に基づく実装 | 詳細は以下の実装概要を参照 |\n\n### 実装概要\n\n' "$ISSUE_NUMBER"
-  append_capped "$run_dir/implementation.md" "$implementation_body_limit"
-  printf '\n\n## 検証\n\n- [x] リポジトリで定義されたチェック（未定義の項目は SKIP）\n- [x] Claude Code Implementation Review\n- [x] Codex Implementation Review\n\n> 実行結果（lint / test / build の実行・SKIPを含む）\n>\n'
-  append_capped "$run_dir/checks.md" "$checks_body_limit" | sed 's/^/> /'
-  printf '\n\n### Claude Code Implementation Review\n\n'
-  append_capped "$run_dir/claude-review.md" "$review_body_limit"
-  printf '\n\n### Codex Implementation Review\n\n'
-  append_capped "$run_dir/codex-review.md" "$review_body_limit"
-  printf '\n\n## リスク・影響範囲\n\n自動生成された変更のため、main へのマージ前に人間による差分とレビュー結果の確認が必要です。\n'
-  printf '\n## 関連\n\nCloses #%s\n' "$ISSUE_NUMBER"
-} >"$RUNNER_TEMP/agent-pr.md"
+compose_agent_body() {
+  local agent_file="$1" body_out="$2" notes_out="$3"
+  python3 - "$agent_file" "$body_out" "$notes_out" "$ISSUE_NUMBER" "$agent_body_limit" "$review_note_limit" <<'PY'
+from pathlib import Path
+import re
+import sys
 
-# コードフェンス内のコマンド出力やMermaid構文は変えずに、生成文を
-# リポジトリのMarkdown表記規約に合わせる。
-awk '
-  /^```/ { fenced = !fenced; print; next }
-  fenced || /^$/ { print; next }
-  { print $0 "  " }
-' "$RUNNER_TEMP/agent-pr.md" >"$RUNNER_TEMP/agent-pr-formatted.md"
-mv "$RUNNER_TEMP/agent-pr-formatted.md" "$RUNNER_TEMP/agent-pr.md"
+agent_path, body_path, notes_path, issue_number, body_limit, notes_limit = sys.argv[1:]
+body_limit, notes_limit = int(body_limit), int(notes_limit)
+fallback = (
+    f"## 概要\n\nIssue #{issue_number} を実装します。"
+    "実装の詳細は `.agent-run/` のワークフロー成果物を参照してください。\n\n"
+    "## 検証\n\n- [ ] 差分の人間によるレビュー\n\n"
+    "## 要確認項目\n\n- 差分の人間によるレビュー\n"
+)
+source = Path(agent_path).read_text(encoding="utf-8") if Path(agent_path).is_file() else ""
 
-body_size="$(wc -c <"$RUNNER_TEMP/agent-pr.md")"
-if (( body_size > pr_body_limit )); then
-  printf 'Generated pull request body exceeded %s bytes; truncating it.\n' "$pr_body_limit" >&2
-  utf8_head "$RUNNER_TEMP/agent-pr.md" "$pr_body_limit" >"$RUNNER_TEMP/agent-pr-truncated.md"
-  mv "$RUNNER_TEMP/agent-pr-truncated.md" "$RUNNER_TEMP/agent-pr.md"
-fi
+def unfenced_lines(text):
+    fence = None
+    for line in text.splitlines(keepends=True):
+        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence_match:
+            marker, suffix = fence_match.groups()
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif marker[0] == fence[0] and len(marker) >= fence[1] and not suffix.strip():
+                fence = None
+            yield line, False
+            continue
+        yield line, fence is None
+
+def find_sections(text):
+    sections = []
+    offset = 0
+    for line, is_unfenced in unfenced_lines(text):
+        match = re.match(r"^## (.+?)\s*$", line) if is_unfenced else None
+        if match:
+            sections.append((offset, offset + len(line), match.group(1).strip()))
+        offset += len(line)
+    return sections
+
+def has_valid_review_notes(text):
+    return text == "- なし" or any(
+        re.match(r"^[-*+]\s+\S", line)
+        for line, is_unfenced in unfenced_lines(text)
+        if is_unfenced
+    )
+
+def split_body_and_notes(text):
+    sections = find_sections(text)
+    body_sections = []
+    notes = ""
+    for index, section in enumerate(sections):
+        start, end, title = section
+        next_start = sections[index + 1][0] if index + 1 < len(sections) else len(text)
+        content = text[end:next_start]
+        if title == "関連":
+            continue
+        if title == "要確認項目":
+            notes = content.strip()
+            continue
+        body_sections.append(text[start:next_start].strip())
+    return "\n\n".join(section for section in body_sections if section), notes
+
+def has_usable_review_notes(text):
+    sections = find_sections(text)
+    notes_section = next(
+        ((index, section) for index, section in enumerate(sections) if section[2] == "要確認項目"),
+        None,
+    )
+    if notes_section is None:
+        return False
+    notes_index, (_, notes_end, _) = notes_section
+    notes_start = sections[notes_index + 1][0] if notes_index + 1 < len(sections) else len(text)
+    return notes_index == len(sections) - 1 and has_valid_review_notes(text[notes_end:notes_start].strip())
+
+if not has_usable_review_notes(source):
+    print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
+    source = fallback
+body, notes = split_body_and_notes(source)
+if not re.search(r"^## 概要\s*$", body, re.MULTILINE):
+    print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
+    body, _ = split_body_and_notes(fallback)
+if notes.strip() in ("", "- なし"):
+    notes = ""
+
+reference = re.compile(
+    r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(\s*:?\s*)"
+    r"((?:(?:[\w.-]+/[\w.-]+)?#\d+)|GH-\d+|https://github\.com/[^\s/]+/(?:issues|pull)/\d+)"
+)
+def sanitize(text):
+    pieces = re.split(r"(`[^`\n]*`)", text)
+    for index in range(0, len(pieces), 2):
+        pieces[index] = reference.sub(lambda match: match.group(1) + match.group(2) + "`" + match.group(3) + "`", pieces[index])
+    return "".join(pieces)
+
+def limit_text(text, limit):
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text
+    notice = "\n\n[Output truncated; full output remains in workflow artifacts.]\n"
+    available = max(0, limit - len(notice.encode("utf-8")))
+    shortened = data[:available].decode("utf-8", errors="ignore")
+    active_fence = None
+    for line in shortened.splitlines():
+        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if not fence_match:
+            continue
+        marker, suffix = fence_match.groups()
+        if active_fence is None:
+            active_fence = marker
+        elif marker[0] == active_fence[0] and len(marker) >= len(active_fence) and not suffix.strip():
+            active_fence = None
+    if active_fence is not None:
+        closing_fence = "\n" + active_fence
+        available = max(0, limit - len(notice.encode("utf-8")) - len(closing_fence.encode("utf-8")))
+        shortened = data[:available].decode("utf-8", errors="ignore")
+        active_fence = None
+        for line in shortened.splitlines():
+            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if not fence_match:
+                continue
+            marker, suffix = fence_match.groups()
+            if active_fence is None:
+                active_fence = marker
+            elif marker[0] == active_fence[0] and len(marker) >= len(active_fence) and not suffix.strip():
+                active_fence = None
+        if active_fence is not None:
+            shortened += "\n" + active_fence
+    return shortened + notice
+
+body = limit_text(sanitize(body).strip() + "\n", body_limit)
+notes = limit_text(sanitize(notes).strip() + "\n", notes_limit) if notes else ""
+Path(body_path).write_text(body, encoding="utf-8")
+Path(notes_path).write_text(notes, encoding="utf-8")
+PY
+}
+
+commit_type_from_head() {
+  local default_sha="$1" subject pattern
+  if [[ "$(git rev-parse HEAD)" == "$default_sha" ]]; then
+    printf 'feat\n'
+    return 0
+  fi
+  subject="$(git log -1 --format=%s)"
+  pattern='^([a-z]+)(\([^()]+\))?!?: '
+  if [[ "$subject" =~ $pattern ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    printf 'feat\n'
+  fi
+}
+
+format_pr_title() {
+  local type="$1" title="$2" number="$3"
+  title="${title//$'\r'/}"
+  title="${title//$'\n'/ }"
+  printf '%s: %s (#%s)\n' "$type" "$title" "$number"
+}
+
+render_pr_title() {
+  local output_file="$1" issue_title type
+  type="$(commit_type_from_head "$TRUSTED_DEFAULT_SHA")"
+  if issue_title="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .title)"; then
+    format_pr_title "$type" "$issue_title" "$ISSUE_NUMBER" >"$output_file"
+  else
+    printf 'Warning: failed to retrieve the issue title; using the fallback PR title.\n' >&2
+    format_pr_title "$type" "implement issue #$ISSUE_NUMBER" "$ISSUE_NUMBER" >"$output_file"
+  fi
+}
+
+render_review_comment() {
+  local notes_file="$1" output_file="$2"
+  if [[ -s "$notes_file" ]]; then
+    {
+      printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+      cat "$notes_file"
+    } >"$output_file"
+  else
+    printf '@%s 要確認項目はありません。  \n' "$AGENT_MENTION_USER" >"$output_file"
+  fi
+}
+
+render_pr_body() {
+  local output_file="$1" notes_file="$2"
+  local raw_file="${output_file}.raw"
+  local truncated_file="${output_file}.truncated"
+  local footer_file="${output_file}.footer"
+  local notice=$'\n\n[Output truncated at 60000 bytes; full output remains in workflow artifacts.]  \n\n'
+  local notice_size footer_size head_limit body_size
+
+  compose_agent_body "$run_dir/pr-body.md" "$raw_file" "$notes_file"
+  awk '
+    /^```/ { fenced = !fenced; print; next }
+    fenced || /^$/ { print; next }
+    { print $0 "  " }
+  ' "$raw_file" >"$output_file"
+  printf '\n## 関連  \n\nCloses #%s  \n' "$ISSUE_NUMBER" >>"$output_file"
+
+  body_size="$(wc -c <"$output_file")"
+  if (( body_size > pr_body_limit )); then
+    printf 'Generated pull request body exceeded %s bytes; truncating it.\n' "$pr_body_limit" >&2
+    printf '## 関連  \n\nCloses #%s  \n' "$ISSUE_NUMBER" >"$footer_file"
+    notice_size="$(printf '%s' "$notice" | wc -c)"
+    footer_size="$(wc -c <"$footer_file")"
+    head_limit=$((pr_body_limit - notice_size - footer_size))
+    {
+      utf8_head "$output_file" "$head_limit"
+      printf '%s' "$notice"
+      cat "$footer_file"
+    } >"$truncated_file"
+    mv "$truncated_file" "$output_file"
+  fi
+
+  rm -f -- "$raw_file" "$truncated_file" "$footer_file"
+}
+
+render_pr_title "$RUNNER_TEMP/agent-pr-title.txt"
+pr_title="$(<"$RUNNER_TEMP/agent-pr-title.txt")"
+render_pr_body "$RUNNER_TEMP/agent-pr.md" "$RUNNER_TEMP/agent-pr-notes.md"
+
+reject_generated_workflows() {
+  local workflow_paths workflow_path
+  workflow_paths="$(
+    {
+      git diff --name-only "$TRUSTED_DEFAULT_SHA" -- .github/workflows
+      git ls-files --others --exclude-standard -- .github/workflows
+    } | LC_ALL=C sort -u
+  )"
+  [[ -z "$workflow_paths" ]] && return 0
+
+  mkdir -p "$run_dir"
+  {
+    printf 'Generated changes include GitHub Actions workflow files that are not published automatically:\n\n'
+    while IFS= read -r workflow_path; do
+      printf -- '- `%s`\n' "$workflow_path"
+    done <<<"$workflow_paths"
+    printf '\nNo commit or push was performed. Submit workflow changes through a manually reviewed pull request.\n'
+  } >"$run_dir/stopped.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
+  exit 0
+}
 
 git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"
 gh auth setup-git
 git reset --quiet -- .
-git add -A -- ':!.agent-run' ':!.agent-input'
+reject_generated_workflows
+# .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
+# 無視済みディレクトリを除外 pathspec で名指しすると Git が
+# 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
+git add -A
+git reset --quiet -- .agent-run .agent-input
 if git diff --cached --quiet; then
   printf 'No new changes to commit; updating the existing branch without an empty commit.\n'
 else
-  git -c core.hooksPath=/dev/null commit --no-verify -m "Implement issue #$ISSUE_NUMBER"
+  git -c core.hooksPath=/dev/null commit --no-verify -m "$pr_title"
 fi
 git -c core.hooksPath=/dev/null push --no-verify --force-with-lease --set-upstream origin "HEAD:$branch"
 
 if [[ -n "$existing_pr" ]]; then
   [[ "$pr_state" == OPEN ]] || gh pr reopen "$existing_pr" --repo "$GITHUB_REPOSITORY"
   gh pr edit "$existing_pr" --repo "$GITHUB_REPOSITORY" \
-    --title "feat: implement issue #$ISSUE_NUMBER" \
+    --title "$pr_title" \
     --body-file "$RUNNER_TEMP/agent-pr.md"
-  pr_url="$(gh pr view "$existing_pr" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+  pr_url="$github_server_url/$GITHUB_REPOSITORY/pull/$existing_pr"
+  pr_number="$existing_pr"
 else
   pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
-    --title "feat: implement issue #$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/agent-pr.md")"
+    --title "$pr_title" --body-file "$RUNNER_TEMP/agent-pr.md")"
+  pr_number="${pr_url##*/}"
 fi
-printf 'Pull request ready for human review: %s\n' "$pr_url" >"$RUNNER_TEMP/agent-success.md"
-comment_artifact "Agent workflow completed" "$RUNNER_TEMP/agent-success.md"
+render_review_comment "$RUNNER_TEMP/agent-pr-notes.md" "$RUNNER_TEMP/agent-pr-comment.md"
+if ! gh pr comment "$pr_number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-pr-comment.md"; then
+  printf 'Warning: failed to post the pull request review comment.\n' >&2
+fi
+printf 'Pull request ready for human review: %s\n' "$pr_url"

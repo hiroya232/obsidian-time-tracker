@@ -6,7 +6,6 @@ set -Eeuo pipefail
 : "${GITHUB_ENV:?GITHUB_ENV is required}"
 cd "$GITHUB_WORKSPACE"
 
-profile_names=(agent-kit-sandbox agent-kit-bwrap unpriv_bwrap)
 profile_file="$RUNNER_TEMP/agent-kit-sandbox.apparmor"
 compose_override="$RUNNER_TEMP/agent-kit-sandbox.compose.yaml"
 configuration_output="$RUNNER_TEMP/devcontainer-read-configuration.jsonl"
@@ -14,6 +13,14 @@ devcontainer_override="$RUNNER_TEMP/devcontainer.override.json"
 
 if [[ ! -s "$profile_file" ]]; then
   echo "::error::Expected the staged AppArmor profile at $profile_file" >&2
+  exit 1
+fi
+
+# プロファイル名はプロファイルファイル自体から導出し、ハードコードした一覧との
+# 二重管理を避ける。
+mapfile -t profile_names < <(grep -oP '^profile \K\S+' "$profile_file")
+if [[ "${#profile_names[@]}" -eq 0 ]]; then
+  echo "::error::Found no \"profile <name> ...\" declarations in $profile_file" >&2
   exit 1
 fi
 

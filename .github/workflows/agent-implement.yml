@@ -15,14 +15,72 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  implement:
+  preflight:
     if: github.event.label.name == 'agent'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.guard.outputs.proceed }}
+    steps:
+      - name: Create GitHub App installation token for preflight
+        id: preflight-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+          permission-pull-requests: read
+          permission-metadata: read
+
+      - name: Stop completed or duplicate issue runs
+        id: guard
+        env:
+          GH_TOKEN: ${{ steps.preflight-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
+        run: |
+          set -uo pipefail
+          if ! issue_state="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq '.state')"; then
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。Issue の状態確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+            exit 0
+          fi
+          if [[ "$issue_state" != "OPEN" ]]; then
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          branch="agent/issue-$ISSUE_NUMBER"
+          if ! merged_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state merged --json number --jq '.[0].number // empty')"; then
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。既存 PR の確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+            exit 0
+          fi
+          if [[ -z "$merged_pr" ]]; then
+            echo "proceed=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "proceed=false" >>"$GITHUB_OUTPUT"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --body "@$AGENT_MENTION_USER ワークフローを停止しました。\`$branch\` の PR #$merged_pr は既にマージ済みです。追加作業は新しい Issue を作成してください。"
+          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label agent || true
+
+  implement:
+    needs: preflight
+    if: needs.preflight.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      AGENT_OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+      AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
     steps:
       - name: Create GitHub App installation token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        # 固定コミットを参照し、checkout の有無やエージェントによる作業ツリーの変更から分離する。
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
@@ -40,35 +98,29 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Stage result publisher
-        run: cp .github/scripts/publish-agent-results.sh "$RUNNER_TEMP/publish-agent-results.sh"
-
-      - name: Stage trusted agent runner
-        run: cp .github/scripts/agent-implement.sh "$RUNNER_TEMP/agent-implement.sh"
-
-      - name: Stage AppArmor sandbox configuration
+      - name: Stage trusted scripts
         run: |
-          cp .github/apparmor/agent-kit-sandbox "$RUNNER_TEMP/agent-kit-sandbox.apparmor"
-          cp .github/scripts/prepare-agent-sandbox.sh "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+          cp .github/scripts/publish-agent-results.sh "$RUNNER_TEMP/publish-agent-results.sh"
+          cp .github/scripts/agent-implement.sh "$RUNNER_TEMP/agent-implement.sh"
 
       - name: Show AWS OIDC trust claims
         env:
-          OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+          OIDC_AUDIENCE: ${{ env.AGENT_OIDC_AUDIENCE }}
         run: .github/scripts/print-oidc-claims.sh
 
+      - name: Install Dev Container CLI
+        run: npm install --global @devcontainers/cli
+
       - name: Prepare the enforced AppArmor profile
-        run: |
-          set -euo pipefail
-          npm install --global @devcontainers/cli
-          bash "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+        uses: ./.github/actions/prepare-agent-sandbox
 
       - name: Authenticate to AWS with OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AGENT_AWS_REGION }}
-          audience: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
-          role-session-name: agent-${{ github.run_id }}
+          audience: ${{ env.AGENT_OIDC_AUDIENCE }}
+          role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
       - name: Restore Codex subscription credentials
         id: restore-auth
@@ -111,6 +163,12 @@ jobs:
             --remote-env "GITHUB_APM_PAT=$GITHUB_APM_PAT" \
             --remote-env "GIT_TERMINAL_PROMPT=0"
 
+      - name: Verify the commit skill landed in the DevContainer
+        run: |
+          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+            --override-config "$DEVCONTAINER_OVERRIDE_CONFIG" \
+            sh -c 'test -s /workspace/.claude/skills/commit/SKILL.md && test -s /workspace/.claude/settings.json'
+
       - name: Install Codex credentials in the DevContainer
         id: install-codex-auth
         run: |
@@ -129,6 +187,8 @@ jobs:
           branch="agent/issue-$ISSUE_NUMBER"
           default_branch="$DEFAULT_BRANCH"
           gh auth setup-git
+          git config user.name "agent-implement[bot]"
+          git config user.email "agent-implement[bot]@users.noreply.github.com"
           git restore --source=HEAD --staged --worktree -- .
           git fetch origin "$default_branch"
           trusted_default_sha="$(git rev-parse "origin/$default_branch")"
@@ -141,6 +201,7 @@ jobs:
           fi
           git restore --source=HEAD --staged --worktree -- .
           mkdir -p .agent-input
+          printf '.agent-input/\n.agent-run/\n' >>.git/info/exclude
           gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
             --jq '"Title: " + .title + "\n\n" + (.body // "")' >.agent-input/issue.md
 
@@ -171,7 +232,8 @@ jobs:
         if: always()
         continue-on-error: true
         id: publisher-app-token
-        uses: actions/create-github-app-token@v2
+        # workspace-write を許可した処理の後でも、作業ツリーの action 定義を実行しない。
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
@@ -189,6 +251,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           AGENT_RESULT: ${{ job.status }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
         run: bash "$RUNNER_TEMP/publish-agent-results.sh"
 
       - name: Read updated Codex credentials
@@ -210,8 +273,8 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AGENT_AWS_REGION }}
-          audience: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
-          role-session-name: agent-${{ github.run_id }}
+          audience: ${{ env.AGENT_OIDC_AUDIENCE }}
+          role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
       - name: Persist updated Codex credentials
         if: always() && steps.read-updated-auth.outcome == 'success' && steps.refresh-aws.outcome == 'success'

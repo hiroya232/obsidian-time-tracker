@@ -9,13 +9,21 @@ else
   EXECUTION_ROOT="$PWD"
 fi
 
+package_json="$EXECUTION_ROOT/package.json"
+if [[ -n "${AGENT_CHECK_TARGET_ROOT:-}" ]]; then
+  package_json="$CHECK_ROOT/package.json"
+fi
+
+declare -A available_npm_scripts=()
+if [[ -f "$package_json" ]]; then
+  while IFS= read -r script_name; do
+    available_npm_scripts["$script_name"]=1
+  done < <(jq -r '.scripts // {} | keys[]' "$package_json")
+fi
+
 run_optional_npm_script() {
   local name="$1"
-  local package_json="$EXECUTION_ROOT/package.json"
-  if [[ -n "${AGENT_CHECK_TARGET_ROOT:-}" ]]; then
-    package_json="$CHECK_ROOT/package.json"
-  fi
-  if [[ -f "$package_json" ]] && jq -e --arg name "$name" '.scripts[$name] != null' "$package_json" >/dev/null; then
+  if [[ -n "${available_npm_scripts[$name]:-}" ]]; then
     echo "==> npm run $name"
     (cd "$EXECUTION_ROOT" && npm run "$name")
   else
@@ -44,5 +52,6 @@ if [[ -f "$smoke_script" ]]; then
   echo "==> agent automation smoke test"
   AGENT_RUNNER_SOURCE="$EXECUTION_ROOT/.github/scripts/agent-implement.sh" \
     AGENT_WORKFLOW_SOURCE="$EXECUTION_ROOT/.github/workflows/agent-implement.yml" \
+    AGENT_PUBLISH_SOURCE="$EXECUTION_ROOT/.github/scripts/publish-agent-results.sh" \
     bash "$smoke_script"
 fi

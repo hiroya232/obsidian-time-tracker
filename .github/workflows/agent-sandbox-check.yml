@@ -2,8 +2,9 @@ name: agent-sandbox-check
 
 on:
   pull_request:
-    paths:
+    paths: &sandbox-relevant-paths
       - .devcontainer/**
+      - .github/actions/**
       - .github/apparmor/**
       - .github/scripts/agent-implement.sh
       - .github/scripts/prepare-agent-sandbox.sh
@@ -13,15 +14,7 @@ on:
       - .github/workflows/agent-sandbox-check.yml
   push:
     branches: [main]
-    paths:
-      - .devcontainer/**
-      - .github/apparmor/**
-      - .github/scripts/agent-implement.sh
-      - .github/scripts/prepare-agent-sandbox.sh
-      - .github/scripts/run-agent-checks.sh
-      - .github/scripts/test-agent-sandbox.sh
-      - .github/workflows/agent-implement.yml
-      - .github/workflows/agent-sandbox-check.yml
+    paths: *sandbox-relevant-paths
   workflow_dispatch:
 
 permissions:
@@ -44,11 +37,7 @@ jobs:
         run: npm install --global @devcontainers/cli
 
       - name: Prepare the enforced AppArmor profile
-        run: |
-          set -euo pipefail
-          cp .github/apparmor/agent-kit-sandbox "$RUNNER_TEMP/agent-kit-sandbox.apparmor"
-          cp .github/scripts/prepare-agent-sandbox.sh "$RUNNER_TEMP/prepare-agent-sandbox.sh"
-          bash "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+        uses: ./.github/actions/prepare-agent-sandbox
 
       - name: Start the DevContainer with the enforced profile
         run: |

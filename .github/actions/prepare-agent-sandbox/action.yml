@@ -1,0 +1,14 @@
+name: Prepare the enforced AppArmor sandbox
+description: >
+  Stage the agent-kit-sandbox AppArmor profile and apply it to the DevContainer
+  Compose configuration.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        cp .github/apparmor/agent-kit-sandbox "$RUNNER_TEMP/agent-kit-sandbox.apparmor"
+        cp .github/scripts/prepare-agent-sandbox.sh "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+        bash "$RUNNER_TEMP/prepare-agent-sandbox.sh"
