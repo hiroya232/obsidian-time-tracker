@@ -43,22 +43,7 @@ APM依存のセットアップに失敗しました。復旧: gh auth login && a
 MSG
 fi
 
-# Codex CLI 本体の配置理由は Dockerfile 参照。既存 volume には本体が無いため installer で補う。
-CODEX_BIN="${HOME}/.codex/packages/standalone/current/codex"
-if [ ! -x "${CODEX_BIN}" ]; then
-  CODEX_NON_INTERACTIVE=1 CODEX_INSTALL_DIR="${HOME}/.local/bin" \
-      timeout --kill-after=10s 300 bash -o pipefail -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
-  if [ ! -x "${CODEX_BIN}" ]; then
-    cat >&2 <<'MSG'
-[!] Codex CLI の導入に失敗しました（コンテナ作成は継続します）。
-    codex コマンドと codex agents の background server が使えません。手動で次を実行してください:
-      CODEX_NON_INTERACTIVE=1 CODEX_INSTALL_DIR="$HOME/.local/bin" sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
-MSG
-    cat >> "${FAILURE_LOG}" <<'MSG'
-Codex CLI の導入に失敗しました。復旧: CODEX_NON_INTERACTIVE=1 CODEX_INSTALL_DIR="$HOME/.local/bin" sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
-MSG
-  fi
-fi
+bash .devcontainer/migrate-codex-standalone.sh "${FAILURE_LOG}"
 
 [ -s "${FAILURE_LOG}" ] || rm -f "${FAILURE_LOG}"
 exit 0
