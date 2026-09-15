@@ -1,11 +1,11 @@
 lockfile_version: '1'
-generated_at: '2026-09-12T11:42:46.722480+00:00'
+generated_at: '2026-09-15T09:38:49.981455+00:00'
 apm_version: 0.30.0
 dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: 433e141575010e705ca463737a302fbcf56bea08
+  resolved_commit: cabd712c72936fdf3235d984b60250ee26b200de
   version: 1.1.0
   virtual_path: plugins/core
   is_virtual: true
@@ -55,7 +55,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: 433e141575010e705ca463737a302fbcf56bea08
+  resolved_commit: cabd712c72936fdf3235d984b60250ee26b200de
   version: 6.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -115,7 +115,7 @@ dependencies:
     .agents/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .agents/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
     .agents/skills/git-worktree/SKILL.md: sha256:92cd7cca184d54f8985253670f3a8058157ba35c1a3f0b81380674e3626554ef
-    .agents/skills/manage-issues/SKILL.md: sha256:38fb62ac876f2811a644bf252f6666f2603ba94d6ce86ff11c4864e4c2bae05d
+    .agents/skills/manage-issues/SKILL.md: sha256:dd5d8cfd6675797eda237123af7dc73bd93c56a93d039116358413a9520eb727
     .agents/skills/sync-projects/SKILL.md: sha256:f09282ae32caeda5046f14137cca3359e16bb648193cbfc52fab22abcc50610c
     .agents/skills/upstream-apm-plugin/SKILL.md: sha256:75702fe33417428ed7ff95750c15cb2c14f7d37600a1ea151f92465242fbbd44
     .claude/agents/code-reviewer.md: sha256:135e4cbd16b6aaeed77b867860418bd9bc1f0e82ff281cb15848a0f4412fbee7
@@ -132,7 +132,7 @@ dependencies:
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .claude/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
     .claude/skills/git-worktree/SKILL.md: sha256:92cd7cca184d54f8985253670f3a8058157ba35c1a3f0b81380674e3626554ef
-    .claude/skills/manage-issues/SKILL.md: sha256:38fb62ac876f2811a644bf252f6666f2603ba94d6ce86ff11c4864e4c2bae05d
+    .claude/skills/manage-issues/SKILL.md: sha256:dd5d8cfd6675797eda237123af7dc73bd93c56a93d039116358413a9520eb727
     .claude/skills/sync-projects/SKILL.md: sha256:f09282ae32caeda5046f14137cca3359e16bb648193cbfc52fab22abcc50610c
     .claude/skills/upstream-apm-plugin/SKILL.md: sha256:75702fe33417428ed7ff95750c15cb2c14f7d37600a1ea151f92465242fbbd44
     .codex/agents/code-reviewer.toml: sha256:bcc88bb17cd8d93beade278ef78d6a77546dff96650e5a7fa1b276a8099a8946
@@ -144,7 +144,7 @@ dependencies:
     .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:e7d4af93d9c74b0dfcb0e50ad9223082d5d48b540ab7e26afe4775b67938fb41
     .codex/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .codex/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-  content_hash: sha256:3be29b3cca61170d5dbb4258cf55b826cd92a01c8f7bf0f8381f3402f7cef703
+  content_hash: sha256:96625ab552dc1483ebdb02cebb12bccb1982e3d63da7e7217aa07e78f08348e8
   declared_license: UNLICENSED
 deployments:
 - kind: project-relative
@@ -398,7 +398,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:38fb62ac876f2811a644bf252f6666f2603ba94d6ce86ff11c4864e4c2bae05d
+  content_hash: sha256:dd5d8cfd6675797eda237123af7dc73bd93c56a93d039116358413a9520eb727
 - kind: project-relative
   target: claude
   value: .claude/skills/proofread
@@ -614,7 +614,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:38fb62ac876f2811a644bf252f6666f2603ba94d6ce86ff11c4864e4c2bae05d
+  content_hash: sha256:dd5d8cfd6675797eda237123af7dc73bd93c56a93d039116358413a9520eb727
 - kind: project-relative
   target: codex
   value: .agents/skills/proofread
