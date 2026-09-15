@@ -569,8 +569,12 @@ else
 fi
 
 # 書き込み可能なtokenは、実行を開始したリポジトリだけに限定したままにする。
-write_token_block="$(sed -n '/id: app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-if [[ "$write_token_block" == *'repositories: ${{ github.event.repository.name }}'* ]]; then
+# app-token/publisher-app-tokenの両ステップは共通のcomposite actionを呼ぶため、
+# スコープの唯一の情報源はそのaction.yml側にある。
+app_token_action_source="${AGENT_APP_TOKEN_ACTION_SOURCE:-$REPO_ROOT/.github/actions/create-repo-app-token/action.yml}"
+if [[ -f "$app_token_action_source" ]] &&
+   grep -Fq 'repositories: ${{ github.event.repository.name }}' "$app_token_action_source" &&
+   grep -Fq 'uses: ./.github/actions/create-repo-app-token' "$workflow_source"; then
   pass "更新用 App token は実行元リポジトリに限定する"
 else
   fail "更新用 App token は実行元リポジトリに限定する"

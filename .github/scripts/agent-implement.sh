@@ -112,8 +112,12 @@ mkdir "$trusted_check_target"
 chmod 700 "$trusted_check_target"
 readonly trusted_check_target
 checks_script="$trusted_checks_root/.github/scripts/run-agent-checks.sh"
+readonly checks_script
 test -f "$checks_script"
 chmod +x "$checks_script"
+
+# .agent-run と .agent-input は実装差分・チェック結果から常に除外する。
+readonly agent_run_exclude_pathspec=(':!.agent-run' ':!.agent-input')
 
 render_prompt() {
   local template="$1" output="$2"
@@ -208,21 +212,33 @@ run_logged() {
   return "$status"
 }
 
-run_trusted_checks() {
-  local checks_script="$trusted_checks_root/.github/scripts/run-agent-checks.sh"
+# bwrapは/usr/bin/bwrapに固定する。AppArmorの強制プロファイルはこのパスへの
+# 実行イメージ遷移(exec transition)に紐付いており、他パスのバイナリではサンドボックスが
+# 強制されない。
+readonly bwrap_isolation_flags=(
+  --die-with-parent
+  --ro-bind / /
+  --dev /dev
+  --proc /proc
+  --unshare-pid
+  --unshare-net
+)
+
+resolve_bwrap_binary() {
   local bwrap_bin
   bwrap_bin="$(command -v bwrap || true)"
-  if [[ "$bwrap_bin" != "/usr/bin/bwrap" ]]; then
+  [[ "$bwrap_bin" == "/usr/bin/bwrap" ]] || return 1
+  printf '%s\n' "$bwrap_bin"
+}
+
+run_trusted_checks() {
+  local bwrap_bin
+  if ! bwrap_bin="$(resolve_bwrap_binary)"; then
     printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >&2
     return 1
   fi
   timeout --kill-after=10s 1800 "$bwrap_bin" \
-    --die-with-parent \
-    --ro-bind / / \
-    --dev /dev \
-    --proc /proc \
-    --unshare-pid \
-    --unshare-net \
+    "${bwrap_isolation_flags[@]}" \
     --ro-bind "$trusted_checks_root" "$trusted_checks_root" \
     --overlay-src "$repo_root" \
     --overlay-src "$trusted_npm_overlay" \
@@ -242,20 +258,14 @@ run_trusted_checks() {
 run_untrusted_checks() {
   local stdout_file="$1" stderr_file="$2"
   local bwrap_bin
-  bwrap_bin="$(command -v bwrap || true)"
-  if [[ "$bwrap_bin" != "/usr/bin/bwrap" ]]; then
+  if ! bwrap_bin="$(resolve_bwrap_binary)"; then
     : >"$stdout_file"
     printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >"$stderr_file"
     return 1
   fi
   run_bounded_advisory "$stdout_file" "$stderr_file" 30000 \
     timeout --kill-after=10s 1800 "$bwrap_bin" \
-    --die-with-parent \
-    --ro-bind / / \
-    --dev /dev \
-    --proc /proc \
-    --unshare-pid \
-    --unshare-net \
+    "${bwrap_isolation_flags[@]}" \
     --ro-bind "$repo_root" "$repo_root" \
     --tmpfs /home/node/.codex \
     --tmpfs /tmp \
@@ -344,10 +354,8 @@ from pathlib import Path
 input_file, max_bytes = sys.argv[1:]
 content = Path(input_file).read_bytes().decode("utf-8", errors="replace").encode("utf-8")
 
-# 信頼できるチェック用スクリプトが出力した結果も、本文は信頼できないデータとして扱う。
-content = content.replace(
-    b"</untrusted-check-results>", b"<\\/untrusted-check-results>"
-)
+# この出力は常にrender_promptの{{CHECKS}}経由でテンプレートへ埋め込まれ、
+# そこでuntrustedタグの終了マーカーがエスケープされるため、ここでは行わない。
 def render(block):
     longest_backtick_run = max((len(run) for run in re.findall(rb"`+", block)), default=0)
     fence = b"`" * max(3, longest_backtick_run + 1)
@@ -431,30 +439,22 @@ collect_checks_and_diff() {
   } >"$run_dir/checks.md"
 
   stage_implementation_changes
-  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff"
+  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . "${agent_run_exclude_pathspec[@]}" >"$run_dir/implementation.diff"
   test -s "$run_dir/implementation.diff"
 }
 
 implementation_review_with_fix() {
   local reviewer="$1" label review_template review_prompt review_file review_snapshot
   case "$reviewer" in
-    claude)
-      label="Claude"
-      review_template=.github/agent-prompts/claude-implementation-review.md
-      review_prompt="$run_dir/claude-review-prompt.md"
-      review_file="$run_dir/claude-review.md"
-      ;;
-    codex)
-      label="Codex"
-      review_template=.github/agent-prompts/codex-implementation-review.md
-      review_prompt="$run_dir/codex-review-prompt.md"
-      review_file="$run_dir/codex-review.md"
-      ;;
+    claude) label="Claude"; review_template=.github/agent-prompts/claude-implementation-review.md ;;
+    codex) label="Codex"; review_template=.github/agent-prompts/codex-implementation-review.md ;;
     *)
       printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
       return 2
       ;;
   esac
+  review_prompt="$run_dir/$reviewer-review-prompt.md"
+  review_file="$run_dir/$reviewer-review.md"
 
   phase="$label implementation review"
   render_prompt "$review_template" "$review_prompt" \
@@ -539,7 +539,7 @@ verify_commit_phase() {
   local head_before="$1" head_after subject commit_count parent
 
   git diff --no-ext-diff --binary "$trusted_default_sha" -- \
-    . ':!.agent-run' ':!.agent-input' >"$run_dir/commit-phase.diff"
+    . "${agent_run_exclude_pathspec[@]}" >"$run_dir/commit-phase.diff"
   if ! cmp -s "$run_dir/implementation.diff" "$run_dir/commit-phase.diff"; then
     printf 'The commit phase changed the reviewed implementation diff.\n' >&2
     false
@@ -556,7 +556,7 @@ verify_commit_phase() {
   parent="$(git rev-parse "$head_after^")"
   if [[ "$commit_count" == 1 ]] &&
     [[ "$parent" == "$head_before" ]] &&
-    [[ -z "$(git status --porcelain -- . ':!.agent-run' ':!.agent-input')" ]] &&
+    [[ -z "$(git status --porcelain -- . "${agent_run_exclude_pathspec[@]}")" ]] &&
     [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]; then
     return 0
   fi
@@ -662,8 +662,8 @@ render_prompt .github/agent-prompts/codex-implement.md "$run_dir/implementation-
   "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md"
 run_logged "$run_dir/implementation.md" "$run_dir/implementation.err" \
   codex exec --sandbox workspace-write -C "$repo_root" - <"$run_dir/implementation-prompt.md"
-implementation_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
-if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input'; then
+implementation_status="$(git status --porcelain=v1 --untracked-files=all -- . "${agent_run_exclude_pathspec[@]}")"
+if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" -- . "${agent_run_exclude_pathspec[@]}"; then
   echo "No implementation changes exist relative to the trusted default." >"$run_dir/current.log"
   false
 fi

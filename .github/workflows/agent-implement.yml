@@ -19,19 +19,16 @@ jobs:
     if: github.event.label.name == 'agent'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    env:
+      AGENT_OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+      AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
     steps:
       - name: Create GitHub App installation token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: ./.github/actions/create-repo-app-token
         with:
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-          permission-metadata: read
 
       - name: Check out the default branch
         uses: actions/checkout@v4
@@ -40,35 +37,29 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Stage result publisher
-        run: cp .github/scripts/publish-agent-results.sh "$RUNNER_TEMP/publish-agent-results.sh"
-
-      - name: Stage trusted agent runner
-        run: cp .github/scripts/agent-implement.sh "$RUNNER_TEMP/agent-implement.sh"
-
-      - name: Stage AppArmor sandbox configuration
+      - name: Stage trusted scripts
         run: |
-          cp .github/apparmor/agent-kit-sandbox "$RUNNER_TEMP/agent-kit-sandbox.apparmor"
-          cp .github/scripts/prepare-agent-sandbox.sh "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+          cp .github/scripts/publish-agent-results.sh "$RUNNER_TEMP/publish-agent-results.sh"
+          cp .github/scripts/agent-implement.sh "$RUNNER_TEMP/agent-implement.sh"
 
       - name: Show AWS OIDC trust claims
         env:
-          OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+          OIDC_AUDIENCE: ${{ env.AGENT_OIDC_AUDIENCE }}
         run: .github/scripts/print-oidc-claims.sh
 
+      - name: Install Dev Container CLI
+        run: npm install --global @devcontainers/cli
+
       - name: Prepare the enforced AppArmor profile
-        run: |
-          set -euo pipefail
-          npm install --global @devcontainers/cli
-          bash "$RUNNER_TEMP/prepare-agent-sandbox.sh"
+        uses: ./.github/actions/prepare-agent-sandbox
 
       - name: Authenticate to AWS with OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AGENT_AWS_REGION }}
-          audience: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
-          role-session-name: agent-${{ github.run_id }}
+          audience: ${{ env.AGENT_OIDC_AUDIENCE }}
+          role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
       - name: Restore Codex subscription credentials
         id: restore-auth
@@ -178,16 +169,10 @@ jobs:
         if: always()
         continue-on-error: true
         id: publisher-app-token
-        uses: actions/create-github-app-token@v2
+        uses: ./.github/actions/create-repo-app-token
         with:
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-          permission-metadata: read
 
       - name: Publish results with the GitHub App
         if: always()
@@ -218,8 +203,8 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AGENT_AWS_REGION }}
-          audience: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
-          role-session-name: agent-${{ github.run_id }}
+          audience: ${{ env.AGENT_OIDC_AUDIENCE }}
+          role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
       - name: Persist updated Codex credentials
         if: always() && steps.read-updated-auth.outcome == 'success' && steps.refresh-aws.outcome == 'success'

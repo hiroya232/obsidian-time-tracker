@@ -62,9 +62,14 @@ if [[ "$actual_branch" != "$branch" ]]; then
   exit 1
 fi
 
-existing_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all --json number,state --jq '.[0].number // empty')"
+existing_pr=""
+pr_state=""
+pr_list_line="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all \
+  --json number,state --jq '.[0] | select(.) | [.number, .state] | @tsv')"
+if [[ -n "$pr_list_line" ]]; then
+  IFS=$'\t' read -r existing_pr pr_state <<<"$pr_list_line"
+fi
 if [[ -n "$existing_pr" ]]; then
-  pr_state="$(gh pr view "$existing_pr" --repo "$GITHUB_REPOSITORY" --json state --jq .state)"
   if [[ "$pr_state" == MERGED ]]; then
     mkdir -p "$run_dir"
     printf 'A pull request for `%s` is already merged; no commit or push was performed.\n' "$branch" >"$run_dir/failure.md"
@@ -295,7 +300,7 @@ if [[ -n "$existing_pr" ]]; then
   gh pr edit "$existing_pr" --repo "$GITHUB_REPOSITORY" \
     --title "$pr_title" \
     --body-file "$RUNNER_TEMP/agent-pr.md"
-  pr_url="$(gh pr view "$existing_pr" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+  pr_url="$github_server_url/$GITHUB_REPOSITORY/pull/$existing_pr"
   pr_number="$existing_pr"
 else
   pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
