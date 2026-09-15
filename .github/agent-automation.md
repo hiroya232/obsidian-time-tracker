@@ -9,7 +9,6 @@ Create an `agent` issue label and install a dedicated GitHub App with repository
 - Contents: Read & Write  
 - Issues: Read & Write  
 - Pull requests: Read & Write  
-- Workflows: Read & Write, used only by the publishing token so implemented workflow changes can be pushed  
 - Metadata: Read  
 
 The workflow still creates its write-capable tokens with `repositories: ${{ github.event.repository.name }}`, so issue, branch, and PR updates are limited to the repository that started the run. Its separate read-only DevContainer token uses the App installation's selected repositories, solely for lifecycle commands and APM dependency retrieval.
