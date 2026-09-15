@@ -108,12 +108,12 @@ source = Path(agent_path).read_text(encoding="utf-8") if Path(agent_path).is_fil
 def unfenced_lines(text):
     fence = None
     for line in text.splitlines(keepends=True):
-        fence_match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if fence_match:
-            marker = fence_match.group(1)
+            marker, suffix = fence_match.groups()
             if fence is None:
                 fence = (marker[0], len(marker))
-            elif marker[0] == fence[0] and len(marker) >= fence[1]:
+            elif marker[0] == fence[0] and len(marker) >= fence[1] and not suffix.strip():
                 fence = None
             yield line, False
             continue
@@ -136,40 +136,41 @@ def has_valid_review_notes(text):
         if is_unfenced
     )
 
-sections = find_sections(source)
-notes_section = next(
-    ((index, section) for index, section in enumerate(sections) if section[2] == "要確認項目"),
-    None,
-)
-if notes_section is None:
+def split_body_and_notes(text):
+    sections = find_sections(text)
+    body_sections = []
+    notes = ""
+    for index, section in enumerate(sections):
+        start, end, title = section
+        next_start = sections[index + 1][0] if index + 1 < len(sections) else len(text)
+        content = text[end:next_start]
+        if title == "関連":
+            continue
+        if title == "要確認項目":
+            notes = content.strip()
+            continue
+        body_sections.append(text[start:next_start].strip())
+    return "\n\n".join(section for section in body_sections if section), notes
+
+def has_usable_review_notes(text):
+    sections = find_sections(text)
+    notes_section = next(
+        ((index, section) for index, section in enumerate(sections) if section[2] == "要確認項目"),
+        None,
+    )
+    if notes_section is None:
+        return False
+    notes_index, (_, notes_end, _) = notes_section
+    notes_start = sections[notes_index + 1][0] if notes_index + 1 < len(sections) else len(text)
+    return notes_index == len(sections) - 1 and has_valid_review_notes(text[notes_end:notes_start].strip())
+
+if not has_usable_review_notes(source):
     print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
     source = fallback
-    sections = find_sections(source)
-else:
-    notes_index, (_, notes_end, _) = notes_section
-    notes_start = sections[notes_index + 1][0] if notes_index + 1 < len(sections) else len(source)
-    notes = source[notes_end:notes_start].strip()
-    if notes_index != len(sections) - 1 or not has_valid_review_notes(notes):
-        print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
-        source = fallback
-        sections = find_sections(source)
-body_sections = []
-notes = ""
-for index, section in enumerate(sections):
-    start, end, title = section
-    next_start = sections[index + 1][0] if index + 1 < len(sections) else len(source)
-    content = source[end:next_start]
-    if title == "関連":
-        continue
-    if title == "要確認項目":
-        notes = content.strip()
-        continue
-    body_sections.append(source[start:next_start].strip())
-body = "\n\n".join(section for section in body_sections if section)
+body, notes = split_body_and_notes(source)
 if not re.search(r"^## 概要\s*$", body, re.MULTILINE):
     print("Warning: the pull request description was unusable; using the fallback body.", file=sys.stderr)
-    body = fallback
-    notes = ""
+    body, _ = split_body_and_notes(fallback)
 if notes.strip() in ("", "- なし"):
     notes = ""
 
@@ -188,11 +189,34 @@ def limit_text(text, limit):
     if len(data) <= limit:
         return text
     notice = "\n\n[Output truncated; full output remains in workflow artifacts.]\n"
-    fence = "\n```"
-    available = max(0, limit - len(notice.encode("utf-8")) - len(fence.encode("utf-8")))
+    available = max(0, limit - len(notice.encode("utf-8")))
     shortened = data[:available].decode("utf-8", errors="ignore")
-    if shortened.count("```") % 2:
-        shortened += fence
+    active_fence = None
+    for line in shortened.splitlines():
+        fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if not fence_match:
+            continue
+        marker, suffix = fence_match.groups()
+        if active_fence is None:
+            active_fence = marker
+        elif marker[0] == active_fence[0] and len(marker) >= len(active_fence) and not suffix.strip():
+            active_fence = None
+    if active_fence is not None:
+        closing_fence = "\n" + active_fence
+        available = max(0, limit - len(notice.encode("utf-8")) - len(closing_fence.encode("utf-8")))
+        shortened = data[:available].decode("utf-8", errors="ignore")
+        active_fence = None
+        for line in shortened.splitlines():
+            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if not fence_match:
+                continue
+            marker, suffix = fence_match.groups()
+            if active_fence is None:
+                active_fence = marker
+            elif marker[0] == active_fence[0] and len(marker) >= len(active_fence) and not suffix.strip():
+                active_fence = None
+        if active_fence is not None:
+            shortened += "\n" + active_fence
     return shortened + notice
 
 body = limit_text(sanitize(body).strip() + "\n", body_limit)

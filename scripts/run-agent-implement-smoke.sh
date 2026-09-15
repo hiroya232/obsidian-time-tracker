@@ -824,6 +824,13 @@ else
 fi
 
 publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
+checks_source="$REPO_ROOT/.github/scripts/run-agent-checks.sh"
+if grep -Fq 'AGENT_PUBLISH_SOURCE="$EXECUTION_ROOT/.github/scripts/publish-agent-results.sh"' "$checks_source"; then
+  pass "trusted checks は候補 publisher を smoke test へ渡す"
+else
+  fail "trusted checks は候補 publisher を smoke test へ渡す"
+fi
+
 if awk '
   /^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/ { failure_branch = NR }
   failure_branch && !failure_exit && /^  exit 0$/ { failure_exit = NR }
@@ -1021,6 +1028,57 @@ else
   else
     fail "Claude本文が無い場合は安全な本文とコメントへフォールバックする"
   fi
+
+  missing_overview_root="$tmpdir/publish-missing-overview"
+  missing_overview_body="$tmpdir/pr-missing-overview.md"
+  missing_overview_notes="$tmpdir/pr-missing-overview-notes.md"
+  missing_overview_comment="$tmpdir/pr-missing-overview-comment.md"
+  mkdir -p "$missing_overview_root/.agent-run"
+  printf '%s\n' \
+    '## 変更内容' \
+    '' \
+    '概要がありません。' \
+    '' \
+    '## 要確認項目' \
+    '' \
+    '- 元の要確認項目です。' >"$missing_overview_root/.agent-run/pr-body.md"
+  run_dir="$missing_overview_root/.agent-run"
+  if render_pr_body "$missing_overview_body" "$missing_overview_notes" &&
+     render_review_comment "$missing_overview_notes" "$missing_overview_comment" &&
+     grep -Fq '## 概要' "$missing_overview_body" &&
+     ! grep -Fq '## 要確認項目' "$missing_overview_body" &&
+     grep -Fq -- '- 元の要確認項目です。' "$missing_overview_comment"; then
+    pass "概要がないClaude本文は安全な本文と元の要確認項目を保持する"
+  else
+    fail "概要がないClaude本文は安全な本文と元の要確認項目を保持する"
+  fi
+
+  for fence_marker in '````' '~~~~'; do
+    fence_input="$tmpdir/pr-fence-${fence_marker:0:1}.md"
+    fence_body="$tmpdir/pr-fence-${fence_marker:0:1}-body.md"
+    fence_notes="$tmpdir/pr-fence-${fence_marker:0:1}-notes.md"
+    {
+      printf '## 概要\n\n%s\n' "$fence_marker"
+      printf '  %snot-a-closing-fence\n' "$fence_marker"
+      head -c 21000 </dev/zero | tr '\0' x
+      printf '\n%s\n\n## 要確認項目\n\n- 手動確認が必要です。\n' "$fence_marker"
+    } >"$fence_input"
+    if compose_agent_body "$fence_input" "$fence_body" "$fence_notes" &&
+       grep -Fq "$fence_marker"$'\n\n[Output truncated; full output remains in workflow artifacts.]' "$fence_body" &&
+       awk -v marker="$fence_marker" '
+         $0 == marker { fenced = !fenced; next }
+         $0 == "[Output truncated; full output remains in workflow artifacts.]" {
+           notice_found = 1
+           notice_outside_fence = !fenced
+         }
+         END { exit !(notice_found && notice_outside_fence) }
+       ' "$fence_body" &&
+       grep -Fq -- '- 手動確認が必要です。' "$fence_notes"; then
+      pass "${fence_marker} の非空白接尾辞を閉じfenceと誤認せず、noticeをfence外に置く"
+    else
+      fail "${fence_marker} の非空白接尾辞を閉じfenceと誤認せず、noticeをfence外に置く"
+    fi
+  done
 fi
 
 echo

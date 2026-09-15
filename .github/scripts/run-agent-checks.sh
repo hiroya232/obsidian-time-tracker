@@ -52,5 +52,6 @@ if [[ -f "$smoke_script" ]]; then
   echo "==> agent automation smoke test"
   AGENT_RUNNER_SOURCE="$EXECUTION_ROOT/.github/scripts/agent-implement.sh" \
     AGENT_WORKFLOW_SOURCE="$EXECUTION_ROOT/.github/workflows/agent-implement.yml" \
+    AGENT_PUBLISH_SOURCE="$EXECUTION_ROOT/.github/scripts/publish-agent-results.sh" \
     bash "$smoke_script"
 fi
