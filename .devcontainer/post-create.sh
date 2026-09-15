@@ -43,5 +43,7 @@ APM依存のセットアップに失敗しました。復旧: gh auth login && a
 MSG
 fi
 
+bash .devcontainer/migrate-codex-standalone.sh "${FAILURE_LOG}"
+
 [ -s "${FAILURE_LOG}" ] || rm -f "${FAILURE_LOG}"
 exit 0
