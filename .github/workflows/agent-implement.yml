@@ -15,8 +15,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  implement:
+  preflight:
     if: github.event.label.name == 'agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      proceed: ${{ steps.guard.outputs.proceed }}
+    steps:
+      - name: Create GitHub App installation token for preflight
+        id: preflight-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+          permission-pull-requests: read
+          permission-metadata: read
+
+      - name: Stop completed or duplicate issue runs
+        id: guard
+        env:
+          GH_TOKEN: ${{ steps.preflight-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
+        run: |
+          set -uo pipefail
+          if ! issue_state="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq '.state')"; then
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。Issue の状態確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+            exit 0
+          fi
+          if [[ "$issue_state" != "OPEN" ]]; then
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          branch="agent/issue-$ISSUE_NUMBER"
+          if ! merged_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state merged --json number --jq '.[0].number // empty')"; then
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。既存 PR の確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+            exit 0
+          fi
+          if [[ -z "$merged_pr" ]]; then
+            echo "proceed=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "proceed=false" >>"$GITHUB_OUTPUT"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --body "@$AGENT_MENTION_USER ワークフローを停止しました。\`$branch\` の PR #$merged_pr は既にマージ済みです。追加作業は新しい Issue を作成してください。"
+          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label agent || true
+
+  implement:
+    needs: preflight
+    if: needs.preflight.outputs.proceed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
@@ -133,6 +187,8 @@ jobs:
           branch="agent/issue-$ISSUE_NUMBER"
           default_branch="$DEFAULT_BRANCH"
           gh auth setup-git
+          git config user.name "agent-implement[bot]"
+          git config user.email "agent-implement[bot]@users.noreply.github.com"
           git restore --source=HEAD --staged --worktree -- .
           git fetch origin "$default_branch"
           trusted_default_sha="$(git rev-parse "origin/$default_branch")"
@@ -187,6 +243,7 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
           permission-metadata: read
+          permission-workflows: write
 
       - name: Publish results with the GitHub App
         if: always()

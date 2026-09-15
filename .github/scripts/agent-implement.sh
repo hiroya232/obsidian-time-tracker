@@ -14,6 +14,10 @@ run_dir="$repo_root/.agent-run"
 rm -rf -- "$run_dir"
 phase="initialization"
 failure_reason=""
+run_start_time=$SECONDS
+claude_timeout="${AGENT_CLAUDE_TIMEOUT:-1200}"
+codex_timeout="${AGENT_CODEX_TIMEOUT:-1800}"
+deadline_seconds="${AGENT_DEADLINE_SECONDS:-12600}"
 
 on_error() {
   local status=$?
@@ -21,7 +25,14 @@ on_error() {
   mkdir -p "$run_dir"
   printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
     "$phase" "$status" >"$run_dir/failure.md"
+  if [[ "$status" == 124 || "$status" == 137 ]]; then
+    failure_reason="${failure_reason:-}${failure_reason:+ }The phase exceeded its time limit (${claude_timeout}s for Claude, ${codex_timeout}s for Codex)."
+  fi
   [[ -n "$failure_reason" ]] && printf '\n%s\n' "$failure_reason" >>"$run_dir/failure.md"
+  if [[ -z "$failure_reason" && -s "$run_dir/current.log" ]]; then
+    printf '\nStandard output:\n\n' >>"$run_dir/failure.md"
+    render_fenced_text "$run_dir/current.log" 3000 >>"$run_dir/failure.md"
+  fi
   materialize_run_artifacts
   # 行頭の (::) と旧形式のインライン (##[) のActionsコマンドを無害化する。
   {
@@ -53,6 +64,26 @@ materialize_run_artifacts() {
   rm -rf -- "$publish_run_dir"
   mkdir -p "$publish_run_dir"
   cp -a "$run_dir/." "$publish_run_dir/"
+}
+
+stop_run() {
+  local reason="$1" report="${2:-}"
+  {
+    printf 'The automated implementation stopped during **%s** without publishing.\n\n%s\n' "$phase" "$reason"
+    if [[ -n "$report" && -s "$report" ]]; then
+      printf '\nAgent report:\n\n'
+      render_fenced_text "$report" 30000
+    fi
+  } >"$run_dir/stopped.md"
+  materialize_run_artifacts
+  exit 0
+}
+
+check_deadline() {
+  local phase_timeout="${1:-0}"
+  if (( SECONDS - run_start_time + phase_timeout > deadline_seconds )); then
+    stop_run 'The run stopped before exceeding the workflow time budget. Re-run by re-applying the `agent` label if this was unexpected.' ''
+  fi
 }
 
 trap on_error ERR
@@ -237,6 +268,7 @@ run_trusted_checks() {
     printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >&2
     return 1
   fi
+  check_deadline 1800
   timeout --kill-after=10s 1800 "$bwrap_bin" \
     "${bwrap_isolation_flags[@]}" \
     --ro-bind "$trusted_checks_root" "$trusted_checks_root" \
@@ -387,16 +419,25 @@ run_reviewer() {
   local reviewer="$1" prompt="$2"
   case "$reviewer" in
     claude)
-      env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$prompt"
+      check_deadline "$claude_timeout"
+      run_claude_readonly <"$prompt"
       ;;
     codex)
-      codex exec --sandbox read-only -C "$repo_root" - <"$prompt"
+      check_deadline "$codex_timeout"
+      timeout --kill-after=30s "$codex_timeout" codex exec --sandbox read-only -C "$repo_root" - <"$prompt"
       ;;
     *)
       printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
       return 2
       ;;
   esac
+}
+
+run_claude_readonly() {
+  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" timeout --kill-after=30s "$claude_timeout" \
+    claude -p --output-format text \
+    --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git show:*),Bash(rtk git status:*)' \
+    --disallowedTools 'Edit,Write,NotebookEdit,Agent,Skill,WebFetch,WebSearch,EnterPlanMode,ExitPlanMode'
 }
 
 stage_implementation_changes() {
@@ -477,8 +518,9 @@ implementation_review_with_fix() {
   local fix_prompt="$run_dir/$reviewer-fix-prompt.md"
   render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "REVIEW=$review_snapshot"
+  check_deadline "$codex_timeout"
   run_logged "$run_dir/$reviewer-fix.md" "$run_dir/$reviewer-fix.err" \
-    codex exec --sandbox workspace-write -C "$repo_root" - <"$fix_prompt"
+    timeout --kill-after=30s "$codex_timeout" codex exec --sandbox workspace-write -C "$repo_root" - <"$fix_prompt"
 
   collect_checks_and_diff " after the $label review fix"
 
@@ -618,7 +660,7 @@ run_claude_commit() (
   export GIT_CONFIG_COUNT=1
   export GIT_CONFIG_KEY_0=core.hooksPath
   export GIT_CONFIG_VALUE_0=/dev/null
-  CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude "$@"
+  CLAUDE_CODE_OAUTH_TOKEN="$claude_token" timeout --kill-after=30s "$claude_timeout" claude "$@"
 )
 
 test -s "$run_dir/issue.md"
@@ -633,15 +675,17 @@ run_logged "$run_dir/sandbox-workspace-write.log" "$run_dir/sandbox-workspace-wr
 
 phase="Claude implementation planning"
 render_prompt .github/agent-prompts/claude-plan.md "$run_dir/plan-prompt.md" "ISSUE=$run_dir/issue.md"
+check_deadline "$claude_timeout"
 run_logged "$run_dir/plan.md" "$run_dir/plan.err" \
-  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/plan-prompt.md"
+  run_claude_readonly <"$run_dir/plan-prompt.md"
 test -s "$run_dir/plan.md"
 
 phase="Codex plan review"
 render_prompt .github/agent-prompts/codex-plan-review.md "$run_dir/plan-review-prompt.md" \
   "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md"
+check_deadline "$codex_timeout"
 run_logged "$run_dir/plan-review.md" "$run_dir/plan-review.err" \
-  codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/plan-review-prompt.md"
+  timeout --kill-after=30s "$codex_timeout" codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/plan-review-prompt.md"
 if ! require_verdict PASS "$run_dir/plan-review.md"; then
   require_verdict REVISE "$run_dir/plan-review.md" || reject_invalid_verdict "$run_dir/plan-review.md" "PASS or REVISE"
 fi
@@ -652,20 +696,24 @@ else
   phase="Claude final planning"
   render_prompt .github/agent-prompts/claude-final-plan.md "$run_dir/final-plan-prompt.md" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md" "REVIEW=$run_dir/plan-review.md"
+  check_deadline "$claude_timeout"
   run_logged "$run_dir/final-plan.md" "$run_dir/final-plan.err" \
-    env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/final-plan-prompt.md"
+    run_claude_readonly <"$run_dir/final-plan-prompt.md"
   test -s "$run_dir/final-plan.md"
 fi
 
 phase="Codex implementation"
 render_prompt .github/agent-prompts/codex-implement.md "$run_dir/implementation-prompt.md" \
   "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md"
+check_deadline "$codex_timeout"
 run_logged "$run_dir/implementation.md" "$run_dir/implementation.err" \
-  codex exec --sandbox workspace-write -C "$repo_root" - <"$run_dir/implementation-prompt.md"
+  timeout --kill-after=30s "$codex_timeout" codex exec --sandbox workspace-write -C "$repo_root" - <"$run_dir/implementation-prompt.md"
 implementation_status="$(git status --porcelain=v1 --untracked-files=all -- . "${agent_run_exclude_pathspec[@]}")"
 if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" -- . "${agent_run_exclude_pathspec[@]}"; then
-  echo "No implementation changes exist relative to the trusted default." >"$run_dir/current.log"
-  false
+  if require_verdict UNCHANGED "$run_dir/implementation.md"; then
+    stop_run 'Codex reported that the issue is already implemented; no changes were made relative to the trusted default.' "$run_dir/implementation.md"
+  fi
+  stop_run 'No implementation changes exist relative to the trusted default, though Codex did not report `VERDICT: UNCHANGED`. Review the report below; if this is unexpected, provide more specific instructions on the issue.' "$run_dir/implementation.md"
 fi
 
 collect_checks_and_diff
@@ -684,8 +732,9 @@ render_prompt .github/agent-prompts/claude-pr-body.md "$run_dir/pr-body-prompt.m
   "DIFF=$run_dir/implementation.diff" "IMPLEMENTATION=$run_dir/implementation.md" \
   "CHECKS=$run_dir/checks.md" "CLAUDE_REVIEW=$run_dir/claude-review.md" \
   "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds.md"
+check_deadline "$claude_timeout"
 if ! run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \
-  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" claude -p --permission-mode plan --output-format text <"$run_dir/pr-body-prompt.md" ||
+  run_claude_readonly <"$run_dir/pr-body-prompt.md" ||
   ! is_usable_pr_body "$run_dir/pr-body.md"; then
   printf 'Warning: the pull request description phase did not produce a usable body; the publisher will use the fallback.\n' >&2
 fi
@@ -697,9 +746,10 @@ printf '%s\n' "$ISSUE_NUMBER" >"$run_dir/issue-number.txt"
 render_prompt .github/agent-prompts/claude-commit.md "$run_dir/commit-prompt.md" \
   "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"
 head_before="$(git rev-parse HEAD)"
+check_deadline "$claude_timeout"
 if ! run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
   run_claude_commit -p --output-format text \
-    --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*)' \
+    --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(rtk git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git add:*),Bash(rtk git commit:*)' \
     --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch' \
     <"$run_dir/commit-prompt.md"; then
   printf 'Warning: the commit phase failed; the publisher will commit with the fallback message.\n' >&2

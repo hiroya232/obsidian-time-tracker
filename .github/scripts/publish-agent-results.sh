@@ -54,6 +54,12 @@ if [[ "$AGENT_RESULT" != success ]]; then
   exit 0
 fi
 
+if [[ -s "$run_dir/stopped.md" ]]; then
+  printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$run_dir/stopped.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
+  exit 0
+fi
+
 : "${TRUSTED_DEFAULT_SHA:?}"
 
 actual_branch="$(git branch --show-current)"

@@ -108,6 +108,10 @@ printf 'VERDICT: FAIL\n' >"$tmpdir/fail"
 check_failure "期待外の verdict を拒否する" PASS "$tmpdir/fail"
 check_success "整形された FAIL を FAIL として受け入れる" FAIL "$tmpdir/fail"
 
+printf 'Already implemented.\n\nVERDICT: UNCHANGED\n' >"$tmpdir/unchanged"
+check_success "UNCHANGED を明示的な no-op verdict として受け入れる" UNCHANGED "$tmpdir/unchanged"
+check_failure "UNCHANGED を PASS として受け入れない" PASS "$tmpdir/unchanged"
+
 printf 'one\ntwo\nthree\nfour\nfive\nsix\nVERDICT: PASS\n' >"$tmpdir/long-summary-then-pass"
 check_success "5行を超える要約の後も末尾の PASS を受け入れる" PASS "$tmpdir/long-summary-then-pass"
 
@@ -275,15 +279,21 @@ else
        printf 'printf %%s "$CLAUDE_CODE_OAUTH_TOKEN" > %q\n' "$hook_token_file"
      } >"$hook_fixture/.git/hooks/pre-commit" &&
      chmod +x "$hook_fixture/.git/hooks/pre-commit"; then
-    claude() { git -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix: smoke'; }
+    claude_bin_dir="$tmpdir/claude-bin"
+    mkdir -p "$claude_bin_dir"
+    printf '%s\n' \
+      '#!/usr/bin/env bash' \
+      'git -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm "fix: smoke"' \
+      >"$claude_bin_dir/claude"
+    chmod +x "$claude_bin_dir/claude"
     claude_token='smoke-oauth-token'
-    if run_in_fixture_repo "$hook_fixture" run_claude_commit -p --output-format text &&
+    claude_timeout=1200
+    if PATH="$claude_bin_dir:$PATH" run_in_fixture_repo "$hook_fixture" run_claude_commit -p --output-format text &&
        [[ ! -e "$hook_token_file" ]]; then
       pass "Claude commit はOAuth tokenを継承するGit hookを実行しない"
     else
       fail "Claude commit はOAuth tokenを継承するGit hookを実行しない"
     fi
-    unset -f claude
   else
     fail "hook隔離検証用の fixture リポジトリを作成できない"
   fi
@@ -516,10 +526,71 @@ workspace_write_count="$(grep -Fc 'codex exec --sandbox workspace-write' "$agent
 run_reviewer_definition="$(sed -n '/^run_reviewer() {$/,/^}$/p' "$agent_implement_source")"
 if [[ "$workspace_write_count" -eq 2 && -n "$run_reviewer_definition" &&
       "$run_reviewer_definition" == *'--sandbox read-only'* &&
-      "$run_reviewer_definition" == *'--permission-mode plan'* ]]; then
+      "$run_reviewer_definition" == *'run_claude_readonly'* ]]; then
   pass "Codex の実装・修正は workspace-write、レビューは read-only"
 else
   fail "Codex の実装・修正は workspace-write、レビューは read-only"
+fi
+
+run_claude_readonly_definition="$(sed -n '/^run_claude_readonly() {$/,/^}$/p' "$agent_implement_source")"
+commit_allowed_tools="$(sed -n '/run_claude_commit -p --output-format text/,/--disallowedTools/p' "$agent_implement_source")"
+if ! grep -Fq -- '--permission-mode plan' "$agent_implement_source" &&
+   [[ "$run_claude_readonly_definition" == *'--disallowedTools'* &&
+      "$run_claude_readonly_definition" == *'Edit,Write'* &&
+      "$run_claude_readonly_definition" == *'Bash(rtk git diff:*)'* &&
+      "$run_claude_readonly_definition" == *'Bash(rtk git log:*)'* ]] &&
+   [[ "$commit_allowed_tools" == *'Bash(rtk git add:*)'* &&
+      "$commit_allowed_tools" == *'Bash(rtk git commit:*)'* ]]; then
+  pass "Claude の読み取り専用・commit 権限に rtk 経由の Git を含める"
+else
+  fail "Claude の読み取り専用・commit 権限に rtk 経由の Git を含める"
+fi
+
+codex_call_count="$(grep -Fc 'codex exec' "$agent_implement_source" || true)"
+codex_timeout_count="$(grep -Fc 'timeout --kill-after=30s "$codex_timeout" codex exec' "$agent_implement_source" || true)"
+if [[ "$codex_call_count" -eq 4 && "$codex_timeout_count" -eq "$codex_call_count" ]] &&
+   grep -Fq 'deadline_seconds="${AGENT_DEADLINE_SECONDS:-12600}"' "$agent_implement_source" &&
+   grep -Fq 'check_deadline() {' "$agent_implement_source" &&
+   grep -Fq 'status" == 124 || "$status" == 137' "$agent_implement_source"; then
+  pass "AI 呼び出しを timeout と全体 deadline で制限する"
+else
+  fail "AI 呼び出しを timeout と全体 deadline で制限する"
+fi
+
+if grep -Fq 'require_verdict UNCHANGED "$run_dir/implementation.md"' "$agent_implement_source" &&
+   grep -Fq 'stop_run() {' "$agent_implement_source" &&
+   grep -Fq 'VERDICT: UNCHANGED' "$REPO_ROOT/.github/agent-prompts/codex-implement.md"; then
+  pass "無変更の実装は no-op として停止する"
+else
+  fail "無変更の実装は no-op として停止する"
+fi
+
+stop_run_definition="$(sed -n '/^stop_run() {$/,/^}$/p' "$agent_implement_source")"
+materialize_run_artifacts_definition="$(sed -n '/^materialize_run_artifacts() {$/,/^}$/p' "$agent_implement_source")"
+no_change_branch="$(sed -n '/^implementation_status=/,/^collect_checks_and_diff$/p' "$agent_implement_source")"
+if [[ -z "$stop_run_definition" || -z "$materialize_run_artifacts_definition" ]]; then
+  fail "no-op 停止関数を抽出できない"
+else
+  no_change_fixture="$tmpdir/no-change-stop"
+  (
+    set -euo pipefail
+    repo_root="$no_change_fixture"
+    run_dir="$no_change_fixture/trusted-run"
+    phase="Codex implementation"
+    mkdir -p "$run_dir"
+    eval "$materialize_run_artifacts_definition"
+    eval "$stop_run_definition"
+    stop_run 'No implementation changes exist relative to the trusted default.' ''
+    exit 1
+  )
+  if [[ -s "$no_change_fixture/.agent-run/stopped.md" &&
+        ! -e "$no_change_fixture/.agent-run/failure.md" ]] &&
+     grep -Fq 'without publishing' "$no_change_fixture/.agent-run/stopped.md" &&
+     [[ "$(grep -Fc 'stop_run ' <<<"$no_change_branch")" -eq 2 ]]; then
+    pass "無変更時は marker の有無を問わず成功扱いで停止する"
+  else
+    fail "無変更時は marker の有無を問わず成功扱いで停止する"
+  fi
 fi
 
 fix_template="$REPO_ROOT/.github/agent-prompts/codex-implementation-fix.md"
@@ -603,6 +674,27 @@ else
   fail "最大3回の checks 実行にジョブの timeout headroom を確保する"
 fi
 
+preflight_token_block="$(sed -n '/id: preflight-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
+publisher_token_block="$(sed -n '/id: publisher-app-token/,/^[[:space:]]*permission-workflows: write/p' "$workflow_source")"
+if grep -Fq 'needs: preflight' "$workflow_source" &&
+   grep -Fq "if: needs.preflight.outputs.proceed == 'true'" "$workflow_source" &&
+   grep -Eq 'gh issue view.*--json state' "$workflow_source" &&
+   grep -Fq -- '--state merged' "$workflow_source" &&
+   [[ "$preflight_token_block" == *'permission-issues: write'* &&
+      "$preflight_token_block" == *'permission-pull-requests: read'* ]] &&
+   [[ "$publisher_token_block" == *'permission-workflows: write'* ]] &&
+   [[ "$app_token_blocks" != *'permission-workflows: write'* ]]; then
+  pass "preflight はライブ状態を確認し、workflow 書き込み権限は publisher だけに与える"
+else
+  fail "preflight はライブ状態を確認し、workflow 書き込み権限は publisher だけに与える"
+fi
+
+if grep -A3 -F 'gh auth setup-git' "$workflow_source" | grep -Fq 'git config user.name "agent-implement[bot]"'; then
+  pass "rebase 前に Git identity を設定する"
+else
+  fail "rebase 前に Git identity を設定する"
+fi
+
 render_prompt_definition="$(sed -n '/^render_prompt() {$/,/^}$/p' "$agent_implement_source")"
 if [ -z "$render_prompt_definition" ]; then
   fail "render_prompt 関数を抽出できない"
@@ -680,14 +772,16 @@ fi
 publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
 if awk '
   /^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/ { failure_branch = NR }
-  failure_branch && /^  exit 0$/ { failure_exit = NR }
+  failure_branch && !failure_exit && /^  exit 0$/ { failure_exit = NR }
+  /^if \[\[ -s "\$run_dir\/stopped\.md" \]\]; then$/ { stopped_branch = NR }
+  stopped_branch && !stopped_exit && /^  exit 0$/ { stopped_exit = NR }
   /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { trusted_default = NR }
-  END { exit !(failure_branch && failure_exit && trusted_default &&
-               failure_branch < failure_exit && failure_exit < trusted_default) }
+  END { exit !(failure_branch && failure_exit && stopped_branch && stopped_exit && trusted_default &&
+               failure_branch < failure_exit && failure_exit < stopped_branch && stopped_branch < stopped_exit && stopped_exit < trusted_default) }
 ' "$publish_source"; then
-  pass "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
+  pass "失敗・no-op 結果はTRUSTED_DEFAULT_SHAなしでも停止コメントへ到達する"
 else
-  fail "失敗結果はTRUSTED_DEFAULT_SHAなしでもfailure commentへ到達する"
+  fail "失敗・no-op 結果はTRUSTED_DEFAULT_SHAなしでも停止コメントへ到達する"
 fi
 
 extract_failure_comment_branch() {
