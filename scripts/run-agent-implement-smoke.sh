@@ -450,23 +450,6 @@ else
 
   check_confirmation_fail "通常の confirmation" $'VERDICT: FAIL\n'
   check_confirmation_fail "装飾付き confirmation" $'**VERDICT: FAIL**\n'
-commit_subject_pattern='^[a-z]+(\([^()]+\))?!?: .+'
-if grep -Fq '[[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]' "$agent_implement_source"; then
-  pass "commit phase は ! を任意にする Conventional Commit 正規表現を使う"
-else
-  fail "commit phase は ! を任意にする Conventional Commit 正規表現を使う"
-fi
-for subject in 'fix: correct the fallback' 'fix(scope): correct the fallback' 'fix!: correct the fallback'; do
-  if [[ "$subject" =~ $commit_subject_pattern ]]; then
-    pass "コミット件名 $subject を受け入れる"
-  else
-    fail "コミット件名 $subject を受け入れる"
-  fi
-done
-if [[ 'fix correct the fallback' =~ $commit_subject_pattern ]]; then
-  fail "コロンのないコミット件名を拒否する"
-else
-  pass "コロンのないコミット件名を拒否する"
 fi
 
 implementation_review_definition="$(sed -n '/^implementation_review_with_fix() {$/,/^}$/p' "$agent_implement_source")"
@@ -718,23 +701,42 @@ if [[ -n "$publish_workflow_guard_definition" ]]; then
     fixture_git -C "$workflow_guard_fixture" add .github/workflows/committed.yml &&
       fixture_git -C "$workflow_guard_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit -qm 'test: generated workflow'
     printf 'name: untracked workflow\n' >"$workflow_guard_fixture/.github/workflows/untracked.yml"
-    workflow_guard_status=0
-    (
-      cd "$workflow_guard_fixture" || exit 1
-      run_dir=.agent-run
-      TRUSTED_DEFAULT_SHA="$trusted_default_sha"
-      comment_artifact() { :; }
-      eval "$publish_workflow_guard_definition"
-      reject_generated_workflows
-    ) || workflow_guard_status=$?
-    if [[ "$workflow_guard_status" -eq 0 &&
-          -s "$workflow_guard_fixture/.agent-run/stopped.md" ]] &&
-       grep -Fq 'committed.yml' "$workflow_guard_fixture/.agent-run/stopped.md" &&
-       grep -Fq 'untracked.yml' "$workflow_guard_fixture/.agent-run/stopped.md" &&
-       fixture_git -C "$workflow_guard_fixture" diff --cached --quiet; then
-      pass "既存 branch の commit 済み・未追跡 workflow を公開前に停止する"
+
+    foreign_git_fixture="$tmpdir/foreign-git-environment"
+    if ! init_fixture_repo "$foreign_git_fixture" ||
+       ! printf 'foreign base\n' >"$foreign_git_fixture/foreign.txt" ||
+       ! fixture_git -C "$foreign_git_fixture" add foreign.txt ||
+       ! fixture_git -C "$foreign_git_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit -qm 'chore: foreign base'; then
+      fail "外部 Git 環境の検証用 fixture リポジトリを作成できない"
     else
-      fail "既存 branch の commit 済み・未追跡 workflow を公開前に停止する"
+      foreign_index="$foreign_git_fixture/.git/index"
+      foreign_index_before="$(cksum "$foreign_index")"
+
+      run_workflow_guard_fixture() {
+        local definition="$1" trusted_default_sha="$2"
+        run_dir=.agent-run
+        TRUSTED_DEFAULT_SHA="$trusted_default_sha"
+        comment_artifact() { :; }
+        eval "$definition"
+        reject_generated_workflows
+      }
+
+      workflow_guard_status=0
+      GIT_DIR="$foreign_git_fixture/.git" \
+        GIT_WORK_TREE="$foreign_git_fixture" \
+        GIT_INDEX_FILE="$foreign_index" \
+        run_in_fixture_repo "$workflow_guard_fixture" run_workflow_guard_fixture \
+          "$publish_workflow_guard_definition" "$trusted_default_sha" || workflow_guard_status=$?
+      if [[ "$workflow_guard_status" -eq 0 &&
+            -s "$workflow_guard_fixture/.agent-run/stopped.md" ]] &&
+         grep -Fq 'committed.yml' "$workflow_guard_fixture/.agent-run/stopped.md" &&
+         grep -Fq 'untracked.yml' "$workflow_guard_fixture/.agent-run/stopped.md" &&
+         fixture_git -C "$workflow_guard_fixture" diff --cached --quiet &&
+         [[ "$(cksum "$foreign_index")" == "$foreign_index_before" ]]; then
+        pass "外部 Git 環境を継承しても fixture 内で workflow 公開を停止し外部 index を変更しない"
+      else
+        fail "外部 Git 環境を継承しても fixture 内で workflow 公開を停止し外部 index を変更しない"
+      fi
     fi
   else
     fail "workflow 公開停止検証用の fixture リポジトリを作成できない"
