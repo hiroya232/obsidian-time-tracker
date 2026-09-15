@@ -675,18 +675,70 @@ else
 fi
 
 preflight_token_block="$(sed -n '/id: preflight-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-publisher_token_block="$(sed -n '/id: publisher-app-token/,/^[[:space:]]*permission-workflows: write/p' "$workflow_source")"
+publisher_token_block="$(sed -n '/id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
 if grep -Fq 'needs: preflight' "$workflow_source" &&
    grep -Fq "if: needs.preflight.outputs.proceed == 'true'" "$workflow_source" &&
    grep -Eq 'gh issue view.*--json state' "$workflow_source" &&
    grep -Fq -- '--state merged' "$workflow_source" &&
    [[ "$preflight_token_block" == *'permission-issues: write'* &&
       "$preflight_token_block" == *'permission-pull-requests: read'* ]] &&
-   [[ "$publisher_token_block" == *'permission-workflows: write'* ]] &&
+   [[ "$publisher_token_block" != *'permission-workflows: write'* ]] &&
    [[ "$app_token_blocks" != *'permission-workflows: write'* ]]; then
-  pass "preflight はライブ状態を確認し、workflow 書き込み権限は publisher だけに与える"
+  pass "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
 else
-  fail "preflight はライブ状態を確認し、workflow 書き込み権限は publisher だけに与える"
+  fail "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
+fi
+
+publish_workflow_guard_definition="$(sed -n '/^reject_generated_workflows() {$/,/^}$/p' "$publish_source_for_staging")"
+if [[ "$publish_workflow_guard_definition" == *'git diff --name-only "$TRUSTED_DEFAULT_SHA" -- .github/workflows'* &&
+      "$publish_workflow_guard_definition" == *'git ls-files --others --exclude-standard -- .github/workflows'* &&
+      "$publish_workflow_guard_definition" == *'No commit or push was performed.'* ]] &&
+   awk '
+     /^git reset --quiet -- \.$/ { reset_line = NR }
+     /^reject_generated_workflows$/ { guard_line = NR }
+     /^git add -A$/ { add_line = NR }
+     /^git -c core\.hooksPath=\/dev\/null push / { push_line = NR }
+     END { exit !(reset_line && guard_line && add_line && push_line &&
+                  reset_line < guard_line && guard_line < add_line && add_line < push_line) }
+   ' "$publish_source_for_staging"; then
+  pass "生成された workflow は stage・push 前に検出して公開を停止する"
+else
+  fail "生成された workflow は stage・push 前に検出して公開を停止する"
+fi
+
+if [[ -n "$publish_workflow_guard_definition" ]]; then
+  workflow_guard_fixture="$tmpdir/publish-workflow-guard"
+  if init_fixture_repo "$workflow_guard_fixture" &&
+     printf 'trusted base\n' >"$workflow_guard_fixture/source.txt" &&
+     fixture_git -C "$workflow_guard_fixture" add source.txt &&
+     fixture_git -C "$workflow_guard_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit -qm 'chore: base'; then
+    trusted_default_sha="$(fixture_git -C "$workflow_guard_fixture" rev-parse HEAD)"
+    mkdir -p "$workflow_guard_fixture/.github/workflows"
+    printf 'name: committed workflow\n' >"$workflow_guard_fixture/.github/workflows/committed.yml"
+    fixture_git -C "$workflow_guard_fixture" add .github/workflows/committed.yml &&
+      fixture_git -C "$workflow_guard_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit -qm 'test: generated workflow'
+    printf 'name: untracked workflow\n' >"$workflow_guard_fixture/.github/workflows/untracked.yml"
+    workflow_guard_status=0
+    (
+      cd "$workflow_guard_fixture" || exit 1
+      run_dir=.agent-run
+      TRUSTED_DEFAULT_SHA="$trusted_default_sha"
+      comment_artifact() { :; }
+      eval "$publish_workflow_guard_definition"
+      reject_generated_workflows
+    ) || workflow_guard_status=$?
+    if [[ "$workflow_guard_status" -eq 0 &&
+          -s "$workflow_guard_fixture/.agent-run/stopped.md" ]] &&
+       grep -Fq 'committed.yml' "$workflow_guard_fixture/.agent-run/stopped.md" &&
+       grep -Fq 'untracked.yml' "$workflow_guard_fixture/.agent-run/stopped.md" &&
+       fixture_git -C "$workflow_guard_fixture" diff --cached --quiet; then
+      pass "既存 branch の commit 済み・未追跡 workflow を公開前に停止する"
+    else
+      fail "既存 branch の commit 済み・未追跡 workflow を公開前に停止する"
+    fi
+  else
+    fail "workflow 公開停止検証用の fixture リポジトリを作成できない"
+  fi
 fi
 
 if grep -A3 -F 'gh auth setup-git' "$workflow_source" | grep -Fq 'git config user.name "agent-implement[bot]"'; then

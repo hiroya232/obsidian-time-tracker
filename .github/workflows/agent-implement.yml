@@ -243,7 +243,6 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
           permission-metadata: read
-          permission-workflows: write
 
       - name: Publish results with the GitHub App
         if: always()

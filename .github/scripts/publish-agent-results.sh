@@ -285,10 +285,33 @@ render_pr_title "$RUNNER_TEMP/agent-pr-title.txt"
 pr_title="$(<"$RUNNER_TEMP/agent-pr-title.txt")"
 render_pr_body "$RUNNER_TEMP/agent-pr.md" "$RUNNER_TEMP/agent-pr-notes.md"
 
+reject_generated_workflows() {
+  local workflow_paths workflow_path
+  workflow_paths="$(
+    {
+      git diff --name-only "$TRUSTED_DEFAULT_SHA" -- .github/workflows
+      git ls-files --others --exclude-standard -- .github/workflows
+    } | LC_ALL=C sort -u
+  )"
+  [[ -z "$workflow_paths" ]] && return 0
+
+  mkdir -p "$run_dir"
+  {
+    printf 'Generated changes include GitHub Actions workflow files that are not published automatically:\n\n'
+    while IFS= read -r workflow_path; do
+      printf -- '- `%s`\n' "$workflow_path"
+    done <<<"$workflow_paths"
+    printf '\nNo commit or push was performed. Submit workflow changes through a manually reviewed pull request.\n'
+  } >"$run_dir/stopped.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
+  exit 0
+}
+
 git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"
 gh auth setup-git
 git reset --quiet -- .
+reject_generated_workflows
 # .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
 # 無視済みディレクトリを除外 pathspec で名指しすると Git が
 # 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。

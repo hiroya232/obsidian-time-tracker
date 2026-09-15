@@ -56,7 +56,7 @@ Apply the workflow and its companion `.github` files to every target repository'
 
 | Scope | Required setting | Verification |
 | --- | --- | --- |
-| GitHub App | Grant Workflows read/write, approve the updated permission for the App installation, verify the publishing token has it, then merge the workflow that requests `permission-workflows: write`. The publishing token alone receives this permission. | Create both an installation token limited to the triggering repository and the APM read-only token. |
+| GitHub App | Grant Issues and Pull requests read/write, Contents read/write, and Metadata read-only. The publishing token cannot update GitHub Actions workflow files; submit those changes through a manually reviewed pull request. | Create both an installation token limited to the triggering repository and the APM read-only token. |
 | Repository settings | Create the `agent` label; restrict who can apply it; configure branch protection to require PRs and `ci / checks`; keep automatic merge disabled; require CODEOWNERS review for `.github/workflows/**`. | Confirm an untrusted user cannot apply the label and the workflow cannot merge. |
 | Actions secrets | Add `ISSUE_IMPLEMENTER_APP_ID`, `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`, `AGENT_AUTH_AWS_ROLE_ARN`, `CODEX_AUTH_SECRET_NAME`, and `CLAUDE_CODE_OAUTH_TOKEN` to each repository. | Run `gh secret list --repo OWNER/REPO`. |
 | Actions variables | Add `AGENT_APM_APP_OWNER=hiroya232` and `AGENT_AWS_REGION` to each repository. Optionally set `AGENT_MENTION_USER` for PR review notifications. Set the APM owner only when this template is intentionally adapted for different private dependencies. | Run `gh variable list --repo OWNER/REPO`. |
