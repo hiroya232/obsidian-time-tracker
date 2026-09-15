@@ -569,12 +569,11 @@ else
 fi
 
 # 書き込み可能なtokenは、実行を開始したリポジトリだけに限定したままにする。
-# app-token/publisher-app-tokenの両ステップは共通のcomposite actionを呼ぶため、
-# スコープの唯一の情報源はそのaction.yml側にある。
-app_token_action_source="${AGENT_APP_TOKEN_ACTION_SOURCE:-$REPO_ROOT/.github/actions/create-repo-app-token/action.yml}"
-if [[ -f "$app_token_action_source" ]] &&
-   grep -Fq 'repositories: ${{ github.event.repository.name }}' "$app_token_action_source" &&
-   grep -Fq 'uses: ./.github/actions/create-repo-app-token' "$workflow_source"; then
+# token action は固定コミットを直接参照し、checkout 前・workspace-write 後にも安全に実行する。
+app_token_blocks="$(sed -n '/id: app-token/,/^[[:space:]]*permission-metadata: read/p; /id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
+app_token_action_count="$(grep -Fc 'uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349' <<<"$app_token_blocks")"
+app_token_repository_count="$(grep -Fc 'repositories: ${{ github.event.repository.name }}' <<<"$app_token_blocks")"
+if [[ "$app_token_action_count" -eq 2 && "$app_token_repository_count" -eq 2 ]]; then
   pass "更新用 App token は実行元リポジトリに限定する"
 else
   fail "更新用 App token は実行元リポジトリに限定する"

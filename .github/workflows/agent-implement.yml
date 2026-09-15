@@ -25,10 +25,17 @@ jobs:
     steps:
       - name: Create GitHub App installation token
         id: app-token
-        uses: ./.github/actions/create-repo-app-token
+        # 固定コミットを参照し、checkout の有無やエージェントによる作業ツリーの変更から分離する。
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-metadata: read
 
       - name: Check out the default branch
         uses: actions/checkout@v4
@@ -169,10 +176,17 @@ jobs:
         if: always()
         continue-on-error: true
         id: publisher-app-token
-        uses: ./.github/actions/create-repo-app-token
+        # workspace-write を許可した処理の後でも、作業ツリーの action 定義を実行しない。
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
         with:
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-metadata: read
 
       - name: Publish results with the GitHub App
         if: always()
