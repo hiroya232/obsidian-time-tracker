@@ -28,6 +28,14 @@
   seccomp プロファイルではなく `seccomp:unconfined`）を採用している
 - 反映には DevContainer の Rebuild が必要（`security_opt` はランタイム反映不可）
 
+## Codex CLI 実行体の配置
+
+Codex CLI の本体は `~/.codex/packages/standalone`（named volume）に置く。background server が
+このパスを固定参照するためで、公式インストーラの既定レイアウトそのものである。`~/.codex` は
+`auth.json` と同居する node 書き込み可の領域なので、実行体が改変されるとコンテナ再作成を跨いで
+持続する。この構成は node 権限の奪取自体を L1/L2 で防ぐ方針を変えるものではなく、
+実行体の改変を疑う場合は volume を削除して再作成する。
+
 ## ⚠️ 信頼できないリポジトリで起動しない
 
 `.claude/settings.json` の `SessionStart` フック等を悪用する攻撃（GHSA-ph6w-f82w-28w6）が実証されている。
