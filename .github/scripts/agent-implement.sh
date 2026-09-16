@@ -232,7 +232,7 @@ stage_implementation_changes() {
 render_checks_md() {
   local output="$1" combined="$run_dir/checks-combined.log" tail_file="$run_dir/checks-tail.log"
   if [[ "${checks_skipped:-false}" == true ]]; then
-    printf 'Status: skipped\n\nChecks were skipped because the workflow deadline did not allow a check run.\n' >"$output"
+    printf 'Status: skipped (unverified)\n\nChecks were skipped because the workflow deadline did not allow a check run.\n' >"$output"
     return 0
   fi
   if [[ "$checks_status" -eq 0 ]]; then
@@ -272,23 +272,29 @@ run_trusted_checks() {
   } 2>&1
 }
 
+refresh_implementation_diff() {
+  local candidate_diff="$run_dir/implementation.diff.next"
+
+  stage_implementation_changes
+  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- \
+    . ':!.agent-run' ':!.agent-input' >"$candidate_diff"
+  if [[ ! -s "$candidate_diff" ]]; then
+    rm -f -- "$candidate_diff"
+    stop_run 'No implementation changes remain. The pre-fix implementation diff is preserved in the artifact `implementation.diff` when available.' ''
+  fi
+  mv -- "$candidate_diff" "$run_dir/implementation.diff"
+}
+
 collect_checks_and_diff() {
-  local stage_suffix="${1:-}" candidate_diff="$run_dir/implementation.diff.next"
+  local stage_suffix="${1:-}"
   begin_phase "lint, test, and build checks${stage_suffix}"
   checks_skipped=false
   checks_status=0
   run_logged "$run_dir/checks.log" "$run_dir/checks.err" run_trusted_checks || checks_status=$?
   render_checks_md "$run_dir/checks.md"
 
-  stage_implementation_changes
-  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- \
-    . ':!.agent-run' ':!.agent-input' >"$candidate_diff"
+  refresh_implementation_diff
   write_checks_status
-  if [[ ! -s "$candidate_diff" ]]; then
-    rm -f -- "$candidate_diff"
-    stop_run 'No implementation changes remain. The pre-fix implementation diff is preserved in the artifact `implementation.diff` when available.' ''
-  fi
-  mv -- "$candidate_diff" "$run_dir/implementation.diff"
 }
 
 record_fix_round() {
@@ -325,15 +331,7 @@ run_checks_with_fixes() {
     record_skip "deadline does not allow checks"
     checks_skipped=true
     checks_status=0
-    stage_implementation_changes
-    local candidate_diff="$run_dir/implementation.diff.next"
-    git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- \
-      . ':!.agent-run' ':!.agent-input' >"$candidate_diff"
-    if [[ ! -s "$candidate_diff" ]]; then
-      rm -f -- "$candidate_diff"
-      stop_run 'No implementation changes remain. The pre-fix implementation diff is preserved in the artifact `implementation.diff` when available.' ''
-    fi
-    mv -- "$candidate_diff" "$run_dir/implementation.diff"
+    refresh_implementation_diff
     render_checks_md "$run_dir/checks.md"
     write_checks_status
     return 0
@@ -380,17 +378,90 @@ run_checks_with_fixes() {
     if deadline_allows "$checks_timeout"; then
       collect_checks_and_diff " after check fix $fix_attempts"
     else
-      render_checks_md "$run_dir/checks.md"
       record_skip "deadline does not allow rechecking after check fix $fix_attempts"
+      checks_skipped=true
+      checks_status=0
+      refresh_implementation_diff
+      render_checks_md "$run_dir/checks.md"
       break
     fi
   done
   write_checks_status
 }
 
+snapshot_review_state() {
+  local snapshot="$1" head="$2"
+
+  if git symbolic-ref -q HEAD >"$snapshot.head.ref"; then
+    printf 'symbolic\n' >"$snapshot.head.state"
+  else
+    printf 'detached\n' >"$snapshot.head.state"
+  fi
+  git diff --no-ext-diff --binary "$head" -- . ':!.agent-run' ':!.agent-input' >"$snapshot.tracked.diff"
+  git ls-files --stage -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.index"
+  git ls-files --others --exclude-standard -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.untracked.list"
+  tar --create --file="$snapshot.untracked.tar" --null --verbatim-files-from \
+    --files-from="$snapshot.untracked.list"
+  cp -- "$(git rev-parse --git-path index)" "$snapshot.index.file"
+}
+
+review_state_changed() {
+  local snapshot="$1" head="$2" original_state original_ref current_ref
+
+  original_state="$(<"$snapshot.head.state")"
+  original_ref="$(<"$snapshot.head.ref")"
+  current_ref="$(git symbolic-ref -q HEAD || true)"
+  if [[ "$original_state" == symbolic ]]; then
+    [[ "$current_ref" == "$original_ref" ]] || return 0
+  elif [[ -n "$current_ref" ]]; then
+    return 0
+  fi
+  [[ "$(git rev-parse HEAD)" != "$head" ]] && return 0
+  git diff --no-ext-diff --binary "$head" -- . ':!.agent-run' ':!.agent-input' >"$snapshot.tracked.after.diff"
+  git ls-files --stage -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.index.after"
+  git ls-files --others --exclude-standard -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.untracked.after.list"
+  tar --create --file="$snapshot.untracked.after.tar" --null --verbatim-files-from \
+    --files-from="$snapshot.untracked.after.list"
+  ! cmp -s "$snapshot.tracked.diff" "$snapshot.tracked.after.diff" ||
+    ! cmp -s "$snapshot.index" "$snapshot.index.after" ||
+    ! cmp -s "$snapshot.untracked.tar" "$snapshot.untracked.after.tar"
+}
+
+restore_review_state() {
+  local snapshot="$1" head="$2" original_state original_ref
+
+  original_state="$(<"$snapshot.head.state")"
+  original_ref="$(<"$snapshot.head.ref")"
+  git clean -fdq -- . ':!.agent-run' ':!.agent-input'
+  if [[ "$original_state" == symbolic ]]; then
+    git checkout --force "${original_ref#refs/heads/}"
+  else
+    git checkout --force --detach "$head"
+  fi
+  git reset --hard "$head"
+  git apply --binary --whitespace=nowarn "$snapshot.tracked.diff"
+  cp -- "$snapshot.index.file" "$(git rev-parse --git-path index)"
+  tar --extract --file="$snapshot.untracked.tar"
+
+  if [[ "$original_state" == symbolic ]]; then
+    [[ "$(git symbolic-ref -q HEAD || true)" == "$original_ref" ]] || return 1
+  elif git symbolic-ref -q HEAD >/dev/null; then
+    return 1
+  fi
+  [[ "$(git rev-parse HEAD)" == "$head" ]] || return 1
+  git diff --no-ext-diff --binary "$head" -- . ':!.agent-run' ':!.agent-input' >"$snapshot.tracked.restored.diff"
+  git ls-files --stage -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.index.restored"
+  git ls-files --others --exclude-standard -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.untracked.restored.list"
+  tar --create --file="$snapshot.untracked.restored.tar" --null --verbatim-files-from \
+    --files-from="$snapshot.untracked.restored.list"
+  cmp -s "$snapshot.tracked.diff" "$snapshot.tracked.restored.diff" &&
+    cmp -s "$snapshot.index" "$snapshot.index.restored" &&
+    cmp -s "$snapshot.untracked.tar" "$snapshot.untracked.restored.tar"
+}
+
 run_review() {
   local reviewer="$1" label review_prompt review_file raw result status=0 reason="" verdict findings
-  local before_status after_status before_head after_head
+  local before_head before_status="" review_snapshot reviewer_changed=false
   case "$reviewer" in
     claude) label="Claude" ;;
     codex) label="Codex" ;;
@@ -409,7 +480,6 @@ run_review() {
   review_file="$run_dir/$reviewer-review.md"
   raw="$run_dir/$reviewer-review.raw.json"
   result="$run_dir/$reviewer-review.json"
-  before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   before_head="$(git rev-parse HEAD)"
   if declare -F deadline_allows >/dev/null; then
     if [[ "$reviewer" == claude ]]; then
@@ -431,14 +501,22 @@ run_review() {
   render_prompt ".github/agent-prompts/${reviewer}-implementation-review.md" "$review_prompt" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
     "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+  review_snapshot="$run_dir/$reviewer-review-state"
+  if declare -F snapshot_review_state >/dev/null; then
+    snapshot_review_state "$review_snapshot" "$before_head"
+  else
+    before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+  fi
   run_reviewer "$reviewer" "$review_prompt" "$run_dir/review-schema.json" "$raw" "$result" || status=$?
-  after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
-  after_head="$(git rev-parse HEAD)"
-  if [[ "$before_status" != "$after_status" || "$before_head" != "$after_head" ]]; then
-    reason="reviewer modified the working tree or commit history"
-    if [[ "$before_head" != "$after_head" ]]; then
-      git reset --soft "$before_head"
-    fi
+  if declare -F review_state_changed >/dev/null; then
+    review_state_changed "$review_snapshot" "$before_head" && reviewer_changed=true
+  elif [[ "$before_status" != "$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')" ||
+    "$before_head" != "$(git rev-parse HEAD)" ]]; then
+    reviewer_changed=true
+  fi
+  if [[ "$reviewer_changed" == true ]]; then
+    restore_review_state "$review_snapshot" "$before_head"
+    reason="reviewer modified tracked files, the index, untracked files, or commit history; the pre-review state was restored"
     printf 'Review skipped: %s\n' "$reason" >"$review_file"
     record_skip "$reason"
     review_verdict=SKIPPED
