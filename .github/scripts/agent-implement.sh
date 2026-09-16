@@ -182,8 +182,85 @@ run_claude_readonly() {
   env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" timeout --kill-after=30s "$claude_timeout" \
     claude -p \
     --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git show:*),Bash(rtk git status:*)' \
-    --disallowedTools 'Edit,Write,NotebookEdit,Agent,Skill,WebFetch,WebSearch,EnterPlanMode,ExitPlanMode' \
+    --disallowedTools 'Edit,Write,NotebookEdit,Agent,Skill,WebFetch,WebSearch,EnterPlanMode,ExitPlanMode,Bash(git diff --no-index:*),Bash(rtk git diff --no-index:*)' \
+    --settings '{"permissions":{"deny":["Read(//home/node/.codex/**)"]}}' \
     "$@"
+}
+
+codex_permission_args() {
+  local profile="$1" extends
+  case "$profile" in
+    ci-review) extends=':read-only' ;;
+    ci-implement) extends=':workspace' ;;
+    *) printf 'Unsupported Codex permission profile: %s\n' "$profile" >&2; return 2 ;;
+  esac
+  printf '%s\n' \
+    -c "default_permissions=\"$profile\"" \
+    -c "permissions.$profile.extends=\"$extends\"" \
+    -c "permissions.$profile.filesystem={\"~/.codex\"=\"deny\"}" \
+    -c "permissions.$profile.network={enabled=false}"
+}
+
+run_codex() {
+  local profile="$1"
+  shift
+  local -a args
+  mapfile -t args < <(codex_permission_args "$profile") || return 2
+  ((${#args[@]} == 8)) || {
+    printf 'codex_permission_args produced unexpected output for %s\n' "$profile" >&2
+    return 2
+  }
+  timeout --kill-after=30s "${codex_timeout:-1800}" \
+    codex exec --strict-config "${args[@]}" -C "$repo_root" "$@"
+}
+
+probe_codex_sandbox() {
+  local profile="$1" probe_path sandbox_status=0
+  local -a args
+  mapfile -t args < <(codex_permission_args "$profile") || return 2
+  probe_path="$repo_root/codex-sandbox-probe-${RANDOM}-${RANDOM}"
+  if [[ -e "$probe_path" || -L "$probe_path" ]]; then
+    printf 'Codex sandbox probe path already exists: %s\n' "$probe_path" >&2
+    return 2
+  fi
+  codex sandbox -P "$profile" "${args[@]}" -C "$repo_root" -- /bin/sh -eu -c '
+    profile="$1"
+    parent_pid="$2"
+    workspace="$3"
+    probe_path="$4"
+    case "$probe_path" in
+      "$workspace"/codex-sandbox-probe-*) ;;
+      *)
+        printf "Codex sandbox probe failed: profile=%s check=probe_path workspace=%s path=%s\n" \
+          "$profile" "$workspace" "$probe_path" >&2
+        exit 2
+        ;;
+    esac
+    fail_probe() {
+      printf "Codex sandbox probe failed: profile=%s check=%s\n" "$profile" "$1" >&2
+      exit 1
+    }
+    test ! -r "$HOME/.codex/auth.json" || fail_probe auth_hidden
+    test ! -w "$HOME" || fail_probe home_read_only
+    test ! -e "/proc/$parent_pid" || fail_probe parent_pid_hidden
+    if command -v curl >/dev/null 2>&1; then
+      curl --noproxy "*" --connect-timeout 5 --max-time 10 --silent \
+        --output /dev/null https://api.github.com/zen && fail_probe network_disabled
+    fi
+    if [ "$profile" = ci-implement ]; then
+      touch "$probe_path" || fail_probe workspace_write_allowed
+    else
+      test -d "$workspace" && test -r "$workspace" || fail_probe workspace_readable
+      if touch "$probe_path" 2>/dev/null; then
+        fail_probe workspace_write_denied
+      fi
+    fi
+  ' probe "$profile" "$$" "$repo_root" "$probe_path" || sandbox_status=$?
+  if ! rm -f -- "$probe_path"; then
+    printf 'Failed to remove Codex sandbox probe path: %s\n' "$probe_path" >&2
+    return 2
+  fi
+  return "$sandbox_status"
 }
 
 run_reviewer() {
@@ -198,8 +275,7 @@ run_reviewer() {
       ;;
     codex)
       run_logged "$raw" "${raw}.err" \
-        timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" \
-          --output-schema "$schema" -o "$result" - <"$prompt" || status=$?
+        run_codex ci-review --output-schema "$schema" -o "$result" - <"$prompt" || status=$?
       ;;
     *)
       printf 'Unsupported reviewer: %s\n' "$reviewer" >&2
@@ -321,7 +397,6 @@ record_fix_round() {
 
 run_checks_with_fixes() {
   local stage="$1"
-  local fix_repo_root="${repo_root:-$PWD}"
   if declare -F deadline_allows >/dev/null && ! deadline_allows "$checks_timeout"; then
     if declare -F begin_phase >/dev/null; then
       begin_phase "lint, test, and build checks$stage"
@@ -359,7 +434,7 @@ run_checks_with_fixes() {
     render_prompt .github/agent-prompts/codex-check-fix.md "$fix_prompt" \
       "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "CHECKS=$run_dir/checks.md"
     run_logged "$fix_report" "$run_dir/check-fix-$fix_attempts.err" \
-      timeout --kill-after=30s "${codex_timeout:-1800}" codex exec --sandbox danger-full-access -C "$fix_repo_root" - \
+      run_codex ci-implement - \
       <"$fix_prompt" || fix_status=$?
     after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
     after_head="$(git rev-parse HEAD)"
@@ -579,7 +654,7 @@ review_and_fix() {
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
     "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$trusted_default_sha"
   run_logged "$fix_report" "$run_dir/$reviewer-fix.err" \
-    timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" - \
+    run_codex ci-implement - \
     <"$fix_prompt" || fix_status=$?
   after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   after_head="$(git rev-parse HEAD)"
@@ -702,6 +777,13 @@ cp "$repo_root/.agent-input/issue.md" "$run_dir/issue.md"
 write_schema "$run_dir/review-schema.json" '"PASS","FAIL"'
 write_schema "$run_dir/plan-review-schema.json" '"PASS","REVISE"'
 
+phase="Codex sandbox preflight"
+begin_phase "$phase"
+run_logged "$run_dir/codex-sandbox-ci-review.log" "$run_dir/codex-sandbox-ci-review.err" \
+  probe_codex_sandbox ci-review
+run_logged "$run_dir/codex-sandbox-ci-implement.log" "$run_dir/codex-sandbox-ci-implement.err" \
+  probe_codex_sandbox ci-implement
+
 phase="Claude implementation planning"
 begin_phase "$phase"
 if ! deadline_allows "$claude_timeout"; then
@@ -728,8 +810,7 @@ if deadline_allows "$codex_timeout"; then
   plan_review_status=0
   : >"$run_dir/plan-review.json"
   run_logged "$run_dir/plan-review.raw.json" "$run_dir/plan-review.raw.json.err" \
-    timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" \
-      --output-schema "$run_dir/plan-review-schema.json" -o "$run_dir/plan-review.json" - \
+    run_codex ci-review --output-schema "$run_dir/plan-review-schema.json" -o "$run_dir/plan-review.json" - \
       <"$run_dir/plan-review-prompt.md" || plan_review_status=$?
   if [[ "$plan_review_status" -ne 0 ]]; then
     plan_review_reason="reviewer command failed (exit $plan_review_status)"
@@ -779,7 +860,7 @@ implementation_status=0
 render_prompt .github/agent-prompts/codex-implement.md "$run_dir/implementation-prompt.md" \
   "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md"
 run_logged "$run_dir/implementation.md" "$run_dir/implementation.err" \
-  timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" - \
+  run_codex ci-implement - \
   <"$run_dir/implementation-prompt.md" || implementation_status=$?
 if [[ "$implementation_status" -ne 0 ]]; then
   stop_run "Codex implementation failed (exit $implementation_status); no pull request was created." "$run_dir/implementation.md"
@@ -826,7 +907,8 @@ if deadline_allows "$claude_timeout"; then
   run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
     run_claude_commit -p --output-format text \
       --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(rtk git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git add:*),Bash(rtk git commit:*)' \
-      --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch' \
+      --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch,Bash(git diff --no-index:*),Bash(rtk git diff --no-index:*)' \
+      --settings '{"permissions":{"deny":["Read(//home/node/.codex/**)"]}}' \
       <"$run_dir/commit-prompt.md" || commit_status=$?
   if [[ "$commit_status" -ne 0 ]]; then
     printf 'Warning: the commit phase failed; the publisher will commit with the fallback message.\n' >&2
