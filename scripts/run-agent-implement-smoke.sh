@@ -700,6 +700,13 @@ else
     fail "Codex review probe は読めない workspace を書込拒否として受け入れない"
   fi
 
+  if grep -Fq 'curl --noproxy "*" --connect-timeout 5 --max-time 10 --silent' "$agent_implement_source" &&
+     grep -Fq 'https://api.github.com/zen && fail_probe network_disabled' "$agent_implement_source"; then
+    pass "Codex sandbox probe は firewall が許可する宛先で network を検証する"
+  else
+    fail "Codex sandbox probe は firewall が許可する宛先で network を検証する"
+  fi
+
   sandbox_mock_fixture="$tmpdir/sandbox-mock-fixture"
   sandbox_mock_calls="$tmpdir/sandbox-mock-calls"
   mkdir -p "$sandbox_mock_fixture"

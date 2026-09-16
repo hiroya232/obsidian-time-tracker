@@ -244,7 +244,8 @@ probe_codex_sandbox() {
     test ! -w "$HOME" || fail_probe home_read_only
     test ! -e "/proc/$parent_pid" || fail_probe parent_pid_hidden
     if command -v curl >/dev/null 2>&1; then
-      curl --connect-timeout 5 --max-time 10 --fail --silent https://example.com >/dev/null && fail_probe network_disabled
+      curl --noproxy "*" --connect-timeout 5 --max-time 10 --silent \
+        --output /dev/null https://api.github.com/zen && fail_probe network_disabled
     fi
     if [ "$profile" = ci-implement ]; then
       touch "$probe_path" || fail_probe workspace_write_allowed
