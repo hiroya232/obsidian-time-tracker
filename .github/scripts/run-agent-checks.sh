@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CHECK_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-if [[ -n "${AGENT_CHECK_TARGET_ROOT:-}" ]]; then
-  EXECUTION_ROOT="$AGENT_CHECK_TARGET_ROOT"
-else
-  EXECUTION_ROOT="$PWD"
-fi
+EXECUTION_ROOT="$PWD"
 
 package_json="$EXECUTION_ROOT/package.json"
-if [[ -n "${AGENT_CHECK_TARGET_ROOT:-}" ]]; then
-  package_json="$CHECK_ROOT/package.json"
-fi
 
 declare -A available_npm_scripts=()
 if [[ -f "$package_json" ]]; then
@@ -36,22 +27,15 @@ run_optional_npm_script test
 run_optional_npm_script build
 
 echo "==> repository checks"
-if [[ -n "${AGENT_CHECK_TARGET_ROOT:-}" ]]; then
-  fast_checks_script="$CHECK_ROOT/scripts/run-fast-checks.sh"
-else
-  fast_checks_script="${AGENT_FAST_CHECKS_SCRIPT:-scripts/run-fast-checks.sh}"
-fi
+fast_checks_script="$EXECUTION_ROOT/scripts/run-fast-checks.sh"
 if [[ -f "$fast_checks_script" ]]; then
   bash "$fast_checks_script"
 else
   echo "==> repository checks: SKIP (no scripts/run-fast-checks.sh)"
 fi
 
-smoke_script="$CHECK_ROOT/scripts/run-agent-implement-smoke.sh"
+smoke_script="$EXECUTION_ROOT/scripts/run-agent-implement-smoke.sh"
 if [[ -f "$smoke_script" ]]; then
   echo "==> agent automation smoke test"
-  AGENT_RUNNER_SOURCE="$EXECUTION_ROOT/.github/scripts/agent-implement.sh" \
-    AGENT_WORKFLOW_SOURCE="$EXECUTION_ROOT/.github/workflows/agent-implement.yml" \
-    AGENT_PUBLISH_SOURCE="$EXECUTION_ROOT/.github/scripts/publish-agent-results.sh" \
-    bash "$smoke_script"
+  bash "$smoke_script"
 fi
