@@ -21,7 +21,7 @@ jobs:
       - name: Run checks in the existing DevContainer
         uses: devcontainers/ci@v0.3
         with:
-          runCmd: .github/scripts/run-agent-checks.sh
+          runCmd: .github/scripts/run-agent-checks.sh && scripts/run-agent-implement-smoke-as-trusted.sh
           # ライフサイクルコマンドには非公開APM依存とGitHub Meta APIへの認証済みHTTPS
           # アクセスが必要。このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定される。
           env: |
