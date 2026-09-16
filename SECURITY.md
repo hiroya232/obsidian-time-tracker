@@ -15,11 +15,13 @@
 - **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`, `releases.openai.com`
 - **その他**: GitHub, npm, VS Code Marketplace, Statsig, Sentry
 
-## Codex CLI 用の seccomp 緩和
+## Codex CLI 用の sandbox 緩和
 
 `/codex:review`（Codex CLI）は内部サンドボックスに `bwrap`（bubblewrap）を使い、非特権ユーザー名前空間
-（`CLONE_NEWUSER`）の作成を要求する。Docker のデフォルト seccomp プロファイルはこれを拒否するため、
-`compose.yaml` の該当サービスに `security_opt: [seccomp:unconfined]` を設定して無効化している。
+（`CLONE_NEWUSER`）、mount、`/proc` の再マウントを要求する。Docker の既定 seccomp、AppArmor、`/proc` マスクは
+これを拒否するため、`compose.yaml` の該当サービスに `security_opt: [seccomp:unconfined, apparmor=unconfined,
+systempaths=unconfined]` を設定している。CI runner ではさらに
+`kernel.apparmor_restrict_unprivileged_userns=0` を設定する。
 
 - **境界は崩さない**: `SYS_ADMIN` や `privileged: true` は付与しない。コンテナの capability 制限（`cap_add: NET_ADMIN/NET_RAW` のみ）と
   `init-firewall.sh` による egress ホワイトリストが、Claude Code を `--dangerously-skip-permissions` で

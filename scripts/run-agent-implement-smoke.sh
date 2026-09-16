@@ -15,7 +15,11 @@ pass() { PASS=$((PASS + 1)); echo "  ok: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  NG: $1" >&2; }
 
 tmpdir=""
-cleanup() { [ -z "$tmpdir" ] || rm -rf "$tmpdir"; }
+sandbox_home=""
+cleanup() {
+  [ -z "$sandbox_home" ] || rm -rf -- "$sandbox_home"
+  [ -z "$tmpdir" ] || rm -rf -- "$tmpdir"
+}
 trap cleanup EXIT
 tmpdir="$(mktemp -d)" || { echo "mktemp に失敗しました" >&2; exit 1; }
 
@@ -48,7 +52,9 @@ run_in_fixture_repo() (
   shift
   unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CEILING_DIRECTORIES GIT_COMMON_DIR \
     GIT_DIR GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_INDEX_FILE GIT_NAMESPACE \
-    GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_REPLACE_REF_BASE GIT_WORK_TREE
+    GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_REPLACE_REF_BASE GIT_WORK_TREE \
+    GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS \
+    "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"
   export HOME="$fixture_git_home"
   export XDG_CONFIG_HOME="$fixture_git_config"
   export GIT_CONFIG_NOSYSTEM=1
@@ -504,17 +510,20 @@ fi
 
 run_reviewer_definition="$(sed -n '/^run_reviewer() {$/,/^}$/p' "$agent_implement_source")"
 if [[ -n "$run_reviewer_definition" &&
-      "$run_reviewer_definition" == *'codex exec --sandbox danger-full-access'* &&
+      "$run_reviewer_definition" == *'run_codex ci-review'* &&
       "$run_reviewer_definition" == *'run_claude_readonly'* ]]; then
-  pass "Codex のレビューも danger-full-access で実行し Claude は読み取り専用にする"
+  pass "Codex のレビューは ci-review で実行し Claude は読み取り専用にする"
 else
-  fail "Codex のレビューも danger-full-access で実行し Claude は読み取り専用にする"
+  fail "Codex のレビューは ci-review で実行し Claude は読み取り専用にする"
 fi
 
 run_checks_with_fixes_definition="$(sed -n '/^run_checks_with_fixes() {$/,/^}$/p' "$agent_implement_source")"
 record_fix_round_definition="$(sed -n '/^record_fix_round() {$/,/^}$/p' "$agent_implement_source")"
 write_checks_status_definition="$(sed -n '/^write_checks_status() {$/,/^}$/p' "$agent_implement_source")"
-if [[ -z "$run_checks_with_fixes_definition" || -z "$record_fix_round_definition" || -z "$write_checks_status_definition" ]]; then
+codex_permission_args_definition="$(sed -n '/^codex_permission_args() {$/,/^}$/p' "$agent_implement_source")"
+run_codex_definition="$(sed -n '/^run_codex() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$run_checks_with_fixes_definition" || -z "$record_fix_round_definition" || -z "$write_checks_status_definition" ||
+      -z "$codex_permission_args_definition" || -z "$run_codex_definition" ]]; then
   fail "run_checks_with_fixes/record_fix_round を抽出できない"
 else
   if grep -Fq 'fix_budget=3' "$agent_implement_source" &&
@@ -582,6 +591,8 @@ else
         mkdir -p "$(dirname "$stdout_file")"
         "$@" >"$stdout_file" 2>"$stderr_file"
       }
+      eval "$codex_permission_args_definition"
+      eval "$run_codex_definition"
       eval "$record_fix_round_definition"
       eval "$write_checks_status_definition"
       eval "$run_checks_with_fixes_definition"
@@ -635,7 +646,9 @@ if ! grep -Fq -- '--permission-mode plan' "$agent_implement_source" &&
       "$run_claude_readonly_definition" == *'"$@"'* &&
       "$run_claude_readonly_definition" == *'Edit,Write'* &&
       "$run_claude_readonly_definition" == *'Bash(rtk git diff:*)'* &&
-      "$run_claude_readonly_definition" == *'Bash(rtk git log:*)'* ]] &&
+      "$run_claude_readonly_definition" == *'Bash(rtk git log:*)'* &&
+      "$run_claude_readonly_definition" == *'Bash(git diff --no-index:*)'* &&
+      "$run_claude_readonly_definition" == *'Read(//home/node/.codex/**)'* ]] &&
    grep -Fq 'run_claude_readonly --output-format json' "$agent_implement_source" &&
    [[ "$commit_allowed_tools" == *'Bash(rtk git add:*)'* &&
       "$commit_allowed_tools" == *'Bash(rtk git commit:*)'* ]]; then
@@ -645,16 +658,154 @@ else
 fi
 
 codex_call_count="$(grep -Fc 'codex exec' "$agent_implement_source" || true)"
-danger_full_access_count="$(grep -Fc 'codex exec --sandbox danger-full-access' "$agent_implement_source" || true)"
-if [[ "$codex_call_count" -eq 5 &&
-      "$danger_full_access_count" -eq "$codex_call_count" ]] &&
-   ! grep -Eq 'codex exec --sandbox (read-only|workspace-write)' "$agent_implement_source" &&
+run_codex_call_count="$(grep -Fc 'run_codex ' "$agent_implement_source" || true)"
+if [[ "$codex_call_count" -eq 1 &&
+      "$run_codex_call_count" -eq 5 &&
+      "$(grep -Fc 'danger-full-access' "$agent_implement_source" || true)" -eq 0 &&
+      "$(grep -Fc 'codex exec --sandbox' "$agent_implement_source" || true)" -eq 0 &&
+      "$(grep -Fc 'codex exec -s ' "$agent_implement_source" || true)" -eq 0 ]] &&
+   grep -Fq 'codex exec --strict-config' "$agent_implement_source" &&
+   grep -Fq 'network={enabled=false}' "$agent_implement_source" &&
    grep -Fq 'deadline_seconds="${AGENT_DEADLINE_SECONDS:-12600}"' "$agent_implement_source" &&
    grep -Fq 'deadline_allows() {' "$agent_implement_source" &&
    grep -Fq 'status" == 124 || "$status" == 137' "$agent_implement_source"; then
-  pass "AI 呼び出しを danger-full-access・timeout・全体 deadline で制限する"
+  pass "Codex を permission profile・timeout・全体 deadline で制限する"
 else
-  fail "AI 呼び出しを danger-full-access・timeout・全体 deadline で制限する"
+  fail "Codex を permission profile・timeout・全体 deadline で制限する"
+fi
+
+codex_permission_args_definition="$(sed -n '/^codex_permission_args() {$/,/^}$/p' "$agent_implement_source")"
+run_codex_definition="$(sed -n '/^run_codex() {$/,/^}$/p' "$agent_implement_source")"
+probe_codex_sandbox_definition="$(sed -n '/^probe_codex_sandbox() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$codex_permission_args_definition" || -z "$run_codex_definition" || -z "$probe_codex_sandbox_definition" ]]; then
+  fail "Codex permission profile と sandbox probe 関数を抽出できる"
+elif ! eval "$codex_permission_args_definition" || ! eval "$run_codex_definition" || ! eval "$probe_codex_sandbox_definition"; then
+  fail "Codex permission profile と sandbox probe 関数を評価できる"
+else
+  profile_args="$(codex_permission_args ci-review)"
+  unsupported_profile_status=0
+  codex_permission_args unsupported-profile >/dev/null 2>&1 || unsupported_profile_status=$?
+  if [[ "$(wc -l <<<"$profile_args")" -eq 8 &&
+        "$profile_args" == *'"~/.codex"="deny"'* &&
+        "$profile_args" == *'network={enabled=false}'* &&
+        "$unsupported_profile_status" -eq 2 ]]; then
+    pass "Codex permission profile の引数を固定し未知 profile を拒否する"
+  else
+    fail "Codex permission profile の引数を固定し未知 profile を拒否する"
+  fi
+
+  if grep -Fq 'test -d "$workspace" && test -r "$workspace" || fail_probe workspace_readable' "$agent_implement_source"; then
+    pass "Codex review probe は読めない workspace を書込拒否として受け入れない"
+  else
+    fail "Codex review probe は読めない workspace を書込拒否として受け入れない"
+  fi
+
+  sandbox_mock_fixture="$tmpdir/sandbox-mock-fixture"
+  sandbox_mock_calls="$tmpdir/sandbox-mock-calls"
+  mkdir -p "$sandbox_mock_fixture"
+  : >"$sandbox_mock_calls"
+  codex() {
+    local arg_index shell_path_index shell_options_index command_option_index program_index
+    local shell_program="" probe_path="${@: -1}"
+    [[ "$1" == sandbox ]] || return 2
+    for ((arg_index = 1; arg_index + 4 <= $#; arg_index++)); do
+      shell_path_index=$((arg_index + 1))
+      shell_options_index=$((arg_index + 2))
+      command_option_index=$((arg_index + 3))
+      program_index=$((arg_index + 4))
+      if [[ "${!arg_index}" == -- &&
+            "${!shell_path_index}" == /bin/sh &&
+            "${!shell_options_index}" == -eu &&
+            "${!command_option_index}" == -c ]]; then
+        shell_program="${!program_index}"
+        break
+      fi
+    done
+    [[ -n "$shell_program" ]] || return 2
+    /bin/sh -n -c "$shell_program" || return $?
+    printf 'called\n' >>"$sandbox_mock_calls"
+    : >"$probe_path"
+    return "${SANDBOX_MOCK_STATUS:-0}"
+  }
+  sandbox_mock_failure_status=0
+  repo_root="$sandbox_mock_fixture" SANDBOX_MOCK_STATUS=0 \
+    probe_codex_sandbox ci-implement || sandbox_mock_failure_status=$?
+  if repo_root="$sandbox_mock_fixture" SANDBOX_MOCK_STATUS=17 \
+    probe_codex_sandbox ci-implement; then
+    sandbox_mock_failure_status=0
+  else
+    sandbox_mock_failure_status=$?
+  fi
+  if [[ "$sandbox_mock_failure_status" -eq 17 &&
+        "$(wc -l <"$sandbox_mock_calls")" -eq 2 &&
+        -z "$(find "$sandbox_mock_fixture" -maxdepth 1 -name 'codex-sandbox-probe-*' -print)" ]]; then
+    pass "Codex sandbox probe は成功・失敗後に一時ファイルを削除する"
+  else
+    fail "Codex sandbox probe は成功・失敗後に一時ファイルを削除する"
+  fi
+
+  RANDOM=1234
+  sandbox_collision_path="$sandbox_mock_fixture/codex-sandbox-probe-${RANDOM}-${RANDOM}"
+  : >"$sandbox_collision_path"
+  sandbox_mock_calls_before="$(wc -l <"$sandbox_mock_calls")"
+  RANDOM=1234
+  sandbox_collision_status=0
+  repo_root="$sandbox_mock_fixture" probe_codex_sandbox ci-implement \
+    >/dev/null 2>&1 || sandbox_collision_status=$?
+  if [[ "$sandbox_collision_status" -eq 2 &&
+        -e "$sandbox_collision_path" &&
+        "$(wc -l <"$sandbox_mock_calls")" -eq "$sandbox_mock_calls_before" ]]; then
+    pass "Codex sandbox probe は既存の一時ファイルを上書き・削除しない"
+  else
+    fail "Codex sandbox probe は既存の一時ファイルを上書き・削除しない"
+  fi
+  unset -f codex
+
+  sandbox_fixture="$tmpdir/codex-sandbox-probe"
+  sandbox_home="$(mktemp -d /var/tmp/codex-sandbox-home.XXXXXXXX)" || {
+    fail "Codex sandbox probe 用の HOME を /var/tmp に作成できる"
+    sandbox_home=""
+  }
+  if [[ -n "$sandbox_home" ]] &&
+     mkdir -p "$sandbox_fixture" "$sandbox_home/.codex" &&
+     printf 'smoke credential\n' >"$sandbox_home/.codex/auth.json"; then
+    sandbox_review_status=0
+    sandbox_implement_status=0
+    HOME="$sandbox_home" repo_root="$sandbox_fixture" probe_codex_sandbox ci-review \
+      >"$tmpdir/codex-sandbox-review.log" 2>"$tmpdir/codex-sandbox-review.err" || sandbox_review_status=$?
+    HOME="$sandbox_home" repo_root="$sandbox_fixture" probe_codex_sandbox ci-implement \
+      >"$tmpdir/codex-sandbox-implement.log" 2>"$tmpdir/codex-sandbox-implement.err" || sandbox_implement_status=$?
+    if [[ "$sandbox_review_status" -eq 0 &&
+          "$sandbox_implement_status" -eq 0 &&
+          -z "$(find "$sandbox_fixture" -maxdepth 1 -name 'codex-sandbox-probe-*' -print)" ]]; then
+      pass "Codex sandbox probe は credential・network・書込権限を実機で検証する"
+    elif [[ "${AGENT_SMOKE_REQUIRE_SANDBOX:-0}" == 1 ]]; then
+      for sandbox_profile in review implement; do
+        sandbox_log="$tmpdir/codex-sandbox-${sandbox_profile}.log"
+        sandbox_error="$tmpdir/codex-sandbox-${sandbox_profile}.err"
+        sandbox_profile_status_var="sandbox_${sandbox_profile}_status"
+        printf 'Codex sandbox probe %s exit status: %s\n' \
+          "$sandbox_profile" "${!sandbox_profile_status_var}" >&2
+        for sandbox_output in "$sandbox_log" "$sandbox_error"; do
+          printf '%s:\n' "$sandbox_output" >&2
+          cat -- "$sandbox_output" >&2
+        done
+      done
+      fail "Codex sandbox probe は CI で SKIP せず成功する"
+    else
+      echo "  SKIP: Codex sandbox probe is unavailable in this environment" >&2
+    fi
+  elif [[ -n "$sandbox_home" ]]; then
+    fail "Codex sandbox probe 用の HOME に credential fixture を作成できる"
+  fi
+fi
+
+preflight_line="$(grep -n -m1 '^phase="Codex sandbox preflight"$' "$agent_implement_source" | cut -d: -f1)"
+planning_line="$(grep -n -m1 '^phase="Claude implementation planning"$' "$agent_implement_source" | cut -d: -f1)"
+if [[ -n "$preflight_line" && -n "$planning_line" && "$preflight_line" -lt "$planning_line" ]]; then
+  pass "Codex sandbox preflight は Claude planning より前に実行する"
+else
+  fail "Codex sandbox preflight は Claude planning より前に実行する"
 fi
 
 if grep -Fq 'stop_run() {' "$agent_implement_source" &&
@@ -991,10 +1142,37 @@ else
 fi
 
 if grep -Fq 'aws secretsmanager get-secret-value' "$workflow_source" && \
-  grep -Fq 'aws secretsmanager put-secret-value' "$workflow_source"; then
-  pass "Codex subscription auth.json をSecrets Managerから復元・更新する"
+  grep -Fq 'aws secretsmanager put-secret-value' "$workflow_source" && \
+  grep -Fq 'del(.tokens, .last_refresh)' "$workflow_source" && \
+  grep -Fq 'Codex auth.json changed outside token rotation; not persisted' "$workflow_source"; then
+  pass "Codex subscription auth.json を検証して Secrets Manager から復元・更新する"
 else
-  fail "Codex subscription auth.json をSecrets Managerから復元・更新する"
+  fail "Codex subscription auth.json を検証して Secrets Manager から復元・更新する"
+fi
+
+if grep -Fq 'kernel.apparmor_restrict_unprivileged_userns=0' "$workflow_source" && \
+   grep -Fq 'AGENT_CONTAINER_ID' "$workflow_source" && \
+   grep -Fq 'docker exec --user node "$AGENT_CONTAINER_ID"' "$workflow_source"; then
+  pass "workflow は user namespace を許可し固定コンテナ ID から credential を読む"
+else
+  fail "workflow は user namespace を許可し固定コンテナ ID から credential を読む"
+fi
+
+ci_workflow_source="$REPO_ROOT/.github/workflows/ci.yml"
+compose_source="$REPO_ROOT/.devcontainer/compose.yaml"
+if grep -Fq 'kernel.apparmor_restrict_unprivileged_userns=0' "$ci_workflow_source" && \
+   grep -Fq 'AGENT_SMOKE_REQUIRE_SANDBOX=1' "$ci_workflow_source"; then
+  pass "CI は sandbox probe を SKIP せず実行する"
+else
+  fail "CI は sandbox probe を SKIP せず実行する"
+fi
+
+if grep -Fq 'seccomp:unconfined' "$compose_source" && \
+   grep -Fq 'apparmor=unconfined' "$compose_source" && \
+   grep -Fq 'systempaths=unconfined' "$compose_source"; then
+  pass "DevContainer は Codex bwrap に必要な security_opt を設定する"
+else
+  fail "DevContainer は Codex bwrap に必要な security_opt を設定する"
 fi
 
 if ! grep -Fq 'CODEX_API_KEY' "$workflow_source" && \

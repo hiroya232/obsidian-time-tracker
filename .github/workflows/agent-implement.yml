@@ -111,6 +111,9 @@ jobs:
       - name: Install Dev Container CLI
         run: npm install --global @devcontainers/cli
 
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Authenticate to AWS with OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -157,7 +160,9 @@ jobs:
           devcontainer up --workspace-folder "$GITHUB_WORKSPACE" \
             --remote-env "APM_GIT_PROTOCOL=https" \
             --remote-env "GITHUB_APM_PAT=$GITHUB_APM_PAT" \
-            --remote-env "GIT_TERMINAL_PROMPT=0"
+            --remote-env "GIT_TERMINAL_PROMPT=0" | tee "$RUNNER_TEMP/devcontainer-up.json"
+          agent_container_id="$(tail -n 1 "$RUNNER_TEMP/devcontainer-up.json" | jq -er .containerId)"
+          printf 'AGENT_CONTAINER_ID=%s\n' "$agent_container_id" >>"$GITHUB_ENV"
 
       - name: Verify the commit skill landed in the DevContainer
         run: |
@@ -253,10 +258,25 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
+          test -n "$AGENT_CONTAINER_ID"
+          test "$(docker inspect --format '{{.State.Running}}' "$AGENT_CONTAINER_ID")" = true
+          docker exec --user node "$AGENT_CONTAINER_ID" \
             sh -c 'test -s /home/node/.codex/auth.json && cat /home/node/.codex/auth.json' \
             >"$RUNNER_TEMP/codex-auth-updated.json"
           jq -e 'type == "object"' "$RUNNER_TEMP/codex-auth-updated.json" >/dev/null
+          jq -en --slurpfile a "$RUNNER_TEMP/codex-auth.json" --slurpfile b "$RUNNER_TEMP/codex-auth-updated.json" '
+            def is_jwt: type == "string" and test("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$");
+            $a[0] as $a | $b[0] as $b
+            | ($a | del(.tokens, .last_refresh)) == ($b | del(.tokens, .last_refresh))
+            and ($a.tokens | keys) == ($b.tokens | keys)
+            and $a.tokens.account_id == $b.tokens.account_id
+            and ($b.tokens.access_token | is_jwt)
+            and ($b.tokens.id_token | is_jwt)
+            and ($b.tokens.refresh_token | type == "string" and length > 0)
+            and ($b.last_refresh | type == "string")' >/dev/null || {
+              echo '::error::Codex auth.json changed outside token rotation; not persisted' >&2
+              exit 1
+            }
 
       - name: Re-authenticate to AWS with OIDC before persisting Codex credentials
         if: always() && steps.read-updated-auth.outcome == 'success'

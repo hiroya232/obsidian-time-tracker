@@ -43,11 +43,21 @@ Enable the existing Codex GitHub integration for pull-request review separately.
 
 ## AWS configuration
 
-Store the raw contents of a locally authenticated `~/.codex/auth.json` as a Secrets Manager secret string. The IAM permission policy must allow only `secretsmanager:GetSecretValue` and `secretsmanager:PutSecretValue` on that secret. If the secret uses a customer-managed KMS key, grant only the required operations on that key: `kms:Decrypt`, `kms:Encrypt`, and `kms:GenerateDataKey`.
+Create a dedicated CI Codex login and store only that `auth.json` as a Secrets Manager secret string. Refresh tokens rotate, so one `auth.json` must be used in one place only; sharing it with a local login can invalidate either session.
+
+```bash
+CODEX_HOME="$(mktemp -d)"
+export CODEX_HOME
+codex login --device-auth
+aws secretsmanager put-secret-value --secret-id "$CODEX_AUTH_SECRET_NAME" --secret-string "file://$CODEX_HOME/auth.json"
+rm -rf "$CODEX_HOME"
+```
+
+The IAM permission policy must allow only `secretsmanager:GetSecretValue` and `secretsmanager:PutSecretValue` on that secret. If the secret uses a customer-managed KMS key, grant only the required operations on that key: `kms:Decrypt`, `kms:Encrypt`, and `kms:GenerateDataKey`.
 
 Configure the role trust policy for GitHub's `token.actions.githubusercontent.com` OIDC provider with audience `sts.amazonaws.com` and subject `repo:hiroya232/*`. Narrow the subject to the intended GitHub environment where one is used. Each target repository needs the same `AGENT_AUTH_AWS_ROLE_ARN`, `CODEX_AUTH_SECRET_NAME`, and `AGENT_AWS_REGION` settings.
 
-The workflow retrieves and updates the secret on the runner because the DevContainer firewall does not allow AWS endpoints. It validates JSON before both installation and write-back, and its `always()`-guarded read-back runs only after Codex credentials were successfully installed. The concurrency group is repository-local, so it cannot serialize updates to one shared secret across repositories; avoid concurrent runs or use a separate secret per repository. GitHub Actions cannot run cleanup after a forced cancellation or runner loss, so `cancel-in-progress` remains disabled.
+The workflow retrieves and updates the secret on the runner because the DevContainer firewall does not allow AWS endpoints. Codex runs under `ci-review` or `ci-implement` permission profiles, which hide `~/.codex` and disable network access. The workflow validates JSON before installation and only persists updates where values outside `tokens` and `last_refresh` are unchanged. Its `always()`-guarded read-back runs only after Codex credentials were successfully installed. The concurrency group is repository-local, so it cannot serialize updates to one shared secret across repositories; avoid concurrent runs or use a separate secret per repository. GitHub Actions cannot run cleanup after a forced cancellation or runner loss, so `cancel-in-progress` remains disabled.
 
 ## Rollout checklist for all repositories
 
@@ -59,14 +69,14 @@ Apply the workflow and its companion `.github` files to every target repository'
 | Repository settings | Create the `agent` label; restrict who can apply it; configure branch protection to require PRs and `ci / checks`; keep automatic merge disabled; require CODEOWNERS review for `.github/workflows/**`. | Confirm an untrusted user cannot apply the label and the workflow cannot merge. |
 | Actions secrets | Add `ISSUE_IMPLEMENTER_APP_ID`, `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`, `AGENT_AUTH_AWS_ROLE_ARN`, `CODEX_AUTH_SECRET_NAME`, and `CLAUDE_CODE_OAUTH_TOKEN` to each repository. | Run `gh secret list --repo OWNER/REPO`. |
 | Actions variables | Add `AGENT_APM_APP_OWNER=hiroya232` and `AGENT_AWS_REGION` to each repository. Optionally set `AGENT_MENTION_USER` for PR review notifications. Set the APM owner only when this template is intentionally adapted for different private dependencies. | Run `gh variable list --repo OWNER/REPO`. |
-| Codex credential | Store a locally authenticated subscription `auth.json` in the scoped Secrets Manager secret. | Confirm the runner restores it and the DevContainer can read `/home/node/.codex/auth.json`. |
+| Codex credential | Store a dedicated CI subscription `auth.json` in the scoped Secrets Manager secret. | Confirm the runner restores it, Codex cannot read it, and permitted token rotation passes write-back validation. |
 | Dependency access | The App installation at `AGENT_APM_APP_OWNER` must include every private repository named by `apm.yml`; no repository name is hard-coded in the workflow. | Run the DevContainer lifecycle command with the read-only token. |
 
 ## Operation  
 
 The fixed branch name and existing-PR lookup make reruns idempotent. A preflight query reads the live Issue state, so closed Issues stop without a comment. An open Issue whose branch has a merged pull request receives a stop comment and has its `agent` label removed. An open or closed unmerged pull request is updated or reopened; a merged pull request blocks duplicate creation. Claude writes the initial plan, Codex reviews it once, and Claude writes a final plan only when the review requests revision. A plan failure falls back to direct implementation, and an unavailable plan review keeps the initial plan.  
 
-Codex produces the implementation with full filesystem access. Once a non-empty `implementation.diff` exists, every later phase is best-effort: a failed command or an exhausted time budget is recorded as a skipped phase and the publisher continues toward a pull request. Implementation reviews return structured JSON; invalid or unavailable output is recorded as a skipped review. A `FAIL` review can trigger one Codex fix, after which checks are regenerated without a confirmation review.  
+Codex reviews run with read-only access and implementations run with workspace access. Both profiles hide `~/.codex` and disable network access. A sandbox preflight runs before planning and stops the workflow if those constraints are unavailable. Once a non-empty `implementation.diff` exists, every later phase is best-effort: a failed command or an exhausted time budget is recorded as a skipped phase and the publisher continues toward a pull request. Implementation reviews return structured JSON; invalid or unavailable output is recorded as a skipped review. A `FAIL` review can trigger one Codex fix, after which checks are regenerated without a confirmation review.  
 
 The checks phase runs the script from the trusted default-branch SHA on every invocation. A failed check can trigger Codex check-fix attempts, with a maximum of three attempts across the run. The final exit code is retained in `checks-status.txt`; a deadline skip is recorded as `SKIPPED` rather than passed. If checks remain failed, the pull request is still created and the review comment reports the failure. The implementation diff is regenerated after each fix round.  
 
@@ -83,4 +93,4 @@ After the implementation and review phases, Claude writes the pull request descr
 | PR body or commit | Record the skipped phase or fallback warning and let the publisher create the pull request from the working tree. |
 | Publisher branch, push, or PR creation | Post an Issue comment containing the failed phase and Actions log URL, then return the original non-zero exit code. |
 
-Only users trusted to start code generation should be allowed to apply the `agent` label. Issue text is treated as untrusted requirements data in every agent prompt. The short-lived GitHub App token is passed only to the DevContainer lifecycle commands through `--remote-env` for APM installation and GitHub Meta API lookup; it is not passed to the AI execution command or written to a file. AWS credentials are kept on the runner. Claude receives its OAuth token only on Claude subprocesses; Codex reads its subscription credential file from its normal home directory.  
+Only users trusted to start code generation should be allowed to apply the `agent` label. Issue text is treated as untrusted requirements data in every agent prompt. The short-lived GitHub App token is passed only to the DevContainer lifecycle commands through `--remote-env` for APM installation and GitHub Meta API lookup; it is not passed to the AI execution command or written to a file. AWS credentials are kept on the runner. Claude receives its OAuth token only on Claude subprocesses, with direct reads and `git diff --no-index` access to the Codex credential path denied. Codex receives its subscription credential from the normal home directory but its permission profiles make that path inaccessible to agent commands.  

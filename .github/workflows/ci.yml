@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Run checks in the existing DevContainer
         uses: devcontainers/ci@v0.3
         with:
@@ -28,3 +31,4 @@ jobs:
             APM_GIT_PROTOCOL=https
             GITHUB_APM_PAT=${{ github.token }}
             GIT_TERMINAL_PROMPT=0
+            AGENT_SMOKE_REQUIRE_SANDBOX=1
