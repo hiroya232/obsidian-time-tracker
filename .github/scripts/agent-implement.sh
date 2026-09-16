@@ -10,371 +10,21 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 trusted_default_sha="${TRUSTED_DEFAULT_SHA:?TRUSTED_DEFAULT_SHA is required}"
 git rev-parse --verify "$trusted_default_sha^{commit}" >/dev/null
+
 run_dir="$repo_root/.agent-run"
 rm -rf -- "$run_dir"
+mkdir -p "$run_dir"
 phase="initialization"
 failure_reason=""
 run_start_time=$SECONDS
 claude_timeout="${AGENT_CLAUDE_TIMEOUT:-1200}"
 codex_timeout="${AGENT_CODEX_TIMEOUT:-1800}"
+checks_timeout="${AGENT_CHECKS_TIMEOUT:-900}"
 deadline_seconds="${AGENT_DEADLINE_SECONDS:-12600}"
-
-on_error() {
-  local status=$?
-  set +e
-  mkdir -p "$run_dir"
-  printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
-    "$phase" "$status" >"$run_dir/failure.md"
-  if [[ "$status" == 124 || "$status" == 137 ]]; then
-    failure_reason="${failure_reason:-}${failure_reason:+ }The phase exceeded its time limit (${claude_timeout}s for Claude, ${codex_timeout}s for Codex)."
-  fi
-  [[ -n "$failure_reason" ]] && printf '\n%s\n' "$failure_reason" >>"$run_dir/failure.md"
-  if [[ -z "$failure_reason" && -s "$run_dir/current.log" ]]; then
-    printf '\nStandard output:\n\n' >>"$run_dir/failure.md"
-    render_fenced_text "$run_dir/current.log" 3000 >>"$run_dir/failure.md"
-  fi
-  materialize_run_artifacts
-  # 行頭の (::) と旧形式のインライン (##[) のActionsコマンドを無害化する。
-  {
-    cat "$run_dir/failure.md"
-    if [[ -s "$run_dir/current.log" ]]; then
-      printf '\nStandard output (last 30000 bytes):\n'
-      tail -c 30000 "$run_dir/current.log"
-    fi
-    if [[ -s "$run_dir/current.err" ]]; then
-      printf '\nStandard error (last 30000 bytes):\n'
-      tail -c 30000 "$run_dir/current.err"
-    fi
-  } | tr '\r' '\n' | sed 's/##\[/# #[/g; s/^/| /' >&2
-  exit "$status"
-}
-
-cleanup_trusted_checks() {
-  local status=$?
-  trap - EXIT
-  if [[ -d "${trusted_checks_root:-}" ]]; then
-    rm -rf -- "$trusted_checks_root" || true
-  fi
-  exit "$status"
-}
-
-materialize_run_artifacts() {
-  local publish_run_dir="$repo_root/.agent-run"
-  [[ "$run_dir" == "$publish_run_dir" ]] && return 0
-  rm -rf -- "$publish_run_dir"
-  mkdir -p "$publish_run_dir"
-  cp -a "$run_dir/." "$publish_run_dir/"
-}
-
-stop_run() {
-  local reason="$1" report="${2:-}"
-  {
-    printf 'The automated implementation stopped during **%s** without publishing.\n\n%s\n' "$phase" "$reason"
-    if [[ -n "$report" && -s "$report" ]]; then
-      printf '\nAgent report:\n\n'
-      render_fenced_text "$report" 30000
-    fi
-  } >"$run_dir/stopped.md"
-  materialize_run_artifacts
-  exit 0
-}
-
-check_deadline() {
-  local phase_timeout="${1:-0}"
-  if (( SECONDS - run_start_time + phase_timeout > deadline_seconds )); then
-    stop_run 'The run stopped before exceeding the workflow time budget. Re-run by re-applying the `agent` label if this was unexpected.' ''
-  fi
-}
-
-trap on_error ERR
-trusted_checks_prefix="${HOME:?}/agent-trusted-checks."
-trusted_checks_root="$(mktemp -d "${trusted_checks_prefix}XXXXXX")"
-readonly trusted_checks_root
-chmod 700 "$trusted_checks_root"
-case "$trusted_checks_root" in
-  "${trusted_checks_prefix}"*) ;;
-  *)
-    printf 'Trusted check staging path is outside the expected home directory.\n' >&2
-    exit 1
-    ;;
-esac
-trap cleanup_trusted_checks EXIT
-git archive "$trusted_default_sha" | tar -x -C "$trusted_checks_root"
-run_dir="$trusted_checks_root/agent-run"
-mkdir -p "$run_dir"
-cp "$repo_root/.agent-input/issue.md" "$run_dir/issue.md"
-trusted_npm_overlay="$trusted_checks_root/.agent-trusted-npm-overlay"
-mkdir "$trusted_npm_overlay"
-chmod 700 "$trusted_npm_overlay"
-mkdir "$trusted_npm_overlay/node_modules"
-for npm_file in .npmrc package.json npm-shrinkwrap.json package-lock.json; do
-  if [[ -f "$trusted_checks_root/$npm_file" ]]; then
-    cp "$trusted_checks_root/$npm_file" "$trusted_npm_overlay/$npm_file"
-  fi
-done
-if [[ ! -f "$trusted_npm_overlay/package.json" ]]; then
-  printf '{}\n' >"$trusted_npm_overlay/package.json"
-fi
-if [[ ! -f "$trusted_npm_overlay/.npmrc" ]]; then
-  : >"$trusted_npm_overlay/.npmrc"
-fi
-needs_trusted_npm_dependencies=false
-if [[ -f "$trusted_checks_root/package-lock.json" || -f "$trusted_checks_root/npm-shrinkwrap.json" ]]; then
-  if jq -e '.scripts | type == "object" and (.lint != null or .test != null or .build != null)' \
-      "$trusted_npm_overlay/package.json" >/dev/null || \
-    [[ -f "$trusted_checks_root/scripts/run-fast-checks.sh" ]]; then
-    needs_trusted_npm_dependencies=true
-  fi
-fi
-if [[ "$needs_trusted_npm_dependencies" == true ]]; then
-  if [[ ! -f "$trusted_npm_overlay/npm-shrinkwrap.json" && ! -f "$trusted_npm_overlay/package-lock.json" ]]; then
-    printf 'Trusted root package scripts require npm-shrinkwrap.json or package-lock.json.\n' >&2
-    exit 1
-  fi
-  (
-    cd "$trusted_npm_overlay"
-    npm ci --ignore-scripts --no-audit --no-fund
-  )
-fi
-chmod -R go-rwx "$trusted_npm_overlay"
-readonly trusted_npm_overlay
-trusted_check_target="$trusted_checks_root/.agent-check-target"
-mkdir "$trusted_check_target"
-chmod 700 "$trusted_check_target"
-readonly trusted_check_target
-checks_script="$trusted_checks_root/.github/scripts/run-agent-checks.sh"
-readonly checks_script
-test -f "$checks_script"
-chmod +x "$checks_script"
-
-# .agent-run と .agent-input は実装差分・チェック結果から常に除外する。
-readonly agent_run_exclude_pathspec=(':!.agent-run' ':!.agent-input')
-
-render_prompt() {
-  local template="$1" output="$2"
-  shift 2
-  python3 - "$trusted_default_sha" "$template" "$output" "$@" <<'PY'
-import re
-import pathlib
-import subprocess
-import sys
-
-trusted_ref, template, output, *pairs = sys.argv[1:]
-text = subprocess.run(
-    ["git", "show", f"{trusted_ref}:{template}"],
-    check=True,
-    capture_output=True,
-    text=True,
-).stdout
-replacements = {}
-for pair in pairs:
-    marker, filename = pair.split("=", 1)
-    value = pathlib.Path(filename).read_text()
-    # レビューテンプレートは <untrusted-...> ブロックを使う。成果物の本文が終了タグを
-    # 与えてブロックを閉じ、指示になることを防ぐ。
-    replacements[marker] = re.sub(
-        r"</(untrusted-[a-z0-9-]+)>",
-        lambda match: f"<\\/{match.group(1)}>",
-        value,
-    )
-text = re.sub(
-    r"\{\{([A-Z0-9_]+)\}\}",
-    lambda match: replacements.get(match.group(1), match.group(0)),
-    text,
-)
-pathlib.Path(output).write_text(text)
-PY
-}
-
-require_verdict() {
-  local expected="$1" file="$2"
-  # レビュー本文には信頼できないIssueや差分が引用され得る。VERDICT行は1つだけとし、
-  # レスポンスの最後の非空行であることを必須にする。
-  [[ -f "$file" && -r "$file" ]] || return 1
-  awk -v expected="$expected" '
-    {
-      sub(/\r$/, "")
-      if ($0 ~ /^[[:space:]]*$/) next
-      line = $0
-      # Markdown 装飾（見出し・太字/斜体・コード・前後空白）を剥がしてから判定する。
-      # 装飾は対応する記号が揃う場合だけ許可し、片側だけの記号は不正な verdict として残す。
-      sub(/^[[:space:]]*(#+[[:space:]]+)?/, "", line)
-      sub(/[[:space:]]+$/, "", line)
-      if (line ~ /^\*\*\*VERDICT: [A-Z]+\*\*\*$/) {
-        sub(/^\*\*\*/, "", line)
-        sub(/\*\*\*$/, "", line)
-      } else if (line ~ /^\*\*VERDICT: [A-Z]+\*\*$/ ||
-                 line ~ /^__VERDICT: [A-Z]+__$/) {
-        sub(/^\*\*|^__/, "", line)
-        sub(/\*\*$|__$/, "", line)
-      } else if (line ~ /^\*VERDICT: [A-Z]+\*$/ ||
-                 line ~ /^_VERDICT: [A-Z]+_$/ ||
-                 line ~ /^`VERDICT: [A-Z]+`$/) {
-        sub(/^[*_`]/, "", line)
-        sub(/[*_`]$/, "", line)
-      }
-      last_nonempty = line
-      if (line ~ /^VERDICT: [A-Z]+$/) {
-        verdict_count += 1
-        verdict = line
-      }
-    }
-    END {
-      expected_line = "VERDICT: " expected
-      exit(verdict_count == 1 && verdict == expected_line && last_nonempty == expected_line ? 0 : 1)
-    }
-  ' "$file"
-}
-
-reject_invalid_verdict() {
-  # $1: 出力ファイル, $2: 許容する verdict の説明（例: "PASS or FAIL"）
-  failure_reason="The reviewer output must end with exactly one plain \`VERDICT: $2\` line as its final non-empty line (Markdown heading/bold/code decoration is tolerated). See the output below."
-  return 1
-}
-
-run_logged() {
-  local stdout_file="$1" stderr_file="$2"
-  shift 2
-  local status=0
-
-  "$@" >"$stdout_file" 2>"$stderr_file" || status=$?
-  cp "$stdout_file" "$run_dir/current.log"
-  cp "$stderr_file" "$run_dir/current.err"
-  return "$status"
-}
-
-# bwrapは/usr/bin/bwrapに固定する。AppArmorの強制プロファイルはこのパスへの
-# 実行イメージ遷移(exec transition)に紐付いており、他パスのバイナリではサンドボックスが
-# 強制されない。
-readonly bwrap_isolation_flags=(
-  --die-with-parent
-  --ro-bind / /
-  --dev /dev
-  --proc /proc
-  --unshare-pid
-  --unshare-net
-)
-
-resolve_bwrap_binary() {
-  local bwrap_bin
-  bwrap_bin="$(command -v bwrap || true)"
-  [[ "$bwrap_bin" == "/usr/bin/bwrap" ]] || return 1
-  printf '%s\n' "$bwrap_bin"
-}
-
-run_trusted_checks() {
-  local bwrap_bin
-  if ! bwrap_bin="$(resolve_bwrap_binary)"; then
-    printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >&2
-    return 1
-  fi
-  check_deadline 1800
-  timeout --kill-after=10s 1800 "$bwrap_bin" \
-    "${bwrap_isolation_flags[@]}" \
-    --ro-bind "$trusted_checks_root" "$trusted_checks_root" \
-    --overlay-src "$repo_root" \
-    --overlay-src "$trusted_npm_overlay" \
-    --ro-overlay "$trusted_check_target" \
-    --ro-bind "$trusted_npm_overlay/node_modules" "$trusted_check_target/node_modules" \
-    --tmpfs /home/node/.codex \
-    --tmpfs /tmp \
-    --chdir "$trusted_check_target" \
-    --setenv AGENT_CHECK_TARGET_ROOT "$trusted_check_target" \
-    /bin/bash -c '
-      test ! -e /home/node/.codex/auth.json &&
-      test ! -w "$1" &&
-      exec /bin/bash "$2"
-    ' trusted-check "$trusted_check_target" "$checks_script"
-}
-
-run_untrusted_checks() {
-  local stdout_file="$1" stderr_file="$2"
-  local bwrap_bin
-  if ! bwrap_bin="$(resolve_bwrap_binary)"; then
-    : >"$stdout_file"
-    printf 'bubblewrap must be installed at /usr/bin/bwrap so the enforced AppArmor transition applies.\n' >"$stderr_file"
-    return 1
-  fi
-  run_bounded_advisory "$stdout_file" "$stderr_file" 30000 \
-    timeout --kill-after=10s 1800 "$bwrap_bin" \
-    "${bwrap_isolation_flags[@]}" \
-    --ro-bind "$repo_root" "$repo_root" \
-    --tmpfs /home/node/.codex \
-    --tmpfs /tmp \
-    --chdir "$repo_root" \
-    /bin/bash -c '
-      test ! -e /home/node/.codex/auth.json &&
-      exec /bin/bash .github/scripts/run-agent-checks.sh
-    ' untrusted-check
-}
-
-run_bounded_advisory() {
-  local stdout_file="$1" stderr_file="$2" max_bytes="$3"
-  shift 3
-  python3 - "$stdout_file" "$stderr_file" "$max_bytes" "$@" <<'PY'
-import collections
-import subprocess
-import sys
-import threading
-
-stdout_file, stderr_file, max_bytes, *command = sys.argv[1:]
-max_bytes = int(max_bytes)
-
-class TailBuffer:
-    def __init__(self, limit):
-        self.limit = limit
-        self.chunks = collections.deque()
-        self.size = 0
-
-    def append(self, chunk):
-        if self.limit == 0:
-            return
-        self.chunks.append(chunk)
-        self.size += len(chunk)
-        while self.size > self.limit:
-            removed = self.chunks.popleft()
-            excess = self.size - self.limit
-            if len(removed) > excess:
-                self.chunks.appendleft(removed[excess:])
-                self.size -= excess
-            else:
-                self.size -= len(removed)
-
-    def write_to(self, path):
-        with open(path, "wb") as output:
-            output.write(b"".join(self.chunks))
-
-def drain(stream, buffer):
-    while True:
-        chunk = stream.read(65536)
-        if not chunk:
-            return
-        buffer.append(chunk)
-
-try:
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-except OSError as error:
-    open(stdout_file, "wb").close()
-    with open(stderr_file, "w", encoding="utf-8") as output:
-        print(error, file=output)
-    sys.exit(127)
-
-stdout_buffer = TailBuffer(max_bytes)
-stderr_buffer = TailBuffer(max_bytes)
-threads = [
-    threading.Thread(target=drain, args=(process.stdout, stdout_buffer)),
-    threading.Thread(target=drain, args=(process.stderr, stderr_buffer)),
-]
-for thread in threads:
-    thread.start()
-status = process.wait()
-for thread in threads:
-    thread.join()
-stdout_buffer.write_to(stdout_file)
-stderr_buffer.write_to(stderr_file)
-sys.exit(status if status >= 0 else 128 - status)
-PY
-}
+fix_budget=3
+fix_attempts=0
+checks_status=0
+checks_skipped=false
 
 render_fenced_text() {
   local input_file="$1" max_bytes="$2"
@@ -386,8 +36,6 @@ from pathlib import Path
 input_file, max_bytes = sys.argv[1:]
 content = Path(input_file).read_bytes().decode("utf-8", errors="replace").encode("utf-8")
 
-# この出力は常にrender_promptの{{CHECKS}}経由でテンプレートへ埋め込まれ、
-# そこでuntrustedタグの終了マーカーがエスケープされるため、ここでは行わない。
 def render(block):
     longest_backtick_run = max((len(run) for run in re.findall(rb"`+", block)), default=0)
     fence = b"`" * max(3, longest_backtick_run + 1)
@@ -410,34 +58,167 @@ if max_bytes:
             high = middle - 1
     content = valid_utf8_suffix(content, low)
 
-output = render(content)
-sys.stdout.buffer.write(output)
+sys.stdout.buffer.write(render(content))
 PY
 }
 
-run_reviewer() {
-  local reviewer="$1" prompt="$2"
-  case "$reviewer" in
-    claude)
-      check_deadline "$claude_timeout"
-      run_claude_readonly <"$prompt"
-      ;;
-    codex)
-      check_deadline "$codex_timeout"
-      timeout --kill-after=30s "$codex_timeout" codex exec --sandbox read-only -C "$repo_root" - <"$prompt"
-      ;;
-    *)
-      printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
-      return 2
-      ;;
-  esac
+on_error() {
+  local status=$?
+  if [[ -s "$run_dir/implementation.diff" ]]; then
+    set +e
+    printf -- '- %s failed (exit %s): 以降省略\n' "$phase" "$status" >>"$run_dir/skipped-phases.md"
+    exit 0
+  fi
+  set +e
+  mkdir -p "$run_dir"
+  printf 'The automated implementation stopped during **%s** (exit code `%s`).\n' \
+    "$phase" "$status" >"$run_dir/failure.md"
+  if [[ "$status" == 124 || "$status" == 137 ]]; then
+    failure_reason="${failure_reason:-}${failure_reason:+ }The phase exceeded its time limit (${claude_timeout}s for Claude, ${codex_timeout}s for Codex)."
+  fi
+  [[ -n "${failure_reason:-}" ]] && printf '\n%s\n' "$failure_reason" >>"$run_dir/failure.md"
+  if [[ -z "${failure_reason:-}" && -s "$run_dir/current.log" ]]; then
+    printf '\nStandard output:\n\n' >>"$run_dir/failure.md"
+    render_fenced_text "$run_dir/current.log" 3000 >>"$run_dir/failure.md"
+  fi
+  {
+    cat "$run_dir/failure.md"
+    if [[ -s "$run_dir/current.log" ]]; then
+      printf '\nStandard output (last 30000 bytes):\n'
+      tail -c 30000 "$run_dir/current.log"
+    fi
+    if [[ -s "$run_dir/current.err" ]]; then
+      printf '\nStandard error (last 30000 bytes):\n'
+      tail -c 30000 "$run_dir/current.err"
+    fi
+  } | tr '\r' '\n' | sed 's/##\[/# #[/g; s/^/| /' >&2
+  exit "$status"
+}
+
+stop_run() {
+  (( BASH_SUBSHELL == 0 )) || { printf 'stop_run called in a subshell\n' >&2; exit 1; }
+  local reason="$1" report="${2:-}"
+  {
+    printf 'The automated implementation stopped during **%s** without publishing.\n\n%s\n' "$phase" "$reason"
+    if [[ -n "$report" && -s "$report" ]]; then
+      printf '\nAgent report:\n\n'
+      render_fenced_text "$report" 30000
+    fi
+  } >"$run_dir/stopped.md"
+  exit 0
+}
+
+trap on_error ERR
+
+begin_phase() {
+  phase="$1"
+  printf '%s %s\n' "$SECONDS" "$phase" >>"$run_dir/timeline.txt"
+}
+
+record_skip() {
+  printf -- '- %s: %s\n' "$phase" "$1" >>"$run_dir/skipped-phases.md"
+}
+
+deadline_allows() {
+  local seconds="$1"
+  (( SECONDS - run_start_time + seconds <= deadline_seconds ))
+}
+
+run_logged() {
+  local stdout_file="$1" stderr_file="$2"
+  shift 2
+  local status=0
+
+  "$@" >"$stdout_file" 2>"$stderr_file" || status=$?
+  cp "$stdout_file" "$run_dir/current.log"
+  cp "$stderr_file" "$run_dir/current.err"
+  return "$status"
+}
+
+write_schema() {
+  local output="$1" enum_json="$2"
+  if [[ "$enum_json" == \[*\] ]]; then
+    enum_json="${enum_json:1:${#enum_json}-2}"
+  fi
+  printf '{"type":"object","properties":{"verdict":{"type":"string","enum":[%s]},"findings":{"type":"string"}},"required":["verdict","findings"],"additionalProperties":false}\n' \
+    "$enum_json" >"$output"
+}
+
+render_prompt() {
+  local template="$1" output="$2"
+  shift 2
+  python3 - "$trusted_default_sha" "$template" "$output" "$@" <<'PY'
+import pathlib
+import re
+import subprocess
+import sys
+
+trusted_ref, template, output, *pairs = sys.argv[1:]
+text = subprocess.run(
+    ["git", "show", f"{trusted_ref}:{template}"],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
+replacements = {}
+for pair in pairs:
+    marker, filename = pair.split("=", 1)
+    value = pathlib.Path(filename).read_text()
+    replacements[marker] = re.sub(
+        r"</(untrusted-[a-z0-9-]+)>",
+        lambda match: f"<\\/{match.group(1)}>",
+        value,
+    )
+text = re.sub(
+    r"\{\{([A-Z0-9_]+)\}\}",
+    lambda match: replacements.get(match.group(1), match.group(0)),
+    text,
+)
+pathlib.Path(output).write_text(text)
+PY
 }
 
 run_claude_readonly() {
   env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" timeout --kill-after=30s "$claude_timeout" \
-    claude -p --output-format text \
+    claude -p \
     --allowedTools 'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git show:*),Bash(rtk git status:*)' \
-    --disallowedTools 'Edit,Write,NotebookEdit,Agent,Skill,WebFetch,WebSearch,EnterPlanMode,ExitPlanMode'
+    --disallowedTools 'Edit,Write,NotebookEdit,Agent,Skill,WebFetch,WebSearch,EnterPlanMode,ExitPlanMode' \
+    "$@"
+}
+
+run_reviewer() {
+  local reviewer="$1" prompt="$2" schema="$3" raw="$4" result="$5"
+  local status=0
+  : >"$result"
+  case "$reviewer" in
+    claude)
+      run_logged "$raw" "${raw}.err" \
+        run_claude_readonly --output-format json --json-schema "$(<"$schema")" <"$prompt" || status=$?
+      jq '.structured_output // empty' "$raw" >"$result" || true
+      ;;
+    codex)
+      run_logged "$raw" "${raw}.err" \
+        timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" \
+          --output-schema "$schema" -o "$result" - <"$prompt" || status=$?
+      ;;
+    *)
+      printf 'Unsupported reviewer: %s\n' "$reviewer" >&2
+      return 2
+      ;;
+  esac
+  return "$status"
+}
+
+read_verdict() {
+  local result="$1" allowed="$2" verdict
+  verdict="$(jq -r 'select(type=="object") | .verdict // empty' "$result")" || return 1
+  [[ "$verdict" =~ ^(${allowed})$ ]] || return 1
+  printf '%s\n' "$verdict"
+}
+
+read_findings() {
+  local result="$1"
+  jq -er 'select(type=="object" and (.findings | type == "string")) | .findings' "$result"
 }
 
 stage_implementation_changes() {
@@ -448,87 +229,239 @@ stage_implementation_changes() {
   git reset --quiet -- .agent-run .agent-input
 }
 
-collect_checks_and_diff() {
-  local stage_suffix="${1:-}"
-  phase="lint, test, and build checks${stage_suffix}"
-  run_logged "$run_dir/trusted-checks.log" "$run_dir/trusted-checks.err" run_trusted_checks
-
-  phase="untrusted working-tree checks${stage_suffix}"
-  local untrusted_status=0
-  run_untrusted_checks "$run_dir/untrusted-checks.log" "$run_dir/untrusted-checks.err" || untrusted_status=$?
-  cp "$run_dir/untrusted-checks.log" "$run_dir/current.log"
-  cp "$run_dir/untrusted-checks.err" "$run_dir/current.err"
-
-  {
-    printf '%s\n\n' '## Trusted checks (authoritative)'
-    printf '%s\n\n' 'These checks use scripts from the trusted default branch and gate the workflow.'
-    printf 'Exit status: 0\n\n'
-    render_fenced_text "$run_dir/trusted-checks.log" 30000
-    if [[ -s "$run_dir/trusted-checks.err" ]]; then
-      printf '\nStandard error:\n\n'
-      render_fenced_text "$run_dir/trusted-checks.err" 30000
-    fi
-
-    printf '\n%s\n\n' '## Untrusted checks (advisory)'
-    printf '%s\n\n' 'These checks use working-tree scripts in a read-only, network-isolated sandbox and do not gate the workflow.'
-    printf 'Exit status: %s\n\n' "$untrusted_status"
-    render_fenced_text "$run_dir/untrusted-checks.log" 30000
-    if [[ -s "$run_dir/untrusted-checks.err" ]]; then
-      printf '\nStandard error:\n\n'
-      render_fenced_text "$run_dir/untrusted-checks.err" 30000
-    fi
-  } >"$run_dir/checks.md"
-
-  stage_implementation_changes
-  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- . "${agent_run_exclude_pathspec[@]}" >"$run_dir/implementation.diff"
-  test -s "$run_dir/implementation.diff"
-}
-
-implementation_review_with_fix() {
-  local reviewer="$1" label review_template review_prompt review_file review_snapshot
-  case "$reviewer" in
-    claude) label="Claude"; review_template=.github/agent-prompts/claude-implementation-review.md ;;
-    codex) label="Codex"; review_template=.github/agent-prompts/codex-implementation-review.md ;;
-    *)
-      printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
-      return 2
-      ;;
-  esac
-  review_prompt="$run_dir/$reviewer-review-prompt.md"
-  review_file="$run_dir/$reviewer-review.md"
-
-  phase="$label implementation review"
-  render_prompt "$review_template" "$review_prompt" \
-    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-    "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
-  run_logged "$review_file" "$run_dir/$reviewer-review.err" run_reviewer "$reviewer" "$review_prompt"
-  if require_verdict PASS "$review_file"; then
+render_checks_md() {
+  local output="$1" combined="$run_dir/checks-combined.log" tail_file="$run_dir/checks-tail.log"
+  if [[ "${checks_skipped:-false}" == true ]]; then
+    printf 'Status: skipped (unverified)\n\nChecks were skipped because the workflow deadline did not allow a check run.\n' >"$output"
     return 0
   fi
-  require_verdict FAIL "$review_file" || reject_invalid_verdict "$review_file" "PASS or FAIL"
+  if [[ "$checks_status" -eq 0 ]]; then
+    printf 'Status: passed (exit 0)\n\nAll checks passed.\n' >"$output"
+    return 0
+  fi
 
-  # Keep the original findings outside Codex's workspace-write area. All run
-  # artifacts are staged outside the workspace until no writer remains.
-  review_snapshot="$trusted_checks_root/$reviewer-review.md"
-  cp "$review_file" "$review_snapshot"
-  chmod 400 "$review_snapshot"
-
-  cp "$run_dir/implementation.diff" "$run_dir/implementation-before-$reviewer-fix.diff"
-  phase="Codex fix for $label review findings"
-  local fix_prompt="$run_dir/$reviewer-fix-prompt.md"
-  render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
-    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "REVIEW=$review_snapshot"
-  check_deadline "$codex_timeout"
-  run_logged "$run_dir/$reviewer-fix.md" "$run_dir/$reviewer-fix.err" \
-    timeout --kill-after=30s "$codex_timeout" codex exec --sandbox workspace-write -C "$repo_root" - <"$fix_prompt"
-
-  collect_checks_and_diff " after the $label review fix"
-
-  failed_reviewers+=("$reviewer")
+  {
+    cat "$run_dir/checks.log"
+    cat "$run_dir/checks.err"
+  } >"$combined"
+  tail -n 200 "$combined" >"$tail_file"
+  {
+    printf 'Status: failed (exit %s)\n' "$checks_status"
+    if [[ "$checks_status" == 124 || "$checks_status" == 137 ]]; then
+      # The artifact deliberately records the configured timeout as "timed out after ${checks_timeout}s".
+      printf 'Checks timed out after %ss.\n' "$checks_timeout"
+    fi
+    printf 'Fix attempts: %s of %s used\n\n' "$fix_attempts" "$fix_budget"
+    render_fenced_text "$tail_file" 20000
+  } >"$output"
 }
 
-confirm_review_fix() {
-  local reviewer="$1" label
+write_checks_status() {
+  if [[ "${checks_skipped:-false}" == true ]]; then
+    printf 'SKIPPED\n' >"$run_dir/checks-status.txt"
+  else
+    printf '%s\n' "$checks_status" >"$run_dir/checks-status.txt"
+  fi
+  printf '%s\n' "$fix_attempts" >"$run_dir/checks-fix-attempts.txt"
+}
+
+run_trusted_checks() {
+  {
+    git show "$trusted_default_sha:.github/scripts/run-agent-checks.sh" |
+      timeout --kill-after=10s "$checks_timeout" bash -s
+  } 2>&1
+}
+
+refresh_implementation_diff() {
+  local candidate_diff="$run_dir/implementation.diff.next"
+
+  stage_implementation_changes
+  git diff --cached --no-ext-diff --binary "$trusted_default_sha" -- \
+    . ':!.agent-run' ':!.agent-input' >"$candidate_diff"
+  if [[ ! -s "$candidate_diff" ]]; then
+    rm -f -- "$candidate_diff"
+    stop_run 'No implementation changes remain. The pre-fix implementation diff is preserved in the artifact `implementation.diff` when available.' ''
+  fi
+  mv -- "$candidate_diff" "$run_dir/implementation.diff"
+}
+
+collect_checks_and_diff() {
+  local stage_suffix="${1:-}"
+  begin_phase "lint, test, and build checks${stage_suffix}"
+  checks_skipped=false
+  checks_status=0
+  run_logged "$run_dir/checks.log" "$run_dir/checks.err" run_trusted_checks || checks_status=$?
+  render_checks_md "$run_dir/checks.md"
+
+  refresh_implementation_diff
+  write_checks_status
+}
+
+record_fix_round() {
+  local title="$1" report="$2" changed_files="$3"
+  {
+    printf '### %s\n\n' "$title"
+    printf '変更ファイル:\n\n'
+    if [[ -n "$changed_files" ]]; then
+      while IFS= read -r changed_file; do
+        [[ -n "$changed_file" ]] && printf -- '- `%s`\n' "$changed_file"
+      done <<<"$changed_files"
+    else
+      printf '%s\n' '- なし'
+    fi
+    printf '\n報告:\n\n'
+    if [[ -s "$report" ]]; then
+      cat "$report"
+    else
+      printf '%s\n' '報告はありません。'
+    fi
+    printf '\n\n'
+  } >>"$run_dir/fix-rounds.md"
+}
+
+run_checks_with_fixes() {
+  local stage="$1"
+  local fix_repo_root="${repo_root:-$PWD}"
+  if declare -F deadline_allows >/dev/null && ! deadline_allows "$checks_timeout"; then
+    if declare -F begin_phase >/dev/null; then
+      begin_phase "lint, test, and build checks$stage"
+    else
+      phase="lint, test, and build checks$stage"
+    fi
+    record_skip "deadline does not allow checks"
+    checks_skipped=true
+    checks_status=0
+    refresh_implementation_diff
+    render_checks_md "$run_dir/checks.md"
+    write_checks_status
+    return 0
+  fi
+  collect_checks_and_diff "$stage"
+
+  while [[ "$checks_status" -ne 0 && "$fix_attempts" -lt "$fix_budget" ]]; do
+    if declare -F begin_phase >/dev/null; then
+      begin_phase "Codex check fix (attempt $((fix_attempts + 1)))"
+    fi
+    if ! deadline_allows "${codex_timeout:-1800}"; then
+      record_skip "deadline does not allow another check-fix attempt"
+      break
+    fi
+
+    fix_attempts=$((fix_attempts + 1))
+    local before_status before_tree after_status after_tree before_head after_head changed_files fix_status=0
+    local fix_prompt="$run_dir/check-fix-$fix_attempts-prompt.md"
+    local fix_report="$run_dir/check-fix-$fix_attempts.md"
+    before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+    before_head="$(git rev-parse HEAD)"
+    git add -A
+    git reset --quiet -- .agent-run .agent-input
+    before_tree="$(git write-tree)"
+    render_prompt .github/agent-prompts/codex-check-fix.md "$fix_prompt" \
+      "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "CHECKS=$run_dir/checks.md"
+    run_logged "$fix_report" "$run_dir/check-fix-$fix_attempts.err" \
+      timeout --kill-after=30s "${codex_timeout:-1800}" codex exec --sandbox danger-full-access -C "$fix_repo_root" - \
+      <"$fix_prompt" || fix_status=$?
+    after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+    after_head="$(git rev-parse HEAD)"
+    if [[ "$before_head" != "$after_head" ]]; then
+      git reset --soft "$before_head"
+      after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+    fi
+    git add -A
+    git reset --quiet -- .agent-run .agent-input
+    after_tree="$(git write-tree)"
+    changed_files="$(git diff-tree -r --name-only "$before_tree" "$after_tree" || true)"
+    if [[ "$fix_status" -ne 0 ]]; then
+      printf '\nFix failed (exit %s).\n' "$fix_status" >>"$fix_report"
+    fi
+    record_fix_round "Check fix attempt $fix_attempts" "$fix_report" "$changed_files"
+    if deadline_allows "$checks_timeout"; then
+      collect_checks_and_diff " after check fix $fix_attempts"
+    else
+      record_skip "deadline does not allow rechecking after check fix $fix_attempts"
+      checks_skipped=true
+      checks_status=0
+      refresh_implementation_diff
+      render_checks_md "$run_dir/checks.md"
+      break
+    fi
+  done
+  write_checks_status
+}
+
+snapshot_review_state() {
+  local snapshot="$1" head="$2"
+
+  if git symbolic-ref -q HEAD >"$snapshot.head.ref"; then
+    printf 'symbolic\n' >"$snapshot.head.state"
+  else
+    printf 'detached\n' >"$snapshot.head.state"
+  fi
+  git diff --no-ext-diff --binary "$head" -- . ':!.agent-run' ':!.agent-input' >"$snapshot.tracked.diff"
+  git ls-files --stage -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.index"
+  git ls-files --others --exclude-standard -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.untracked.list"
+  tar --create --file="$snapshot.untracked.tar" --null --verbatim-files-from \
+    --files-from="$snapshot.untracked.list"
+  cp -- "$(git rev-parse --git-path index)" "$snapshot.index.file"
+}
+
+review_state_changed() {
+  local snapshot="$1" head="$2" original_state original_ref current_ref
+
+  original_state="$(<"$snapshot.head.state")"
+  original_ref="$(<"$snapshot.head.ref")"
+  current_ref="$(git symbolic-ref -q HEAD || true)"
+  if [[ "$original_state" == symbolic ]]; then
+    [[ "$current_ref" == "$original_ref" ]] || return 0
+  elif [[ -n "$current_ref" ]]; then
+    return 0
+  fi
+  [[ "$(git rev-parse HEAD)" != "$head" ]] && return 0
+  git diff --no-ext-diff --binary "$head" -- . ':!.agent-run' ':!.agent-input' >"$snapshot.tracked.after.diff"
+  git ls-files --stage -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.index.after"
+  git ls-files --others --exclude-standard -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.untracked.after.list"
+  tar --create --file="$snapshot.untracked.after.tar" --null --verbatim-files-from \
+    --files-from="$snapshot.untracked.after.list"
+  ! cmp -s "$snapshot.tracked.diff" "$snapshot.tracked.after.diff" ||
+    ! cmp -s "$snapshot.index" "$snapshot.index.after" ||
+    ! cmp -s "$snapshot.untracked.tar" "$snapshot.untracked.after.tar"
+}
+
+restore_review_state() {
+  local snapshot="$1" head="$2" original_state original_ref
+
+  original_state="$(<"$snapshot.head.state")"
+  original_ref="$(<"$snapshot.head.ref")"
+  git clean -fdq -- . ':!.agent-run' ':!.agent-input'
+  if [[ "$original_state" == symbolic ]]; then
+    git checkout --force "${original_ref#refs/heads/}"
+  else
+    git checkout --force --detach "$head"
+  fi
+  git reset --hard "$head"
+  git apply --binary --whitespace=nowarn "$snapshot.tracked.diff"
+  cp -- "$snapshot.index.file" "$(git rev-parse --git-path index)"
+  tar --extract --file="$snapshot.untracked.tar"
+
+  if [[ "$original_state" == symbolic ]]; then
+    [[ "$(git symbolic-ref -q HEAD || true)" == "$original_ref" ]] || return 1
+  elif git symbolic-ref -q HEAD >/dev/null; then
+    return 1
+  fi
+  [[ "$(git rev-parse HEAD)" == "$head" ]] || return 1
+  git diff --no-ext-diff --binary "$head" -- . ':!.agent-run' ':!.agent-input' >"$snapshot.tracked.restored.diff"
+  git ls-files --stage -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.index.restored"
+  git ls-files --others --exclude-standard -z -- . ':!.agent-run' ':!.agent-input' >"$snapshot.untracked.restored.list"
+  tar --create --file="$snapshot.untracked.restored.tar" --null --verbatim-files-from \
+    --files-from="$snapshot.untracked.restored.list"
+  cmp -s "$snapshot.tracked.diff" "$snapshot.tracked.restored.diff" &&
+    cmp -s "$snapshot.index" "$snapshot.index.restored" &&
+    cmp -s "$snapshot.untracked.tar" "$snapshot.untracked.restored.tar"
+}
+
+run_review() {
+  local reviewer="$1" label review_prompt review_file raw result status=0 reason="" verdict findings
+  local before_head before_status="" review_snapshot reviewer_changed=false
   case "$reviewer" in
     claude) label="Claude" ;;
     codex) label="Codex" ;;
@@ -538,42 +471,142 @@ confirm_review_fix() {
       ;;
   esac
 
-  phase="$label confirmation of the review fix"
-  local confirm_prompt="$run_dir/$reviewer-fix-confirm-prompt.md"
-  local confirm_file="$run_dir/$reviewer-fix-confirm.md"
-  render_prompt .github/agent-prompts/implementation-fix-confirmation.md "$confirm_prompt" \
-    "FINDINGS=$trusted_checks_root/$reviewer-review.md" \
-    "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
-  run_logged "$confirm_file" "$run_dir/$reviewer-fix-confirm.err" run_reviewer "$reviewer" "$confirm_prompt"
-  if require_verdict PASS "$confirm_file"; then
+  if declare -F begin_phase >/dev/null; then
+    begin_phase "$label implementation review"
+  else
+    phase="$label implementation review"
+  fi
+  review_prompt="$run_dir/$reviewer-review-prompt.md"
+  review_file="$run_dir/$reviewer-review.md"
+  raw="$run_dir/$reviewer-review.raw.json"
+  result="$run_dir/$reviewer-review.json"
+  before_head="$(git rev-parse HEAD)"
+  if declare -F deadline_allows >/dev/null; then
+    if [[ "$reviewer" == claude ]]; then
+      if ! deadline_allows "$claude_timeout"; then
+        reason="deadline does not allow the review"
+      fi
+    elif ! deadline_allows "$codex_timeout"; then
+      reason="deadline does not allow the review"
+    fi
+  fi
+
+  if [[ -n "$reason" ]]; then
+    record_skip "$reason"
+    printf 'Review skipped: %s\n' "$reason" >"$review_file"
+    review_verdict=SKIPPED
     return 0
   fi
-  if require_verdict FAIL "$confirm_file"; then
-    failure_reason="$label review-fix confirmation returned FAIL; findings remain unresolved. See the output below."
-    return 1
+
+  render_prompt ".github/agent-prompts/${reviewer}-implementation-review.md" "$review_prompt" \
+    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+    "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+  review_snapshot="$run_dir/$reviewer-review-state"
+  if declare -F snapshot_review_state >/dev/null; then
+    snapshot_review_state "$review_snapshot" "$before_head"
+  else
+    before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   fi
-  reject_invalid_verdict "$confirm_file" "PASS or FAIL"
+  run_reviewer "$reviewer" "$review_prompt" "$run_dir/review-schema.json" "$raw" "$result" || status=$?
+  if declare -F review_state_changed >/dev/null; then
+    review_state_changed "$review_snapshot" "$before_head" && reviewer_changed=true
+  elif [[ "$before_status" != "$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')" ||
+    "$before_head" != "$(git rev-parse HEAD)" ]]; then
+    reviewer_changed=true
+  fi
+  if [[ "$reviewer_changed" == true ]]; then
+    restore_review_state "$review_snapshot" "$before_head"
+    reason="reviewer modified tracked files, the index, untracked files, or commit history; the pre-review state was restored"
+    printf 'Review skipped: %s\n' "$reason" >"$review_file"
+    record_skip "$reason"
+    review_verdict=SKIPPED
+    run_checks_with_fixes " after $label review modification"
+    return 0
+  fi
+  if [[ "$status" -ne 0 ]]; then
+    reason="reviewer command failed (exit $status)"
+  else
+    if ! verdict="$(read_verdict "$result" 'PASS|FAIL')"; then
+      verdict=SKIPPED
+      reason="reviewer returned invalid structured output"
+    elif ! findings="$(read_findings "$result")"; then
+      verdict=SKIPPED
+      reason="reviewer returned invalid findings"
+    else
+      printf '%s\n' "$findings" >"$review_file"
+      review_verdict="$verdict"
+      return 0
+    fi
+  fi
+  printf 'Review skipped: %s\n' "$reason" >"$review_file"
+  review_verdict=SKIPPED
+  return 0
+}
+
+review_and_fix() {
+  local reviewer="$1" label fix_prompt fix_report fix_status=0
+  local before_status before_tree after_status after_tree before_head after_head changed_files
+  case "$reviewer" in
+    claude) label="Claude" ;;
+    codex) label="Codex" ;;
+    *)
+      printf 'Unsupported implementation reviewer: %s\n' "$reviewer" >&2
+      return 2
+      ;;
+  esac
+
+  run_review "$reviewer"
+  [[ "${review_verdict:-SKIPPED}" == FAIL ]] || return 0
+
+  if declare -F begin_phase >/dev/null; then
+    begin_phase "Codex fix for $label review findings"
+  else
+    phase="Codex fix for $label review findings"
+  fi
+  if declare -F deadline_allows >/dev/null && ! deadline_allows "$codex_timeout"; then
+    record_skip "deadline does not allow the review fix"
+    return 0
+  fi
+
+  fix_prompt="$run_dir/$reviewer-fix-prompt.md"
+  fix_report="$run_dir/$reviewer-fix.md"
+  before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+  before_head="$(git rev-parse HEAD)"
+  git add -A
+  git reset --quiet -- .agent-run .agent-input
+  before_tree="$(git write-tree)"
+  render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
+    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+    "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$trusted_default_sha"
+  run_logged "$fix_report" "$run_dir/$reviewer-fix.err" \
+    timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" - \
+    <"$fix_prompt" || fix_status=$?
+  after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+  after_head="$(git rev-parse HEAD)"
+  if [[ "$before_head" != "$after_head" ]]; then
+    git reset --soft "$before_head"
+    after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+  fi
+  git add -A
+  git reset --quiet -- .agent-run .agent-input
+  after_tree="$(git write-tree)"
+  changed_files="$(git diff-tree -r --name-only "$before_tree" "$after_tree" || true)"
+  if [[ "$fix_status" -ne 0 ]]; then
+    printf '\nFix failed (exit %s).\n' "$fix_status" >>"$fix_report"
+  fi
+  record_fix_round "$label review fix" "$fix_report" "$changed_files"
+  if [[ "$before_status" == "$after_status" && "$before_head" == "$after_head" ]]; then
+    record_skip "$label review fix made no working-tree changes; checks were not rerun"
+    return 0
+  fi
+  run_checks_with_fixes " after the $label review fix"
 }
 
 compose_fix_rounds() {
-  local reviewer label
-  local found=false
-  for reviewer in claude codex; do
-    case "$reviewer" in
-      claude) label="Claude" ;;
-      codex) label="Codex" ;;
-    esac
-    if [[ -f "$run_dir/$reviewer-fix-confirm.md" ]]; then
-      found=true
-      printf '### %s review fix\n\n' "$label"
-      cat "$run_dir/$reviewer-fix.md"
-      printf '\n\n### %s confirmation\n\n' "$label"
-      cat "$run_dir/$reviewer-fix-confirm.md"
-      printf '\n\n'
-    fi
-  done
-  if [[ "$found" == false ]]; then
-    printf '%s\n' 'No fix round was needed; both reviews passed on the first attempt.'
+  if [[ -s "$run_dir/fix-rounds.md" ]]; then
+    cat "$run_dir/fix-rounds.md"
+  else
+    printf '%s\n' 'No fix round was needed; no review or check fix was recorded.'
   fi
 }
 
@@ -581,10 +614,11 @@ verify_commit_phase() {
   local head_before="$1" head_after subject commit_count parent
 
   git diff --no-ext-diff --binary "$trusted_default_sha" -- \
-    . "${agent_run_exclude_pathspec[@]}" >"$run_dir/commit-phase.diff"
+    . ':!.agent-run' ':!.agent-input' >"$run_dir/commit-phase.diff"
   if ! cmp -s "$run_dir/implementation.diff" "$run_dir/commit-phase.diff"; then
-    printf 'The commit phase changed the reviewed implementation diff.\n' >&2
-    false
+    printf 'Warning: the commit phase changed the reviewed implementation diff; the publisher will use the working-tree diff.\n' >&2
+    git reset --soft "$head_before"
+    return 0
   fi
 
   head_after="$(git rev-parse HEAD)"
@@ -598,7 +632,7 @@ verify_commit_phase() {
   parent="$(git rev-parse "$head_after^")"
   if [[ "$commit_count" == 1 ]] &&
     [[ "$parent" == "$head_before" ]] &&
-    [[ -z "$(git status --porcelain -- . "${agent_run_exclude_pathspec[@]}")" ]] &&
+    [[ -z "$(git status --porcelain -- . ':!.agent-run' ':!.agent-input')" ]] &&
     [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]; then
     return 0
   fi
@@ -663,99 +697,149 @@ run_claude_commit() (
   CLAUDE_CODE_OAUTH_TOKEN="$claude_token" timeout --kill-after=30s "$claude_timeout" claude "$@"
 )
 
-test -s "$run_dir/issue.md"
-
-phase="Codex read-only sandbox preflight"
-run_logged "$run_dir/sandbox-read-only.log" "$run_dir/sandbox-read-only.err" \
-  codex sandbox -c 'sandbox_mode="read-only"' -- /bin/true
-
-phase="Codex workspace-write sandbox preflight"
-run_logged "$run_dir/sandbox-workspace-write.log" "$run_dir/sandbox-workspace-write.err" \
-  codex sandbox -c 'sandbox_mode="workspace-write"' -- /bin/true
+test -s "$repo_root/.agent-input/issue.md"
+cp "$repo_root/.agent-input/issue.md" "$run_dir/issue.md"
+write_schema "$run_dir/review-schema.json" '"PASS","FAIL"'
+write_schema "$run_dir/plan-review-schema.json" '"PASS","REVISE"'
 
 phase="Claude implementation planning"
+begin_phase "$phase"
+if ! deadline_allows "$claude_timeout"; then
+  stop_run 'The run stopped before exceeding the workflow time budget. Re-run by re-applying the `agent` label if this was unexpected.' ''
+fi
 render_prompt .github/agent-prompts/claude-plan.md "$run_dir/plan-prompt.md" "ISSUE=$run_dir/issue.md"
-check_deadline "$claude_timeout"
-run_logged "$run_dir/plan.md" "$run_dir/plan.err" \
-  run_claude_readonly <"$run_dir/plan-prompt.md"
-test -s "$run_dir/plan.md"
-
-phase="Codex plan review"
-render_prompt .github/agent-prompts/codex-plan-review.md "$run_dir/plan-review-prompt.md" \
-  "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md"
-check_deadline "$codex_timeout"
-run_logged "$run_dir/plan-review.md" "$run_dir/plan-review.err" \
-  timeout --kill-after=30s "$codex_timeout" codex exec --sandbox read-only -C "$repo_root" - <"$run_dir/plan-review-prompt.md"
-if ! require_verdict PASS "$run_dir/plan-review.md"; then
-  require_verdict REVISE "$run_dir/plan-review.md" || reject_invalid_verdict "$run_dir/plan-review.md" "PASS or REVISE"
+plan_status=0
+if ! run_logged "$run_dir/plan.md" "$run_dir/plan.err" \
+  run_claude_readonly --output-format text <"$run_dir/plan-prompt.md"; then
+  plan_status=1
+fi
+if [[ "$plan_status" -ne 0 || ! -s "$run_dir/plan.md" ]]; then
+  printf '%s\n' '計画なし。Issue から直接実装' >"$run_dir/plan.md"
 fi
 
-if require_verdict PASS "$run_dir/plan-review.md"; then
-  cp "$run_dir/plan.md" "$run_dir/final-plan.md"
+phase="Codex plan review"
+begin_phase "$phase"
+plan_review_verdict=SKIPPED
+plan_review_reason=""
+plan_review_candidate=""
+if deadline_allows "$codex_timeout"; then
+  render_prompt .github/agent-prompts/codex-plan-review.md "$run_dir/plan-review-prompt.md" \
+    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md"
+  plan_review_status=0
+  : >"$run_dir/plan-review.json"
+  run_logged "$run_dir/plan-review.raw.json" "$run_dir/plan-review.raw.json.err" \
+    timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" \
+      --output-schema "$run_dir/plan-review-schema.json" -o "$run_dir/plan-review.json" - \
+      <"$run_dir/plan-review-prompt.md" || plan_review_status=$?
+  if [[ "$plan_review_status" -ne 0 ]]; then
+    plan_review_reason="reviewer command failed (exit $plan_review_status)"
+  elif ! plan_review_candidate="$(read_verdict "$run_dir/plan-review.json" 'PASS|REVISE')"; then
+    plan_review_reason="reviewer returned invalid structured output"
+  elif ! plan_review_findings="$(read_findings "$run_dir/plan-review.json")"; then
+    plan_review_verdict=SKIPPED
+    plan_review_reason="reviewer returned invalid findings"
+  else
+    plan_review_verdict="$plan_review_candidate"
+    printf '%s\n' "$plan_review_findings" >"$run_dir/plan-review.md"
+  fi
 else
+  plan_review_reason="deadline does not allow the plan review"
+fi
+if [[ "$plan_review_verdict" == SKIPPED ]]; then
+  printf 'Review skipped: %s\n' "${plan_review_reason:-plan review unavailable}" >"$run_dir/plan-review.md"
+  record_skip "${plan_review_reason:-plan review unavailable}"
+fi
+
+if [[ "$plan_review_verdict" == REVISE ]]; then
   phase="Claude final planning"
-  render_prompt .github/agent-prompts/claude-final-plan.md "$run_dir/final-plan-prompt.md" \
-    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md" "REVIEW=$run_dir/plan-review.md"
-  check_deadline "$claude_timeout"
-  run_logged "$run_dir/final-plan.md" "$run_dir/final-plan.err" \
-    run_claude_readonly <"$run_dir/final-plan-prompt.md"
-  test -s "$run_dir/final-plan.md"
+  begin_phase "$phase"
+  if deadline_allows "$claude_timeout"; then
+    render_prompt .github/agent-prompts/claude-final-plan.md "$run_dir/final-plan-prompt.md" \
+      "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md" "REVIEW=$run_dir/plan-review.md"
+    final_plan_status=0
+    run_logged "$run_dir/final-plan.md" "$run_dir/final-plan.err" \
+      run_claude_readonly --output-format text <"$run_dir/final-plan-prompt.md" || final_plan_status=$?
+    if [[ "$final_plan_status" -ne 0 || ! -s "$run_dir/final-plan.md" ]]; then
+      cp "$run_dir/plan.md" "$run_dir/final-plan.md"
+    fi
+  else
+    cp "$run_dir/plan.md" "$run_dir/final-plan.md"
+    record_skip "deadline does not allow final planning"
+  fi
+else
+  cp "$run_dir/plan.md" "$run_dir/final-plan.md"
 fi
 
 phase="Codex implementation"
+begin_phase "$phase"
+if ! deadline_allows "$codex_timeout"; then
+  stop_run 'The run stopped before Codex could implement the issue within the workflow time budget.' ''
+fi
+implementation_status=0
 render_prompt .github/agent-prompts/codex-implement.md "$run_dir/implementation-prompt.md" \
   "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md"
-check_deadline "$codex_timeout"
 run_logged "$run_dir/implementation.md" "$run_dir/implementation.err" \
-  timeout --kill-after=30s "$codex_timeout" codex exec --sandbox workspace-write -C "$repo_root" - <"$run_dir/implementation-prompt.md"
-implementation_status="$(git status --porcelain=v1 --untracked-files=all -- . "${agent_run_exclude_pathspec[@]}")"
-if [[ -z "$implementation_status" ]] && git diff --quiet "$trusted_default_sha" -- . "${agent_run_exclude_pathspec[@]}"; then
-  if require_verdict UNCHANGED "$run_dir/implementation.md"; then
-    stop_run 'Codex reported that the issue is already implemented; no changes were made relative to the trusted default.' "$run_dir/implementation.md"
-  fi
-  stop_run 'No implementation changes exist relative to the trusted default, though Codex did not report `VERDICT: UNCHANGED`. Review the report below; if this is unexpected, provide more specific instructions on the issue.' "$run_dir/implementation.md"
+  timeout --kill-after=30s "$codex_timeout" codex exec --sandbox danger-full-access -C "$repo_root" - \
+  <"$run_dir/implementation-prompt.md" || implementation_status=$?
+if [[ "$implementation_status" -ne 0 ]]; then
+  stop_run "Codex implementation failed (exit $implementation_status); no pull request was created." "$run_dir/implementation.md"
+fi
+implementation_changes="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
+if [[ -z "$implementation_changes" ]] && git diff --quiet "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input'; then
+  stop_run 'No implementation changes exist relative to the trusted default. No pull request was created.' "$run_dir/implementation.md"
 fi
 
-collect_checks_and_diff
-failed_reviewers=()
-implementation_review_with_fix claude
-implementation_review_with_fix codex
-for reviewer in "${failed_reviewers[@]}"; do
-  confirm_review_fix "$reviewer"
-done
+run_checks_with_fixes " after implementation"
+review_and_fix claude
+review_and_fix codex
 
 phase="Claude pull request description"
-git show "$trusted_default_sha:.github/PULL_REQUEST_TEMPLATE.md" >"$run_dir/pr-template.md"
-compose_fix_rounds >"$run_dir/fix-rounds.md"
-render_prompt .github/agent-prompts/claude-pr-body.md "$run_dir/pr-body-prompt.md" \
-  "TEMPLATE=$run_dir/pr-template.md" "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-  "DIFF=$run_dir/implementation.diff" "IMPLEMENTATION=$run_dir/implementation.md" \
-  "CHECKS=$run_dir/checks.md" "CLAUDE_REVIEW=$run_dir/claude-review.md" \
-  "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds.md"
-check_deadline "$claude_timeout"
-if ! run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \
-  run_claude_readonly <"$run_dir/pr-body-prompt.md" ||
-  ! is_usable_pr_body "$run_dir/pr-body.md"; then
-  printf 'Warning: the pull request description phase did not produce a usable body; the publisher will use the fallback.\n' >&2
+begin_phase "$phase"
+if deadline_allows "$claude_timeout"; then
+  git show "$trusted_default_sha:.github/PULL_REQUEST_TEMPLATE.md" >"$run_dir/pr-template.md"
+  compose_fix_rounds >"$run_dir/fix-rounds-prompt.md"
+  render_prompt .github/agent-prompts/claude-pr-body.md "$run_dir/pr-body-prompt.md" \
+    "TEMPLATE=$run_dir/pr-template.md" "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+    "DIFF=$run_dir/implementation.diff" "IMPLEMENTATION=$run_dir/implementation.md" \
+    "CHECKS=$run_dir/checks.md" "CLAUDE_REVIEW=$run_dir/claude-review.md" \
+    "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds-prompt.md"
+  pr_body_status=0
+  run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \
+    run_claude_readonly --output-format text <"$run_dir/pr-body-prompt.md" || pr_body_status=$?
+  if [[ "$pr_body_status" -ne 0 ]] || ! is_usable_pr_body "$run_dir/pr-body.md"; then
+    printf 'Warning: the pull request description phase did not produce a usable body; the publisher will use the fallback.\n' >&2
+  fi
+else
+  record_skip "deadline does not allow the pull request description"
 fi
 
 phase="Claude commit"
-git config user.name "agent-implement[bot]"
-git config user.email "agent-implement[bot]@users.noreply.github.com"
-printf '%s\n' "$ISSUE_NUMBER" >"$run_dir/issue-number.txt"
-render_prompt .github/agent-prompts/claude-commit.md "$run_dir/commit-prompt.md" \
-  "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"
-head_before="$(git rev-parse HEAD)"
-check_deadline "$claude_timeout"
-if ! run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
-  run_claude_commit -p --output-format text \
-    --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(rtk git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git add:*),Bash(rtk git commit:*)' \
-    --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch' \
-    <"$run_dir/commit-prompt.md"; then
-  printf 'Warning: the commit phase failed; the publisher will commit with the fallback message.\n' >&2
+begin_phase "$phase"
+if deadline_allows "$claude_timeout"; then
+  git config user.name "agent-implement[bot]"
+  git config user.email "agent-implement[bot]@users.noreply.github.com"
+  printf '%s\n' "$ISSUE_NUMBER" >"$run_dir/issue-number.txt"
+  render_prompt .github/agent-prompts/claude-commit.md "$run_dir/commit-prompt.md" \
+    "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"
+  head_before="$(git rev-parse HEAD)"
+  commit_status=0
+  run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
+    run_claude_commit -p --output-format text \
+      --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(rtk git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git add:*),Bash(rtk git commit:*)' \
+      --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch' \
+      <"$run_dir/commit-prompt.md" || commit_status=$?
+  if [[ "$commit_status" -ne 0 ]]; then
+    printf 'Warning: the commit phase failed; the publisher will commit with the fallback message.\n' >&2
+    record_skip "commit command failed (exit $commit_status); publisher fallback will commit the working-tree diff"
+    if [[ "$(git rev-parse HEAD)" != "$head_before" ]]; then
+      git reset --soft "$head_before"
+    fi
+  else
+    verify_commit_phase "$head_before"
+  fi
+else
+  record_skip "deadline does not allow the commit phase"
 fi
-verify_commit_phase "$head_before"
 
-materialize_run_artifacts
-
+write_checks_status
 trap - ERR

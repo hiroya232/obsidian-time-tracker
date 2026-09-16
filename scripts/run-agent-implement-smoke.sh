@@ -59,73 +59,7 @@ run_in_fixture_repo() (
   "$@"
 )
 
-agent_implement_source="${AGENT_RUNNER_SOURCE:-$REPO_ROOT/.github/scripts/agent-implement.sh}"
-require_verdict_definition="$(sed -n '/^require_verdict() {$/,/^}$/p' "$agent_implement_source")"
-if [ -z "$require_verdict_definition" ]; then
-  fail "require_verdict 関数を抽出できない"
-  echo
-  echo "PASS: $PASS / FAIL: $FAIL"
-  exit 1
-fi
-if ! eval "$require_verdict_definition"; then
-  fail "require_verdict 関数を評価できない"
-  echo
-  echo "PASS: $PASS / FAIL: $FAIL"
-  exit 1
-fi
-
-check_success() {
-  local label="$1" expected="$2" file="$3"
-  if require_verdict "$expected" "$file"; then
-    pass "$label"
-  else
-    fail "$label"
-  fi
-}
-
-check_failure() {
-  local label="$1" expected="$2" file="$3"
-  if require_verdict "$expected" "$file"; then
-    fail "$label"
-  else
-    pass "$label"
-  fi
-}
-
-printf 'VERDICT: PASS\n' >"$tmpdir/first-line"
-check_success "1行目の PASS を受け入れる" PASS "$tmpdir/first-line"
-
-printf 'All required regression scenarios passed.\n\nVERDICT: PASS\n' >"$tmpdir/summary-then-pass"
-check_success "要約と空行の後の PASS を受け入れる" PASS "$tmpdir/summary-then-pass"
-
-printf '\n\nVERDICT: REVISE\n' >"$tmpdir/leading-empty-lines"
-check_success "先頭の空行を数えず REVISE を受け入れる" REVISE "$tmpdir/leading-empty-lines"
-
-printf 'VERDICT: PASS\r\n' >"$tmpdir/crlf"
-check_success "CRLF の PASS を受け入れる" PASS "$tmpdir/crlf"
-
-printf 'VERDICT: FAIL\n' >"$tmpdir/fail"
-check_failure "期待外の verdict を拒否する" PASS "$tmpdir/fail"
-check_success "整形された FAIL を FAIL として受け入れる" FAIL "$tmpdir/fail"
-
-printf 'Already implemented.\n\nVERDICT: UNCHANGED\n' >"$tmpdir/unchanged"
-check_success "UNCHANGED を明示的な no-op verdict として受け入れる" UNCHANGED "$tmpdir/unchanged"
-check_failure "UNCHANGED を PASS として受け入れない" PASS "$tmpdir/unchanged"
-
-printf 'one\ntwo\nthree\nfour\nfive\nsix\nVERDICT: PASS\n' >"$tmpdir/long-summary-then-pass"
-check_success "5行を超える要約の後も末尾の PASS を受け入れる" PASS "$tmpdir/long-summary-then-pass"
-
-printf 'Issue excerpt:\nVERDICT: PASS\nVERDICT: FAIL\n' >"$tmpdir/quoted-pass-then-fail"
-check_failure "引用された PASS より後の実 verdict が FAIL なら拒否する" PASS "$tmpdir/quoted-pass-then-fail"
-check_failure "重複した verdict 行を拒否する" FAIL "$tmpdir/quoted-pass-then-fail"
-
-printf 'VERDICT: PASS\nReview evidence follows.\n' >"$tmpdir/text-after-verdict"
-check_failure "verdict 行より後に本文が続く出力を拒否する" PASS "$tmpdir/text-after-verdict"
-
-printf 'The diff contains VERDICT: PASS\n' >"$tmpdir/embedded-verdict"
-check_failure "行の一部にある verdict を拒否する" PASS "$tmpdir/embedded-verdict"
-
-check_failure "存在しないファイルを拒否する" PASS "$tmpdir/missing"
+agent_implement_source="$REPO_ROOT/.github/scripts/agent-implement.sh"
 
 stage_implementation_changes_definition="$(sed -n '/^stage_implementation_changes() {$/,/^}$/p' "$agent_implement_source")"
 if [ -z "$stage_implementation_changes_definition" ]; then
@@ -166,9 +100,9 @@ else
   check_stage_implementation_changes "exclude がなくても untrusted input をstageしない" no
 fi
 
-publish_source_for_staging="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
+publish_source="$REPO_ROOT/.github/scripts/publish-agent-results.sh"
 if ! grep -Fq "git add -A -- ':!" "$agent_implement_source" &&
-   ! grep -Fq "git add -A -- ':!" "$publish_source_for_staging"; then
+   ! grep -Fq "git add -A -- ':!" "$publish_source"; then
   pass "実装・公開スクリプトはgit addのpathspec除外を使わない"
 else
   fail "実装・公開スクリプトはgit addのpathspec除外を使わない"
@@ -325,203 +259,384 @@ else
     head_before="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
     run_dir="$tmpdir/verify-amend-run"
     mkdir -p "$run_dir"
-    if run_in_fixture_repo "$verify_fixture" git -c user.name=smoke -c user.email=smoke@example.invalid commit --amend --allow-empty -qm 'fix: amended history' &&
+    printf 'amended work\n' >"$verify_fixture/amended.txt"
+    if fixture_git -C "$verify_fixture" add amended.txt &&
+       run_in_fixture_repo "$verify_fixture" git -c user.name=smoke -c user.email=smoke@example.invalid commit --amend -qm 'fix: amended history' &&
        run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
        run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
-       [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" == "$head_before" ]]; then
-      pass "amendで書き換えたHEADを拒否してfallbackへ戻す"
+       [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" == "$head_before" ]] &&
+       [[ "$(fixture_git -C "$verify_fixture" status --porcelain -- amended.txt)" == 'A  amended.txt' ]]; then
+      pass "amendで書き換えたHEADを警告してsoft resetし作業ツリー差分を残す"
     else
-      fail "amendで書き換えたHEADを拒否してfallbackへ戻す"
+      fail "amendで書き換えたHEADを警告してsoft resetし作業ツリー差分を残す"
     fi
   else
     fail "commit phase 検証用の fixture リポジトリを作成できない"
   fi
 fi
 
-printf '## VERDICT: PASS\n' >"$tmpdir/heading-pass"
-check_success "Markdown 見出し付き PASS を受け入れる" PASS "$tmpdir/heading-pass"
-
-printf '**VERDICT: FAIL**\n' >"$tmpdir/bold-fail"
-check_success "太字付き FAIL を受け入れる" FAIL "$tmpdir/bold-fail"
-
-printf '`VERDICT: REVISE`\n' >"$tmpdir/code-revise"
-check_success "コード付き REVISE を受け入れる" REVISE "$tmpdir/code-revise"
-
-printf 'VERDICT: PASS \n' >"$tmpdir/trailing-space-pass"
-check_success "末尾空白付き PASS を受け入れる" PASS "$tmpdir/trailing-space-pass"
-
-printf '**VERDICT: PASS**\nVERDICT: FAIL\n' >"$tmpdir/decorated-pass-then-fail"
-check_failure "装飾付き verdict を含む重複を PASS として拒否する" PASS "$tmpdir/decorated-pass-then-fail"
-check_failure "装飾付き verdict を含む重複を FAIL として拒否する" FAIL "$tmpdir/decorated-pass-then-fail"
-
-printf '## VERDICT: PASS\nfollow-up text\n' >"$tmpdir/heading-pass-follow-up"
-check_failure "見出し付き verdict より後の本文を拒否する" PASS "$tmpdir/heading-pass-follow-up"
-
-printf '#VERDICT: PASS\n' >"$tmpdir/invalid-heading-pass"
-check_failure "空白のない見出し記号付き PASS を拒否する" PASS "$tmpdir/invalid-heading-pass"
-
-printf 'VERDICT: PASS_\n' >"$tmpdir/unmatched-suffix-pass"
-check_failure "対応しない末尾 Markdown 記号付き PASS を拒否する" PASS "$tmpdir/unmatched-suffix-pass"
-
-printf 'VERDICT: PASS***\n' >"$tmpdir/unmatched-bold-suffix-pass"
-check_failure "対応しない太字記号だけの末尾付き PASS を拒否する" PASS "$tmpdir/unmatched-bold-suffix-pass"
-
-printf '_VERDICT: PASS\n' >"$tmpdir/unmatched-prefix-pass"
-check_failure "対応しない先頭 Markdown 記号付き PASS を拒否する" PASS "$tmpdir/unmatched-prefix-pass"
-
-printf '**VERDICT: PASS*\n' >"$tmpdir/unmatched-wrapper-pass"
-check_failure "対応しない Markdown ラッパー付き PASS を拒否する" PASS "$tmpdir/unmatched-wrapper-pass"
-
 on_error_definition="$(sed -n '/^on_error() {$/,/^}$/p' "$agent_implement_source")"
-reject_invalid_verdict_definition="$(sed -n '/^reject_invalid_verdict() {$/,/^}$/p' "$agent_implement_source")"
-confirm_review_fix_definition="$(sed -n '/^confirm_review_fix() {$/,/^}$/p' "$agent_implement_source")"
-if [[ -z "$on_error_definition" || -z "$reject_invalid_verdict_definition" || -z "$confirm_review_fix_definition" ]]; then
-  fail "invalid verdict の失敗診断に必要な関数を抽出できない"
+if [[ -z "$on_error_definition" ]]; then
+  fail "on_error 関数を抽出できない"
 else
-  invalid_verdict_fixture="$tmpdir/invalid-verdict-failure"
-  invalid_verdict_run_dir="$invalid_verdict_fixture/trusted-run"
-  invalid_verdict_output="$tmpdir/invalid-verdict-error-output"
-  invalid_verdict_status=0
-  mkdir -p "$invalid_verdict_run_dir"
-  printf 'SMOKE_INVALID_VERDICT_LOG\n' >"$invalid_verdict_run_dir/current.log"
-  (
-    set -Eeuo pipefail
-    run_dir="$invalid_verdict_run_dir"
-    repo_root="$invalid_verdict_fixture"
-    phase="Claude implementation review"
-    failure_reason=""
-    materialize_run_artifacts() { :; }
-    eval "$on_error_definition"
-    eval "$reject_invalid_verdict_definition"
-    trap on_error ERR
-    reject_invalid_verdict "$run_dir/claude-review.md" "PASS or FAIL"
-  ) >"$invalid_verdict_output" 2>&1
-  invalid_verdict_status=$?
-  if [[ "$invalid_verdict_status" -ne 0 ]] &&
-     grep -Fq 'The reviewer output must end with exactly one plain `VERDICT: PASS or FAIL` line as its final non-empty line' \
-       "$invalid_verdict_run_dir/failure.md" &&
-     ! grep -Fq 'SMOKE_INVALID_VERDICT_LOG' "$invalid_verdict_run_dir/failure.md" &&
-     ! grep -Fq '```text' "$invalid_verdict_run_dir/failure.md"; then
-    pass "不正な verdict は理由だけを failure.md に記録する"
+  if grep -Fq '[[ -s "$run_dir/implementation.diff" ]]' "$agent_implement_source" &&
+     grep -Fq 'record_skip' "$agent_implement_source" &&
+     grep -Fq 'failure.md' "$agent_implement_source"; then
+    pass "実装差分の確定前後で on_error の停止方針を分ける"
   else
-    fail "不正な verdict は理由だけを failure.md に記録する"
+    fail "実装差分の確定前後で on_error の停止方針を分ける"
   fi
 
-  check_confirmation_fail() {
-    local label="$1" confirmation_output="$2"
-    local confirmation_fixture="$tmpdir/confirmation-fail-${label// /-}"
-    local confirmation_run_dir="$confirmation_fixture/trusted-run"
-    local confirmation_error_output="$tmpdir/confirmation-fail-${label// /-}-error-output"
-    local confirmation_status=0
-    (
-      set -Eeuo pipefail
-      run_dir="$confirmation_run_dir"
-      repo_root="$confirmation_fixture"
-      trusted_checks_root="$confirmation_fixture/trusted-checks"
-      phase="initialization"
-      failure_reason=""
-      materialize_run_artifacts() { :; }
-      render_prompt() { :; }
-      run_logged() {
-        local stdout_file="$1" stderr_file="$2"
-        mkdir -p "$(dirname "$stdout_file")"
-        printf '%s' "$confirmation_output" >"$stdout_file"
-        : >"$stderr_file"
-      }
-      run_reviewer() { :; }
-      eval "$on_error_definition"
-      eval "$require_verdict_definition"
-      eval "$reject_invalid_verdict_definition"
-      eval "$confirm_review_fix_definition"
-      trap on_error ERR
-      confirm_review_fix claude
-    ) >"$confirmation_error_output" 2>&1
-    confirmation_status=$?
-    if [[ "$confirmation_status" -ne 0 ]] &&
-       grep -Fq 'Claude review-fix confirmation returned FAIL; findings remain unresolved.' \
-         "$confirmation_run_dir/failure.md" &&
-       ! grep -Fq 'The reviewer output must end with exactly one plain' \
-         "$confirmation_run_dir/failure.md"; then
-      pass "${label} の FAIL は未解消の指摘として failure.md に記録する"
+  implementation_failure_fixture="$tmpdir/implementation-failure"
+  implementation_failure_run_dir="$implementation_failure_fixture/.agent-run"
+  implementation_failure_output="$tmpdir/implementation-failure-output"
+  mkdir -p "$implementation_failure_run_dir"
+  printf 'SMOKE_CODEX_IMPLEMENTATION_FAILURE\n' >"$implementation_failure_run_dir/current.log"
+  (
+    set -Eeuo pipefail
+    run_dir="$implementation_failure_run_dir"
+    phase="Codex implementation"
+    failure_reason=""
+    claude_timeout=1200
+    codex_timeout=1800
+    render_fenced_text() { :; }
+    record_skip() { :; }
+    eval "$on_error_definition"
+    trap on_error ERR
+    false
+  ) >"$implementation_failure_output" 2>&1
+  implementation_failure_status=$?
+  if [[ "$implementation_failure_status" -ne 0 &&
+        -s "$implementation_failure_run_dir/failure.md" &&
+        ! -e "$implementation_failure_run_dir/skipped-phases.md" ]] &&
+     grep -Fq 'Codex implementation' "$implementation_failure_run_dir/failure.md" &&
+     grep -Fq 'exit code' "$implementation_failure_run_dir/failure.md"; then
+    pass "Codex 実装失敗は実装差分確定前の failure.md に記録する"
+  else
+    fail "Codex 実装失敗は実装差分確定前の failure.md に記録する"
+  fi
+
+  implementation_diff_fixture="$tmpdir/implementation-diff-on-error"
+  implementation_diff_run_dir="$implementation_diff_fixture/.agent-run"
+  implementation_diff_output="$tmpdir/implementation-diff-on-error-output"
+  mkdir -p "$implementation_diff_run_dir"
+  printf 'implementation diff\n' >"$implementation_diff_run_dir/implementation.diff"
+  (
+    set -Eeuo pipefail
+    run_dir="$implementation_diff_run_dir"
+    phase="Claude implementation review"
+    failure_reason=""
+    claude_timeout=1200
+    codex_timeout=1800
+    render_fenced_text() { :; }
+    record_skip() {
+      mkdir -p "$run_dir"
+      printf '%s\n' "$1" >>"$run_dir/skipped-phases.md"
+    }
+    eval "$on_error_definition"
+    trap on_error ERR
+    false
+  ) >"$implementation_diff_output" 2>&1
+  implementation_diff_status=$?
+  if [[ "$implementation_diff_status" -eq 0 &&
+        -s "$implementation_diff_run_dir/skipped-phases.md" &&
+        ! -e "$implementation_diff_run_dir/failure.md" ]] &&
+     grep -Fq 'Claude implementation review' "$implementation_diff_run_dir/skipped-phases.md"; then
+    pass "implementation.diff 確定後の on_error は failure.md を作らず後続を省略する"
+  else
+    fail "implementation.diff 確定後の on_error は failure.md を作らず後続を省略する"
+  fi
+fi
+
+read_verdict_definition="$(sed -n '/^read_verdict() {$/,/^}$/p' "$agent_implement_source")"
+read_findings_definition="$(sed -n '/^read_findings() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$read_verdict_definition" || -z "$read_findings_definition" ]]; then
+  fail "構造化レビュー結果の read_verdict/read_findings を抽出できない"
+else
+  eval "$read_verdict_definition"
+  eval "$read_findings_definition"
+
+  assert_verdict_result() {
+    local label="$1" json="$2" allowed="$3" expected_status="$4" expected_value="${5:-}"
+    local result_file="$tmpdir/verdict-${label// /-}.json" actual="" status=0
+    printf '%s' "$json" >"$result_file"
+    actual="$(read_verdict "$result_file" "$allowed")" || status=$?
+    if [[ ( "$expected_status" -eq 0 && "$status" -eq 0 ) ||
+          ( "$expected_status" -ne 0 && "$status" -ne 0 ) ]] &&
+       [[ "$expected_status" -ne 0 || "$actual" == "$expected_value" ]]; then
+      pass "$label"
     else
-      fail "${label} の FAIL は未解消の指摘として failure.md に記録する"
+      fail "$label"
     fi
   }
 
-  check_confirmation_fail "通常の confirmation" $'VERDICT: FAIL\n'
-  check_confirmation_fail "装飾付き confirmation" $'**VERDICT: FAIL**\n'
+  assert_findings_result() {
+    local label="$1" json="$2" expected_status="$3" expected_value="${4:-}"
+    local result_file="$tmpdir/findings-${label// /-}.json" actual="" status=0
+    printf '%s' "$json" >"$result_file"
+    actual="$(read_findings "$result_file")" || status=$?
+    if [[ ( "$expected_status" -eq 0 && "$status" -eq 0 ) ||
+          ( "$expected_status" -ne 0 && "$status" -ne 0 ) ]] &&
+       [[ "$expected_status" -ne 0 || "$actual" == "$expected_value" ]]; then
+      pass "$label"
+    else
+      fail "$label"
+    fi
+  }
+
+  assert_verdict_result "正常な PASS verdict" '{"verdict":"PASS","findings":"問題ありません。"}' 'PASS|FAIL' 0 PASS
+  assert_verdict_result "正常な FAIL verdict" '{"verdict":"FAIL","findings":"修正が必要です。"}' 'PASS|FAIL' 0 FAIL
+  assert_verdict_result "enum 外の verdict を拒否する" '{"verdict":"SKIPPED","findings":"判定不能です。"}' 'PASS|FAIL' 1
+  assert_verdict_result "非object の verdict を拒否する" '[{"verdict":"PASS"}]' 'PASS|FAIL' 1
+  assert_verdict_result "不正JSONの verdict を拒否する" '{"verdict":"PASS"' 'PASS|FAIL' 1
+  assert_verdict_result "空ファイルの verdict を拒否する" '' 'PASS|FAIL' 1
+
+  assert_findings_result "正常な findings を読む" '{"verdict":"PASS","findings":"具体的な指摘"}' 0 '具体的な指摘'
+  assert_findings_result "非object の findings を拒否する" '"findings"' 1
+  assert_findings_result "不正JSONの findings を拒否する" '{"findings":"具体的な指摘"' 1
+  assert_findings_result "空ファイルの findings を拒否する" '' 1
 fi
 
-implementation_review_definition="$(sed -n '/^implementation_review_with_fix() {$/,/^}$/p' "$agent_implement_source")"
-if [[ "$implementation_review_definition" == *'require_verdict FAIL "$review"'* ||
-      "$implementation_review_definition" == *'require_verdict FAIL "$review_file"'* ]]; then
-  pass "実装レビューの FAIL を明示的に分岐する"
+run_review_definition="$(sed -n '/^run_review() {$/,/^}$/p' "$agent_implement_source")"
+review_and_fix_definition="$(sed -n '/^review_and_fix() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$run_review_definition" || -z "$review_and_fix_definition" ]]; then
+  fail "JSONレビューの run_review/review_and_fix を抽出できない"
 else
-  fail "実装レビューの FAIL を明示的に分岐する"
+  if grep -Fq 'read_verdict "$result"' "$agent_implement_source" &&
+     grep -Fq 'verdict=SKIPPED' "$agent_implement_source" &&
+     grep -Fq 'Review skipped:' "$agent_implement_source"; then
+    pass "レビューの verdict 判定不能を Review skipped として記録する"
+  else
+    fail "レビューの verdict 判定不能を Review skipped として記録する"
+  fi
+
+  if grep -Fq 'run_review "$reviewer"' "$agent_implement_source" &&
+     grep -Fq 'review_and_fix claude' "$agent_implement_source" &&
+     grep -Fq 'review_and_fix codex' "$agent_implement_source" &&
+     [[ "$run_review_definition" == *'reviewer command failed'* ]]; then
+    pass "レビューの実行と修正フローを分離する"
+  else
+    fail "レビューの実行と修正フローを分離する"
+  fi
+
+  reviewer_failure_fixture="$tmpdir/reviewer-failure-skip"
+  reviewer_failure_run_dir="$reviewer_failure_fixture/.agent-run"
+  reviewer_failure_output="$tmpdir/reviewer-failure-skip-output"
+  mkdir -p "$reviewer_failure_run_dir"
+  reviewer_failure_codex_calls="$tmpdir/reviewer-failure-codex-calls"
+  : >"$reviewer_failure_codex_calls"
+  (
+    set -Eeuo pipefail
+    run_dir="$reviewer_failure_run_dir"
+    phase="initialization"
+    claude_timeout=1200
+    codex_timeout=1800
+    fix_attempts=0
+    render_prompt() { :; }
+    run_logged() {
+      local raw="$1" err="$2"
+      shift 2
+      mkdir -p "$(dirname "$raw")"
+      if [[ "$*" == *codex* ]]; then
+        printf 'called\n' >>"$reviewer_failure_codex_calls"
+        return 99
+      fi
+      printf 'reviewer transport failed\n' >"$raw"
+      : >"$err"
+      return 42
+    }
+    run_reviewer() { return 42; }
+    render_fenced_text() { :; }
+    record_skip() { :; }
+    eval "$on_error_definition"
+    eval "$run_review_definition"
+    eval "$review_and_fix_definition"
+    trap on_error ERR 2>/dev/null || true
+    review_and_fix claude
+  ) >"$reviewer_failure_output" 2>&1
+  reviewer_failure_status=$?
+  if [[ "$reviewer_failure_status" -eq 0 &&
+        -s "$reviewer_failure_run_dir/claude-review.md" &&
+        "$(head -n1 "$reviewer_failure_run_dir/claude-review.md")" == 'Review skipped:'* &&
+        ! -s "$reviewer_failure_codex_calls" &&
+        ! -e "$reviewer_failure_run_dir/failure.md" ]]; then
+    pass "reviewer失敗時は Review skipped として続行し Codex を呼ばない"
+  else
+    fail "reviewer失敗時は Review skipped として続行し Codex を呼ばない"
+  fi
 fi
 
-if grep -Eq '^[[:space:]]*require_verdict FAIL "\$review_file" \|\| reject_invalid_verdict "\$review_file" "PASS or FAIL"[[:space:]]*$' "$agent_implement_source" &&
-   grep -Eq 'failure_reason="\$label review-fix confirmation returned FAIL; findings remain unresolved\. See the output below\."' "$agent_implement_source" &&
-   grep -Eq '^[[:space:]]*reject_invalid_verdict "\$confirm_file" "PASS or FAIL"[[:space:]]*$' "$agent_implement_source" &&
-   grep -Eq '^[[:space:]]*require_verdict REVISE "\$run_dir/plan-review\.md" \|\| reject_invalid_verdict "\$run_dir/plan-review\.md" "PASS or REVISE"[[:space:]]*$' "$agent_implement_source"; then
-  pass "review・confirmation・plan の verdict は理由付きで停止する"
+if grep -Fq 'run_review "$reviewer"' "$agent_implement_source" &&
+   grep -Fq 'read_verdict "$result"' "$agent_implement_source" &&
+   grep -Fq 'read_findings "$result"' "$agent_implement_source"; then
+  pass "レビュー結果は構造化JSONの verdict/findings を使う"
 else
-  fail "review・confirmation・plan の verdict は理由付きで停止する"
+  fail "レビュー結果は構造化JSONの verdict/findings を使う"
 fi
 
-if grep -Fq 'review_snapshot="$trusted_checks_root/$reviewer-review.md"' "$agent_implement_source" &&
-   grep -Fq '"REVIEW=$review_snapshot"' "$agent_implement_source" &&
-   grep -Fq '"FINDINGS=$trusted_checks_root/$reviewer-review.md"' "$agent_implement_source"; then
-  pass "Codex 修正からレビュー findings を隔離して確認に渡す"
+if grep -Fq 'codex-implementation-fix.md' "$agent_implement_source" &&
+   grep -Fq '"ISSUE=$run_dir/issue.md"' "$agent_implement_source" &&
+   grep -Fq '"PLAN=$run_dir/final-plan.md"' "$agent_implement_source" &&
+   grep -Fq '"REVIEW=$run_dir/$reviewer-review.md"' "$agent_implement_source" &&
+   grep -Fq '"BASE_SHA=$trusted_default_sha"' "$agent_implement_source"; then
+  pass "Codex 実装修正に ISSUE / PLAN / REVIEW / BASE_SHA を渡す"
 else
-  fail "Codex 修正からレビュー findings を隔離して確認に渡す"
+  fail "Codex 実装修正に ISSUE / PLAN / REVIEW / BASE_SHA を渡す"
 fi
 
-if grep -Fq 'run_dir="$trusted_checks_root/agent-run"' "$agent_implement_source" &&
-   grep -Fq 'materialize_run_artifacts() {' "$agent_implement_source" &&
-   grep -Fq 'cp -a "$run_dir/." "$publish_run_dir/"' "$agent_implement_source"; then
-  pass "レビュー成果物を workspace-write の外で保護してから公開する"
+if grep -Fq 'run_dir="$repo_root/.agent-run"' "$agent_implement_source" &&
+   ! grep -Fq 'mktemp -d' "$agent_implement_source"; then
+  pass "レビュー成果物を作業ツリーの .agent-run に置く"
 else
-  fail "レビュー成果物を workspace-write の外で保護してから公開する"
+  fail "レビュー成果物を作業ツリーの .agent-run に置く"
 fi
 
-claude_fix_call_count="$(grep -Fc 'implementation_review_with_fix claude' "$agent_implement_source" || true)"
-codex_fix_call_count="$(grep -Fc 'implementation_review_with_fix codex' "$agent_implement_source" || true)"
-claude_fix_call_line="$(grep -nFx 'implementation_review_with_fix claude' "$agent_implement_source" | cut -d: -f1)"
-codex_fix_call_line="$(grep -nFx 'implementation_review_with_fix codex' "$agent_implement_source" | cut -d: -f1)"
-if [[ "$claude_fix_call_count" -eq 1 && "$codex_fix_call_count" -eq 1 &&
-      -n "$claude_fix_call_line" && -n "$codex_fix_call_line" &&
-      "$claude_fix_call_line" -lt "$codex_fix_call_line" ]]; then
-  pass "Claude の修正ラウンドは Codex より先に各1回実行する"
+claude_review_call_line="$(grep -nFx 'review_and_fix claude' "$agent_implement_source" | cut -d: -f1)"
+codex_review_call_line="$(grep -nFx 'review_and_fix codex' "$agent_implement_source" | cut -d: -f1)"
+if [[ "$(grep -Fc 'review_and_fix claude' "$agent_implement_source" || true)" -eq 1 &&
+      "$(grep -Fc 'review_and_fix codex' "$agent_implement_source" || true)" -eq 1 &&
+      -n "$claude_review_call_line" && -n "$codex_review_call_line" &&
+      "$claude_review_call_line" -lt "$codex_review_call_line" ]]; then
+  pass "Claude のレビュー修正は Codex レビュー修正より先に各1回実行する"
 else
-  fail "Claude の修正ラウンドは Codex より先に各1回実行する"
+  fail "Claude のレビュー修正は Codex レビュー修正より先に各1回実行する"
 fi
 
-final_confirmation_loop_line="$(grep -nFx 'for reviewer in "${failed_reviewers[@]}"; do' "$agent_implement_source" | cut -d: -f1)"
-if [[ -n "$final_confirmation_loop_line" && "$final_confirmation_loop_line" -gt "$codex_fix_call_line" ]] &&
-   grep -Fq 'confirm_review_fix "$reviewer"' "$agent_implement_source"; then
-  pass "全修正後に FAIL だった各レビューを再確認する"
-else
-  fail "全修正後に FAIL だった各レビューを再確認する"
-fi
-
-workspace_write_count="$(grep -Fc 'codex exec --sandbox workspace-write' "$agent_implement_source" || true)"
 run_reviewer_definition="$(sed -n '/^run_reviewer() {$/,/^}$/p' "$agent_implement_source")"
-if [[ "$workspace_write_count" -eq 2 && -n "$run_reviewer_definition" &&
-      "$run_reviewer_definition" == *'--sandbox read-only'* &&
+if [[ -n "$run_reviewer_definition" &&
+      "$run_reviewer_definition" == *'codex exec --sandbox danger-full-access'* &&
       "$run_reviewer_definition" == *'run_claude_readonly'* ]]; then
-  pass "Codex の実装・修正は workspace-write、レビューは read-only"
+  pass "Codex のレビューも danger-full-access で実行し Claude は読み取り専用にする"
 else
-  fail "Codex の実装・修正は workspace-write、レビューは read-only"
+  fail "Codex のレビューも danger-full-access で実行し Claude は読み取り専用にする"
+fi
+
+run_checks_with_fixes_definition="$(sed -n '/^run_checks_with_fixes() {$/,/^}$/p' "$agent_implement_source")"
+record_fix_round_definition="$(sed -n '/^record_fix_round() {$/,/^}$/p' "$agent_implement_source")"
+write_checks_status_definition="$(sed -n '/^write_checks_status() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$run_checks_with_fixes_definition" || -z "$record_fix_round_definition" || -z "$write_checks_status_definition" ]]; then
+  fail "run_checks_with_fixes/record_fix_round を抽出できない"
+else
+  if grep -Fq 'fix_budget=3' "$agent_implement_source" &&
+     grep -Fq 'fix_attempts=$((fix_attempts + 1))' "$agent_implement_source" &&
+     grep -Fq 'git diff-tree -r --name-only' "$agent_implement_source"; then
+    pass "チェック修正の予算と変更ファイル一覧を固定する"
+  else
+    fail "チェック修正の予算と変更ファイル一覧を固定する"
+  fi
+
+  fix_budget_fixture="$tmpdir/fix-budget"
+  fix_budget_bin="$tmpdir/fix-budget-bin"
+  fix_budget_count="$tmpdir/fix-budget-codex-count"
+  mkdir -p "$fix_budget_bin" "$fix_budget_fixture/.agent-run"
+  printf '0\n' >"$fix_budget_count"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'set -euo pipefail' \
+    'count_file="${SMOKE_CODEX_COUNT:?}"' \
+    'fix_root="${SMOKE_FIX_ROOT:?}"' \
+    'count="$(<"$count_file")"' \
+    'count=$((count + 1))' \
+    'printf '\''%s\n'\'' "$count" >"$count_file"' \
+    'printf '\''check fix report %s\n'\'' "$count"' \
+    'printf '\''check fix %s\n'\'' "$count" >"$fix_root/fix-$count.txt"' \
+    >"$fix_budget_bin/codex"
+  chmod +x "$fix_budget_bin/codex"
+
+  fix_budget_repo_ready=false
+  if init_fixture_repo "$fix_budget_fixture" &&
+     printf 'base\n' >"$fix_budget_fixture/base.txt" &&
+     fixture_git -C "$fix_budget_fixture" add base.txt &&
+     fixture_git -C "$fix_budget_fixture" -c user.name=smoke -c user.email=smoke@example.invalid \
+       commit -qm 'chore: base'; then
+    fix_budget_trusted_sha="$(fixture_git -C "$fix_budget_fixture" rev-parse HEAD)"
+    mkdir -p "$fix_budget_fixture/.git/info"
+    printf '.agent-run/\n' >>"$fix_budget_fixture/.git/info/exclude"
+    fix_budget_repo_ready=true
+  fi
+
+  if [[ "$fix_budget_repo_ready" == true ]]; then
+    run_fix_budget_fixture() {
+      local result_status=0
+      run_dir="$fix_budget_fixture/.agent-run"
+      repo_root="$fix_budget_fixture"
+      trusted_default_sha="$fix_budget_trusted_sha"
+      checks_timeout=900
+      fix_budget=3
+      fix_attempts=0
+      phase="checks"
+      render_prompt() {
+        local template="$1" output="$2"
+        printf 'codex-check-fix fixture\n' >"$output"
+      }
+      deadline_allows() { return 0; }
+      check_deadline() { :; }
+      collect_checks_and_diff() {
+        checks_status=1
+        printf 'checks failed\n' >"$run_dir/checks.md"
+        return 1
+      }
+      run_logged() {
+        local stdout_file="$1" stderr_file="$2"
+        shift 2
+        mkdir -p "$(dirname "$stdout_file")"
+        "$@" >"$stdout_file" 2>"$stderr_file"
+      }
+      eval "$record_fix_round_definition"
+      eval "$write_checks_status_definition"
+      eval "$run_checks_with_fixes_definition"
+      if PATH="$fix_budget_bin:$PATH" \
+         SMOKE_CODEX_COUNT="$fix_budget_count" \
+         SMOKE_FIX_ROOT="$fix_budget_fixture" \
+         run_checks_with_fixes 'after implementation'; then
+        result_status=0
+      else
+        result_status=$?
+      fi
+      printf '%s\n' "$result_status" >"$fix_budget_fixture/.agent-run/result-status.txt"
+      printf '%s\n' "$fix_attempts" >"$fix_budget_fixture/.agent-run/fix-attempts.txt"
+    }
+    fix_budget_status=0
+    run_in_fixture_repo "$fix_budget_fixture" run_fix_budget_fixture || fix_budget_status=$?
+    fix_budget_calls="$(cat "$fix_budget_count")"
+    if [[ "$fix_budget_status" -eq 0 &&
+          "$fix_budget_calls" -eq 3 &&
+          "$(cat "$fix_budget_fixture/.agent-run/result-status.txt")" -eq 0 &&
+          "$(cat "$fix_budget_fixture/.agent-run/fix-attempts.txt")" -eq 3 &&
+          -s "$fix_budget_fixture/.agent-run/fix-rounds.md" ]] &&
+       grep -Fq 'fix-1.txt' "$fix_budget_fixture/.agent-run/fix-rounds.md" &&
+       grep -Fq 'fix-2.txt' "$fix_budget_fixture/.agent-run/fix-rounds.md" &&
+       grep -Fq 'fix-3.txt' "$fix_budget_fixture/.agent-run/fix-rounds.md"; then
+      pass "チェック失敗の Codex 修正は3回で停止し fix-rounds.md に変更ファイルを記録する"
+    else
+      fail "チェック失敗の Codex 修正は3回で停止し fix-rounds.md に変更ファイルを記録する"
+    fi
+  else
+    fail "チェック修正予算検証用の fixture リポジトリを作成できない"
+  fi
+fi
+
+if grep -Fq 'Status: passed (exit 0)' "$agent_implement_source" &&
+   grep -Fq 'All checks passed.' "$agent_implement_source" &&
+   grep -Fq 'Status: failed (exit ' "$agent_implement_source" &&
+   grep -Eq 'Fix attempts:.*of .*used' "$agent_implement_source" &&
+   grep -Fq 'timed out after ${checks_timeout}s' "$agent_implement_source" &&
+   grep -Fq 'checks-status.txt' "$agent_implement_source"; then
+  pass "checks.md は成功・失敗・timeout・修正回数を決まった形式で記録する"
+else
+  fail "checks.md は成功・失敗・timeout・修正回数を決まった形式で記録する"
 fi
 
 run_claude_readonly_definition="$(sed -n '/^run_claude_readonly() {$/,/^}$/p' "$agent_implement_source")"
 commit_allowed_tools="$(sed -n '/run_claude_commit -p --output-format text/,/--disallowedTools/p' "$agent_implement_source")"
 if ! grep -Fq -- '--permission-mode plan' "$agent_implement_source" &&
    [[ "$run_claude_readonly_definition" == *'--disallowedTools'* &&
+      "$run_claude_readonly_definition" != *'--output-format text'* &&
+      "$run_claude_readonly_definition" == *'"$@"'* &&
       "$run_claude_readonly_definition" == *'Edit,Write'* &&
       "$run_claude_readonly_definition" == *'Bash(rtk git diff:*)'* &&
       "$run_claude_readonly_definition" == *'Bash(rtk git log:*)'* ]] &&
+   grep -Fq 'run_claude_readonly --output-format json' "$agent_implement_source" &&
    [[ "$commit_allowed_tools" == *'Bash(rtk git add:*)'* &&
       "$commit_allowed_tools" == *'Bash(rtk git commit:*)'* ]]; then
   pass "Claude の読み取り専用・commit 権限に rtk 経由の Git を含める"
@@ -530,91 +645,155 @@ else
 fi
 
 codex_call_count="$(grep -Fc 'codex exec' "$agent_implement_source" || true)"
-codex_timeout_count="$(grep -Fc 'timeout --kill-after=30s "$codex_timeout" codex exec' "$agent_implement_source" || true)"
-if [[ "$codex_call_count" -eq 4 && "$codex_timeout_count" -eq "$codex_call_count" ]] &&
+danger_full_access_count="$(grep -Fc 'codex exec --sandbox danger-full-access' "$agent_implement_source" || true)"
+if [[ "$codex_call_count" -eq 5 &&
+      "$danger_full_access_count" -eq "$codex_call_count" ]] &&
+   ! grep -Eq 'codex exec --sandbox (read-only|workspace-write)' "$agent_implement_source" &&
    grep -Fq 'deadline_seconds="${AGENT_DEADLINE_SECONDS:-12600}"' "$agent_implement_source" &&
-   grep -Fq 'check_deadline() {' "$agent_implement_source" &&
+   grep -Fq 'deadline_allows() {' "$agent_implement_source" &&
    grep -Fq 'status" == 124 || "$status" == 137' "$agent_implement_source"; then
-  pass "AI 呼び出しを timeout と全体 deadline で制限する"
+  pass "AI 呼び出しを danger-full-access・timeout・全体 deadline で制限する"
 else
-  fail "AI 呼び出しを timeout と全体 deadline で制限する"
+  fail "AI 呼び出しを danger-full-access・timeout・全体 deadline で制限する"
 fi
 
-if grep -Fq 'require_verdict UNCHANGED "$run_dir/implementation.md"' "$agent_implement_source" &&
-   grep -Fq 'stop_run() {' "$agent_implement_source" &&
-   grep -Fq 'VERDICT: UNCHANGED' "$REPO_ROOT/.github/agent-prompts/codex-implement.md"; then
-  pass "無変更の実装は no-op として停止する"
+if grep -Fq 'stop_run() {' "$agent_implement_source" &&
+   grep -Fq 'No implementation changes exist relative to the trusted default.' "$agent_implement_source"; then
+  pass "無変更の実装は差分の有無だけで no-op として停止する"
 else
-  fail "無変更の実装は no-op として停止する"
+  fail "無変更の実装は差分の有無だけで no-op として停止する"
 fi
 
 stop_run_definition="$(sed -n '/^stop_run() {$/,/^}$/p' "$agent_implement_source")"
-materialize_run_artifacts_definition="$(sed -n '/^materialize_run_artifacts() {$/,/^}$/p' "$agent_implement_source")"
-no_change_branch="$(sed -n '/^implementation_status=/,/^collect_checks_and_diff$/p' "$agent_implement_source")"
-if [[ -z "$stop_run_definition" || -z "$materialize_run_artifacts_definition" ]]; then
+no_change_branch="$(sed -n '/^implementation_status=/,/^run_checks_with_fixes/p' "$agent_implement_source")"
+if [[ -z "$stop_run_definition" ]]; then
   fail "no-op 停止関数を抽出できない"
 else
   no_change_fixture="$tmpdir/no-change-stop"
-  (
+  no_change_definition="$tmpdir/stop-run-definition.sh"
+  mkdir -p "$no_change_fixture/.agent-run"
+  printf '%s\n' "$stop_run_definition" >"$no_change_definition"
+  bash -c '
     set -euo pipefail
-    repo_root="$no_change_fixture"
-    run_dir="$no_change_fixture/trusted-run"
+    run_dir="$1/.agent-run"
     phase="Codex implementation"
-    mkdir -p "$run_dir"
-    eval "$materialize_run_artifacts_definition"
-    eval "$stop_run_definition"
-    stop_run 'No implementation changes exist relative to the trusted default.' ''
-    exit 1
-  )
-  if [[ -s "$no_change_fixture/.agent-run/stopped.md" &&
+    render_fenced_text() { :; }
+    source "$2"
+    stop_run "No implementation changes exist relative to the trusted default." ""
+  ' bash "$no_change_fixture" "$no_change_definition"
+  no_change_status=$?
+  if [[ "$no_change_status" -eq 0 &&
+        -s "$no_change_fixture/.agent-run/stopped.md" &&
         ! -e "$no_change_fixture/.agent-run/failure.md" ]] &&
      grep -Fq 'without publishing' "$no_change_fixture/.agent-run/stopped.md" &&
-     [[ "$(grep -Fc 'stop_run ' <<<"$no_change_branch")" -eq 2 ]]; then
-    pass "無変更時は marker の有無を問わず成功扱いで停止する"
+     [[ "$(grep -Fc 'stop_run' <<<"$no_change_branch")" -ge 1 ]]; then
+    pass "空差分は marker の有無を問わず成功扱いで停止する"
   else
-    fail "無変更時は marker の有無を問わず成功扱いで停止する"
+    fail "空差分は marker の有無を問わず成功扱いで停止する"
   fi
 fi
 
 fix_template="$REPO_ROOT/.github/agent-prompts/codex-implementation-fix.md"
-confirm_template="$REPO_ROOT/.github/agent-prompts/implementation-fix-confirmation.md"
-if [[ -f "$fix_template" && -f "$confirm_template" ]] &&
+if [[ -f "$fix_template" ]] &&
    grep -Fq '{{ISSUE}}' "$fix_template" &&
    grep -Fq '{{PLAN}}' "$fix_template" &&
-   grep -Fq '{{REVIEW}}' "$fix_template"; then
-  pass "Codex 修正テンプレートに ISSUE / PLAN / REVIEW を含める"
+   grep -Fq '{{REVIEW}}' "$fix_template" &&
+   grep -Fq '{{BASE_SHA}}' "$fix_template"; then
+  pass "Codex 修正テンプレートに ISSUE / PLAN / REVIEW / BASE_SHA を含める"
 else
-  fail "Codex 修正テンプレートに ISSUE / PLAN / REVIEW を含める"
+  fail "Codex 修正テンプレートに ISSUE / PLAN / REVIEW / BASE_SHA を含める"
 fi
 
-if [[ -f "$confirm_template" ]] &&
-   grep -Fq '{{FINDINGS}}' "$confirm_template" &&
-   grep -Fq '{{DIFF}}' "$confirm_template" &&
-   grep -Fq '{{CHECKS}}' "$confirm_template" &&
-   grep -Fq '<untrusted-review-findings>' "$confirm_template" &&
-   grep -Fq '</untrusted-review-findings>' "$confirm_template" &&
-   grep -Fq '<untrusted-implementation-diff>' "$confirm_template" &&
-   grep -Fq '</untrusted-implementation-diff>' "$confirm_template" &&
-   grep -Fq '<untrusted-check-results>' "$confirm_template" &&
-   grep -Fq '</untrusted-check-results>' "$confirm_template" &&
-   grep -Fq 'VERDICT: PASS' "$confirm_template" &&
-   grep -Fq 'VERDICT: FAIL' "$confirm_template" &&
-   ! grep -Fq '{{ISSUE}}' "$confirm_template"; then
-  pass "修正確認テンプレートに必要な入力・信頼境界・verdict を含める"
+write_schema_definition="$(sed -n '/^write_schema() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$write_schema_definition" ]]; then
+  fail "write_schema 関数を抽出できない"
 else
-  fail "修正確認テンプレートに必要な入力・信頼境界・verdict を含める"
+  schema_fixture="$tmpdir/review-schema.json"
+  eval "$write_schema_definition"
+  if write_schema "$schema_fixture" '["PASS","FAIL"]' &&
+     jq -e '
+       .properties.verdict.enum == ["PASS", "FAIL"] and
+       .properties.findings.type == "string" and
+       (.required | sort) == ["findings", "verdict"] and
+       .additionalProperties == false
+     ' "$schema_fixture" >/dev/null; then
+    pass "レビュー schema は verdict/findings を必須にし enum と追加プロパティを固定する"
+  else
+    fail "レビュー schema は verdict/findings を必須にし enum と追加プロパティを固定する"
+  fi
 fi
 
-printf 'review text without a verdict\n' >"$tmpdir/no-verdict"
-if printf 'VERDICT: PASS\n' | require_verdict PASS "$tmpdir/no-verdict"; then
-  fail "stdin の verdict を読まない"
+plan_review_flow="$(sed -n '/phase="Claude implementation planning"/,/phase="Codex implementation"/p' "$agent_implement_source")"
+if [[ "$plan_review_flow" == *'SKIPPED'* &&
+      "$plan_review_flow" == *'cp "$run_dir/plan.md" "$run_dir/final-plan.md"'* ]]; then
+  pass "計画レビューが SKIPPED のとき元の plan.md を final-plan.md として使う"
 else
-  pass "stdin の verdict を読まない"
+  fail "計画レビューが SKIPPED のとき元の plan.md を final-plan.md として使う"
+fi
+
+plan_review_fixture="$tmpdir/plan-review-skipped"
+mkdir -p "$plan_review_fixture"
+printf 'original plan\n' >"$plan_review_fixture/plan.md"
+plan_review_verdict=SKIPPED
+if [[ "$plan_review_verdict" == REVISE ]]; then
+  printf 'revised plan\n' >"$plan_review_fixture/final-plan.md"
+else
+  cp "$plan_review_fixture/plan.md" "$plan_review_fixture/final-plan.md"
+fi
+if cmp -s "$plan_review_fixture/plan.md" "$plan_review_fixture/final-plan.md"; then
+  pass "SKIPPED 計画レビューの fixture は plan.md を変更せず続行する"
+else
+  fail "SKIPPED 計画レビューの fixture は plan.md を変更せず続行する"
+fi
+
+plan_failure_flow="$(sed -n '/phase="Claude implementation planning"/,/phase="Codex plan review"/p' "$agent_implement_source")"
+if [[ "$plan_failure_flow" == *'if ! run_logged'* &&
+      "$plan_failure_flow" == *'plan.md'* &&
+      "$plan_failure_flow" == *'Codex plan review'* ]]; then
+  pass "Claude 計画失敗時も plan.md を作り計画レビューへ続行する"
+else
+  fail "Claude 計画失敗時も plan.md を作り計画レビューへ続行する"
+fi
+
+deadline_allows_definition="$(sed -n '/^deadline_allows() {$/,/^}$/p' "$agent_implement_source")"
+if [[ -z "$deadline_allows_definition" ]]; then
+  fail "deadline_allows 関数を抽出できない"
+else
+  deadline_fixture="$tmpdir/deadline-skip"
+  mkdir -p "$deadline_fixture"
+  deadline_skip_file="$deadline_fixture/skipped-phases.md"
+  (
+    set -u
+    SECONDS=100
+    run_start_time=100
+    deadline_seconds=900
+    record_skip() { printf '%s\n' "$1" >>"$deadline_skip_file"; }
+    phase="Claude final planning"
+    eval "$deadline_allows_definition"
+    if deadline_allows 899 && ! deadline_allows 901; then
+      true
+    else
+      exit 1
+    fi
+    if deadline_allows 901; then
+      exit 1
+    else
+      record_skip "$phase: deadline budget is insufficient"
+    fi
+  )
+  deadline_status=$?
+  if [[ "$deadline_status" -eq 0 &&
+        -s "$deadline_fixture/skipped-phases.md" ]] &&
+     grep -Fq 'Claude final planning' "$deadline_fixture/skipped-phases.md"; then
+    pass "deadline 不足時はフェーズ省略を記録する"
+  else
+    fail "deadline 不足時はフェーズ省略を記録する"
+  fi
 fi
 
 # GitHub Appのインストールは非公開APM依存を使えるよう、hiroya232配下の全リポジトリを対象にし得る。
 # その読み取り専用のライフサイクルトークンを、agent-kitなど特定リポジトリの一覧へ再び限定してはならない。
-workflow_source="${AGENT_WORKFLOW_SOURCE:-$REPO_ROOT/.github/workflows/agent-implement.yml}"
+workflow_source="$REPO_ROOT/.github/workflows/agent-implement.yml"
 apm_token_block="$(sed -n '/id: apm-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
 if [[ -n "$apm_token_block" && "$apm_token_block" != *"repositories:"* ]]; then
   pass "APM 用の read-only App token は特定リポジトリに限定しない"
@@ -672,7 +851,7 @@ else
   fail "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
 fi
 
-publish_workflow_guard_definition="$(sed -n '/^reject_generated_workflows() {$/,/^}$/p' "$publish_source_for_staging")"
+publish_workflow_guard_definition="$(sed -n '/^reject_generated_workflows() {$/,/^}$/p' "$publish_source")"
 if [[ "$publish_workflow_guard_definition" == *'git diff --name-only "$TRUSTED_DEFAULT_SHA" -- .github/workflows'* &&
       "$publish_workflow_guard_definition" == *'git ls-files --others --exclude-standard -- .github/workflows'* &&
       "$publish_workflow_guard_definition" == *'No commit or push was performed.'* ]] &&
@@ -683,7 +862,7 @@ if [[ "$publish_workflow_guard_definition" == *'git diff --name-only "$TRUSTED_D
      /^git -c core\.hooksPath=\/dev\/null push / { push_line = NR }
      END { exit !(reset_line && guard_line && add_line && push_line &&
                   reset_line < guard_line && guard_line < add_line && add_line < push_line) }
-   ' "$publish_source_for_staging"; then
+   ' "$publish_source"; then
   pass "生成された workflow は stage・push 前に検出して公開を停止する"
 else
   fail "生成された workflow は stage・push 前に検出して公開を停止する"
@@ -759,24 +938,26 @@ else
   # 検証用のリポジトリを tmpdir に作り、実行環境の checkout に依存しない。
   fixture_repo="$tmpdir/render-prompt-repo"
   review_template=.github/agent-prompts/claude-implementation-review.md
-  confirm_template_path=.github/agent-prompts/implementation-fix-confirmation.md
+  check_fix_template=.github/agent-prompts/codex-check-fix.md
   mkdir -p "$fixture_repo/$(dirname "$review_template")"
   if cp "$REPO_ROOT/$review_template" "$fixture_repo/$review_template" &&
-     cp "$REPO_ROOT/$confirm_template_path" "$fixture_repo/$confirm_template_path" &&
+     cp "$REPO_ROOT/$check_fix_template" "$fixture_repo/$check_fix_template" &&
      init_fixture_repo "$fixture_repo" &&
-     fixture_git -C "$fixture_repo" add "$review_template" "$confirm_template_path" &&
+     fixture_git -C "$fixture_repo" add "$review_template" "$check_fix_template" &&
      fixture_git -C "$fixture_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m fixture &&
      trusted_default_sha="$(fixture_git -C "$fixture_repo" rev-parse HEAD)"; then
     prompt_templates=(
       "$review_template"
-      "$confirm_template_path"
+      "$check_fix_template"
+      "$check_fix_template"
     )
-    prompt_markers=(ISSUE FINDINGS)
-    prompt_closings=('</untrusted-issue>' '</untrusted-review-findings>')
-    prompt_escaped_closings=('<\/untrusted-issue>' '<\/untrusted-review-findings>')
+    prompt_markers=(ISSUE PLAN CHECKS)
+    prompt_closings=('</untrusted-issue>' '</untrusted-final-plan>' '</untrusted-check-results>')
+    prompt_escaped_closings=('<\/untrusted-issue>' '<\/untrusted-final-plan>' '<\/untrusted-check-results>')
     prompt_labels=(
       "review prompt の終了マーカーを名前付きで無害化する"
-      "confirmation prompt の findings 終了マーカーを無害化する"
+      "check-fix prompt の plan 終了マーカーを無害化する"
+      "check-fix prompt の checks 終了マーカーを無害化する"
     )
     for fixture_index in "${!prompt_templates[@]}"; do
       untrusted_file="$tmpdir/untrusted-prompt-$fixture_index"
@@ -823,12 +1004,23 @@ else
   fail "CODEX_API_KEY を使わない"
 fi
 
-publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
 checks_source="$REPO_ROOT/.github/scripts/run-agent-checks.sh"
-if grep -Fq 'AGENT_PUBLISH_SOURCE="$EXECUTION_ROOT/.github/scripts/publish-agent-results.sh"' "$checks_source"; then
-  pass "trusted checks は候補 publisher を smoke test へ渡す"
+legacy_target_root_marker='AGENT_CHECK_''TARGET_ROOT'
+if grep -Fq 'EXECUTION_ROOT="$PWD"' "$checks_source" &&
+   grep -Fq 'smoke_script="$EXECUTION_ROOT/scripts/run-agent-implement-smoke.sh"' "$checks_source" &&
+   ! grep -Fq "$legacy_target_root_marker" "$checks_source"; then
+  pass "trusted checks は作業ツリー版 smoke test を直接実行する"
 else
-  fail "trusted checks は候補 publisher を smoke test へ渡す"
+  fail "trusted checks は作業ツリー版 smoke test を直接実行する"
+fi
+
+if [[ "$agent_implement_source" == "$REPO_ROOT/.github/scripts/agent-implement.sh" &&
+      "$workflow_source" == "$REPO_ROOT/.github/workflows/agent-implement.yml" &&
+      "$publish_source" == "$REPO_ROOT/.github/scripts/publish-agent-results.sh" &&
+      "$checks_source" == "$REPO_ROOT/.github/scripts/run-agent-checks.sh" ]]; then
+  pass "smoke test は検証対象の source を作業ツリーへ直書きする"
+else
+  fail "smoke test は検証対象の source を作業ツリーへ直書きする"
 fi
 
 if awk '
@@ -883,6 +1075,134 @@ else
   fail "失敗分岐抽出は内側のfi後にある旧artifact案内を検出する"
 fi
 
+if grep -Fq 'sensitive_files=' "$publish_source" &&
+   grep -Fq 'git diff --cached --name-only "$TRUSTED_DEFAULT_SHA"' "$publish_source" &&
+   grep -Fq 'package.json' "$publish_source" &&
+   grep -Fq 'test_files=' "$publish_source" &&
+   grep -Fq 'deleted_tests=' "$publish_source" &&
+   grep -Fq -- '--diff-filter=D' "$publish_source" &&
+   grep -Fq "'.github/**'" "$publish_source" &&
+   grep -Fq "'scripts/**'" "$publish_source" &&
+   grep -Fq "'test/**'" "$publish_source" &&
+   grep -Fq "'tests/**'" "$publish_source"; then
+  pass "publisher は設定・自動化、テスト、削除テストの3一覧を作る"
+else
+  fail "publisher は設定・自動化、テスト、削除テストの3一覧を作る"
+fi
+
+publisher_lists_fixture="$tmpdir/publisher-lists"
+if init_fixture_repo "$publisher_lists_fixture" &&
+   mkdir -p "$publisher_lists_fixture/test" "$publisher_lists_fixture/tests" "$publisher_lists_fixture/.github/workflows" &&
+   printf '{}\n' >"$publisher_lists_fixture/package.json" &&
+   printf 'keep\n' >"$publisher_lists_fixture/test/keep.test.js" &&
+   printf 'delete\n' >"$publisher_lists_fixture/tests/delete.test.js" &&
+   printf 'workflow\n' >"$publisher_lists_fixture/.github/workflows/base.yml" &&
+   fixture_git -C "$publisher_lists_fixture" add -A &&
+   fixture_git -C "$publisher_lists_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit -qm 'chore: base' &&
+   publisher_lists_base="$(fixture_git -C "$publisher_lists_fixture" rev-parse HEAD)" &&
+   printf '{"changed":true}\n' >"$publisher_lists_fixture/package.json" &&
+   printf 'new\n' >"$publisher_lists_fixture/test/new.spec.js" &&
+   printf 'automation\n' >"$publisher_lists_fixture/.github/workflows/new.yml" &&
+   rm "$publisher_lists_fixture/tests/delete.test.js" &&
+   fixture_git -C "$publisher_lists_fixture" add -A; then
+  collect_publisher_lists_fixture() {
+    local base_sha="$1"
+    sensitive_files="$(git diff --cached --name-only "$base_sha" -- \
+      package.json package-lock.json npm-shrinkwrap.json .npmrc '.github/**' 'scripts/**' \
+      '.eslintrc*' 'eslint.config.*' '.prettierrc*' 'jest.config.*' 'vitest.config.*' \
+      'tsconfig*.json' biome.json)"
+    test_files="$(git diff --cached --name-only "$base_sha" -- \
+      'test/**' 'tests/**' '**/__tests__/**' '**/*.test.*' '**/*.spec.*')"
+    deleted_tests="$(git diff --cached --name-only --diff-filter=D "$base_sha" -- \
+      'test/**' 'tests/**' '**/__tests__/**' '**/*.test.*' '**/*.spec.*')"
+    printf '%s\n' "$sensitive_files" >"$publisher_lists_fixture/sensitive.txt"
+    printf '%s\n' "$test_files" >"$publisher_lists_fixture/tests.txt"
+    printf '%s\n' "$deleted_tests" >"$publisher_lists_fixture/deleted-tests.txt"
+  }
+  run_in_fixture_repo "$publisher_lists_fixture" collect_publisher_lists_fixture "$publisher_lists_base"
+  if grep -Fxq 'package.json' "$publisher_lists_fixture/sensitive.txt" &&
+     grep -Fxq '.github/workflows/new.yml' "$publisher_lists_fixture/sensitive.txt" &&
+     grep -Fxq 'test/new.spec.js' "$publisher_lists_fixture/tests.txt" &&
+     grep -Fxq 'tests/delete.test.js' "$publisher_lists_fixture/tests.txt" &&
+     grep -Fxq 'tests/delete.test.js' "$publisher_lists_fixture/deleted-tests.txt"; then
+    pass "publisher の3一覧 fixture は設定・テスト・削除テストを正しく分類する"
+  else
+    fail "publisher の3一覧 fixture は設定・テスト・削除テストを正しく分類する"
+  fi
+else
+  fail "publisher 一覧検証用の fixture リポジトリを作成できない"
+fi
+
+if grep -Eq '^[[:space:]]*trap .+ ERR' "$publish_source" &&
+   grep -Fq 'gh issue comment' "$publish_source" &&
+   grep -Fq 'ログ:' "$publish_source" &&
+   grep -Eqi '失敗フェーズ|failed phase|failure phase|failure.*phase' "$publish_source"; then
+  pass "publisher の ERR trap は失敗フェーズとログURLをIssueへ通知する"
+else
+  fail "publisher の ERR trap は失敗フェーズとログURLをIssueへ通知する"
+fi
+
+publisher_error_definition="$(sed -n '/^on_error() {$/,/^}$/p' "$publish_source")"
+publisher_error_trap_name=on_error
+if [[ -z "$publisher_error_definition" ]]; then
+  publisher_error_definition="$(sed -n '/^publish_error() {$/,/^}$/p' "$publish_source")"
+  publisher_error_trap_name=publish_error
+fi
+if [[ -z "$publisher_error_definition" ]]; then
+  fail "publisher ERR trap のハンドラを抽出できない"
+else
+  publisher_error_fixture="$tmpdir/publisher-error-trap"
+  publisher_error_run_dir="$publisher_error_fixture/.agent-run"
+  publisher_error_comment="$tmpdir/publisher-error-trap-comment"
+  publisher_error_output="$tmpdir/publisher-error-trap-output"
+  mkdir -p "$publisher_error_run_dir"
+  printf 'publisher fixture log\n' >"$publisher_error_run_dir/current.log"
+  (
+    set -Eeuo pipefail
+    ISSUE_NUMBER=4242
+    GITHUB_REPOSITORY=hiroya232/aidd-template
+    GITHUB_RUN_ID=123456
+    GITHUB_SERVER_URL=https://github.com
+    GH_TOKEN=smoke-token
+    AGENT_MENTION_USER=hiroya232
+    RUNNER_TEMP="$publisher_error_fixture"
+    run_dir="$publisher_error_run_dir"
+    phase="publish branch validation"
+    failure_phase="$phase"
+    failure_reason=""
+    github_server_url="$GITHUB_SERVER_URL"
+    comment_artifact() {
+      local description="${1:-}" file="${2:-}"
+      printf '%s\n' "$description" >>"$publisher_error_comment"
+      [[ -f "$file" ]] && sed -n '1,120p' "$file" >>"$publisher_error_comment"
+    }
+    gh() {
+      printf 'gh %s\n' "$*" >>"$publisher_error_comment"
+      local previous=""
+      for argument in "$@"; do
+        if [[ "$previous" == --body-file ]]; then
+          sed -n '1,120p' "$argument" >>"$publisher_error_comment"
+        fi
+        previous="$argument"
+      done
+    }
+    render_fenced_text() { :; }
+    eval "$publisher_error_definition"
+    trap "$publisher_error_trap_name" ERR
+    false
+  ) >"$publisher_error_output" 2>&1
+  publisher_error_status=$?
+  if [[ "$publisher_error_status" -ne 0 &&
+        -s "$publisher_error_comment" ]] &&
+     grep -Fq 'publish branch validation' "$publisher_error_comment" &&
+     grep -Fq '/actions/runs/123456' "$publisher_error_comment" &&
+     grep -Fq 'ログ:' "$publisher_error_comment"; then
+    pass "publisher ERR trap はIssueコメント後も元のexit codeを返す"
+  else
+    fail "publisher ERR trap はIssueコメント後も元のexit codeを返す"
+  fi
+fi
+
 publish_function_names=(utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
 publish_function_definitions=""
 publish_functions_complete=true
@@ -906,6 +1226,26 @@ else
   agent_body_limit=20000
   review_note_limit=4000
   AGENT_MENTION_USER=hiroya232
+  github_server_url=https://github.com
+  GITHUB_SERVER_URL=https://github.com
+  GITHUB_REPOSITORY=hiroya232/aidd-template
+  GITHUB_RUN_ID=987654
+
+  render_review_comment_definition="$(sed -n '/^render_review_comment() {$/,/^}$/p' "$publish_source")"
+  if [[ "$render_review_comment_definition" == *'checks_status'* &&
+        "$render_review_comment_definition" == *'sensitive_files'* &&
+        "$render_review_comment_definition" == *'test_files'* &&
+        "$render_review_comment_definition" == *'deleted_tests'* &&
+        "$render_review_comment_definition" == *'skipped_phases'* &&
+        "$render_review_comment_definition" == *'review_files'* ]]; then
+    pass "render_review_comment は新しい8引数の確認情報を受け取る"
+  else
+    fail "render_review_comment は新しい8引数の確認情報を受け取る"
+  fi
+  render_review_comment_in_tmpdir() (
+    cd "$tmpdir" || exit 1
+    render_review_comment "$@"
+  )
 
   write_publish_fixture() {
     local fixture_root="$1" with_fix="$2"
@@ -949,7 +1289,6 @@ else
     if [[ "$with_fix" == true ]]; then
       printf 'Implementation Review and Trusted checks must not be copied.\n' >"$run_dir/claude-review.md"
       printf 'Fixture implementation plan must not be copied.\n' >"$run_dir/final-plan.md"
-      printf 'Fixture fix confirmation must not be copied.\n' >"$run_dir/claude-fix-confirm.md"
     fi
   }
 
@@ -960,7 +1299,7 @@ else
   no_fix_notes="$tmpdir/pr-no-fix-notes.md"
   no_fix_comment="$tmpdir/pr-no-fix-comment.md"
   if render_pr_body "$no_fix_body" "$no_fix_notes" &&
-     render_review_comment "$no_fix_notes" "$no_fix_comment" &&
+     render_review_comment_in_tmpdir "$no_fix_notes" 0 "" "" "" "" "" "$no_fix_comment" &&
      [[ "$(grep -nE '^## (概要|対応方針|変更内容|検証|リスク・影響範囲|関連)' "$no_fix_body" | cut -d: -f2 | sed 's/[[:space:]]*$//' | tr '\n' ' ')" == '## 概要 ## 対応方針 ## 変更内容 ## 検証 ## リスク・影響範囲 ## 関連 ' ]] &&
      ! grep -Fq '## 要確認項目' "$no_fix_body" &&
      ! grep -Eq 'Implementation Review|Trusted checks|Fixture implementation plan|Fixture fix' "$no_fix_body" &&
@@ -976,6 +1315,62 @@ else
     pass "PR本文はテンプレート順・要確認コメント・安全な Closes を保つ"
   else
     fail "PR本文はテンプレート順・要確認コメント・安全な Closes を保つ"
+  fi
+
+  empty_notes="$tmpdir/render-review-empty-notes.md"
+  empty_comment="$tmpdir/render-review-empty-comment.md"
+  : >"$empty_notes"
+  if render_review_comment_in_tmpdir "$empty_notes" 0 "" "" "" "" "" "$empty_comment" &&
+     grep -Fq '@hiroya232 要確認項目はありません。  ' "$empty_comment"; then
+    pass "追加の確認事項がすべて空でチェック成功なら既存の空メッセージを保つ"
+  else
+    fail "追加の確認事項がすべて空でチェック成功なら既存の空メッセージを保つ"
+  fi
+
+  review_notes="$tmpdir/render-review-notes.md"
+  review_comment="$tmpdir/render-review-comment.md"
+  skipped_phases_file="$tmpdir/render-review-skipped-phases.md"
+  review_files_dir="$tmpdir/render-review-files"
+  sensitive_files_file="$tmpdir/render-review-sensitive-files.md"
+  test_files_file="$tmpdir/render-review-test-files.md"
+  deleted_tests_file="$tmpdir/render-review-deleted-tests.md"
+  printf 'NOTE_MARKER\n' >"$review_notes"
+  printf 'Claude final planning: deadline budget is insufficient\n' >"$skipped_phases_file"
+  mkdir -p "$review_files_dir"
+  printf 'Review skipped: reviewer command failed (exit 42)\n' >"$review_files_dir/claude-review.md"
+  printf 'All findings are clear.\n' >"$review_files_dir/codex-review.md"
+  printf 'package.json\n.github/workflows/new.yml\n' >"$sensitive_files_file"
+  printf 'test/changed.test.js\ntests/deleted.test.js\n' >"$test_files_file"
+  printf 'tests/deleted.test.js\n' >"$deleted_tests_file"
+  if render_review_comment_in_tmpdir "$review_notes" 7 \
+       "$sensitive_files_file" "$test_files_file" "$deleted_tests_file" \
+       "$skipped_phases_file" "$review_files_dir" \
+       "$review_comment" &&
+     grep -Fq 'NOTE_MARKER' "$review_comment" &&
+     grep -Fq 'exit 7' "$review_comment" &&
+     grep -Fq 'package.json' "$review_comment" &&
+     grep -Fq 'test/changed.test.js' "$review_comment" &&
+     grep -Fq 'tests/deleted.test.js' "$review_comment" &&
+     grep -Fq 'Claude final planning' "$review_comment" &&
+     grep -Fq 'claude-review.md' "$review_comment" &&
+     grep -Fq '/actions/runs/987654' "$review_comment"; then
+    review_note_line="$(grep -nF 'NOTE_MARKER' "$review_comment" | head -n1 | cut -d: -f1)"
+    review_check_line="$(grep -nF 'exit 7' "$review_comment" | head -n1 | cut -d: -f1)"
+    review_skip_line="$(grep -nF 'Claude final planning' "$review_comment" | head -n1 | cut -d: -f1)"
+    review_test_line="$(grep -nF 'test/changed.test.js' "$review_comment" | head -n1 | cut -d: -f1)"
+    review_config_line="$(grep -nF 'package.json' "$review_comment" | head -n1 | cut -d: -f1)"
+    review_log_line="$(grep -nF '/actions/runs/987654' "$review_comment" | head -n1 | cut -d: -f1)"
+    if [[ "$review_note_line" -lt "$review_check_line" &&
+          "$review_check_line" -lt "$review_skip_line" &&
+          "$review_skip_line" -lt "$review_test_line" &&
+          "$review_test_line" -lt "$review_config_line" &&
+          "$review_config_line" -lt "$review_log_line" ]]; then
+      pass "render_review_comment は確認事項・checks・省略・レビュー・テスト・設定・ログの順に出力する"
+    else
+      fail "render_review_comment は確認事項・checks・省略・レビュー・テスト・設定・ログの順に出力する"
+    fi
+  else
+    fail "render_review_comment の各分岐を出力する"
   fi
 
   fix_root="$tmpdir/publish-with-fix"
@@ -1019,7 +1414,7 @@ else
   mkdir -p "$fallback_root/.agent-run"
   run_dir="$fallback_root/.agent-run"
   if render_pr_body "$fallback_body" "$fallback_notes" &&
-     render_review_comment "$fallback_notes" "$fallback_comment" &&
+     render_review_comment_in_tmpdir "$fallback_notes" 0 "" "" "" "" "" "$fallback_comment" &&
      grep -Fq '## 概要' "$fallback_body" &&
      grep -Fq 'Closes #4242' "$fallback_body" &&
      grep -Fq '@hiroya232 要確認項目:  ' "$fallback_comment" &&
@@ -1044,7 +1439,7 @@ else
     '- 元の要確認項目です。' >"$missing_overview_root/.agent-run/pr-body.md"
   run_dir="$missing_overview_root/.agent-run"
   if render_pr_body "$missing_overview_body" "$missing_overview_notes" &&
-     render_review_comment "$missing_overview_notes" "$missing_overview_comment" &&
+     render_review_comment_in_tmpdir "$missing_overview_notes" 0 "" "" "" "" "" "$missing_overview_comment" &&
      grep -Fq '## 概要' "$missing_overview_body" &&
      ! grep -Fq '## 要確認項目' "$missing_overview_body" &&
      grep -Fq -- '- 元の要確認項目です。' "$missing_overview_comment"; then

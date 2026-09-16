@@ -12,6 +12,27 @@ set -euo pipefail
 run_dir=.agent-run
 branch="agent/issue-$ISSUE_NUMBER"
 github_server_url="${GITHUB_SERVER_URL:-https://github.com}"
+phase="initialization"
+run_url="$github_server_url/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+on_error() {
+  local status=$?
+  set +e
+  trap - ERR
+  local error_file="${RUNNER_TEMP:-.}/agent-publish-error.md"
+  local log_url="${run_url:-${GITHUB_SERVER_URL:-${github_server_url:-https://github.com}}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}}"
+  {
+    printf '@%s 自動実装結果の公開に失敗しました。\n\n' "$AGENT_MENTION_USER"
+    printf '失敗フェーズ: %s (exit %s)\n\n' "$phase" "$status"
+    printf 'ログ: %s\n' "$log_url"
+  } >"$error_file"
+  if ! gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$error_file"; then
+    printf 'Warning: failed to post the publisher error issue comment.\n' >&2
+  fi
+  exit "$status"
+}
+
+trap on_error ERR
 
 comment_artifact() {
   local description="$1" file="$2"
@@ -43,6 +64,7 @@ PY
 }
 
 if [[ "$AGENT_RESULT" != success ]]; then
+  phase="reporting workflow failure"
   if [[ ! -s "$run_dir/failure.md" ]]; then
     mkdir -p "$run_dir"
     printf 'The workflow failed before an AI phase produced diagnostics. Inspect the GitHub Actions job.\n' >"$run_dir/failure.md"
@@ -55,6 +77,7 @@ if [[ "$AGENT_RESULT" != success ]]; then
 fi
 
 if [[ -s "$run_dir/stopped.md" ]]; then
+  phase="reporting stopped workflow"
   printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$run_dir/stopped.md"
   comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
   exit 0
@@ -63,13 +86,15 @@ fi
 : "${TRUSTED_DEFAULT_SHA:?}"
 
 actual_branch="$(git branch --show-current)"
+phase="branch validation"
 if [[ "$actual_branch" != "$branch" ]]; then
   printf 'Expected branch `%s`, but checked out `%s`; refusing to commit.\n' "$branch" "${actual_branch:-DETACHED HEAD}" >&2
-  exit 1
+  false
 fi
 
 existing_pr=""
 pr_state=""
+phase="existing pull request lookup"
 pr_list_line="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all \
   --json number,state --jq '.[0] | select(.) | [.number, .state] | @tsv')"
 if [[ -n "$pr_list_line" ]]; then
@@ -260,15 +285,136 @@ render_pr_title() {
 }
 
 render_review_comment() {
-  local notes_file="$1" output_file="$2"
-  if [[ -s "$notes_file" ]]; then
-    {
-      printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
-      cat "$notes_file"
-    } >"$output_file"
-  else
-    printf '@%s 要確認項目はありません。  \n' "$AGENT_MENTION_USER" >"$output_file"
+  local notes_file="$1" checks_status_input="$2" sensitive_files="$3" test_files="$4"
+  local deleted_tests="$5" skipped_phases="$6" review_files="$7" output_file="$8"
+  local checks_status="$checks_status_input" checks_attempts=3 has_items=false review_file first
+  local log_url="${run_url:-${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
+  local review_heading=false
+  local mention_printed=false
+  local -a review_paths=()
+
+  if [[ -f "$checks_status_input" ]]; then
+    checks_status="$(<"$checks_status_input")"
   fi
+  if [[ -s "$run_dir/checks-fix-attempts.txt" ]]; then
+    checks_attempts="$(<"$run_dir/checks-fix-attempts.txt")"
+  fi
+  if [[ -d "$review_files" ]]; then
+    review_paths=("$review_files/claude-review.md" "$review_files/codex-review.md")
+  elif [[ -n "$review_files" ]]; then
+    while IFS= read -r review_file; do
+      [[ -n "$review_file" ]] && review_paths+=("$review_file")
+    done < <(printf '%s\n' "$review_files" | tr ':' '\n')
+  fi
+
+  {
+    if [[ -s "$notes_file" ]]; then
+      printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+      mention_printed=true
+      cat "$notes_file"
+      has_items=true
+    fi
+    if [[ "$checks_status" == SKIPPED ]]; then
+      if [[ "$mention_printed" == false ]]; then
+        printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+        mention_printed=true
+      fi
+      printf '\nチェック未実行（時間予算のため省略）  \n'
+      has_items=true
+    elif [[ "$checks_status" != 0 ]]; then
+      if [[ "$mention_printed" == false ]]; then
+        printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+        mention_printed=true
+      fi
+      if [[ "$checks_attempts" =~ ^[0-9]+$ && "$checks_attempts" -ge 3 ]]; then
+        printf '\nチェック失敗のまま（修正 3 回を使い切り、exit %s）  \n' "$checks_status"
+      else
+        printf '\nチェック失敗のまま（修正 %s 回後、exit %s）  \n' "$checks_attempts" "$checks_status"
+      fi
+      has_items=true
+    fi
+    if [[ -s "$skipped_phases" || ( -n "$skipped_phases" && "${skipped_phases##*/}" != skipped-phases.md ) ]]; then
+      if [[ "$mention_printed" == false ]]; then
+        printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+        mention_printed=true
+      fi
+      printf '\n省略されたフェーズ:  \n'
+      if [[ -f "$skipped_phases" ]]; then
+        cat "$skipped_phases"
+      else
+        printf '%s\n' "$skipped_phases"
+      fi
+      has_items=true
+    fi
+    for review_file in "${review_paths[@]}"; do
+      if [[ ! -f "$review_file" ]]; then
+        if [[ "$review_files" != "$run_dir" ]]; then
+          if [[ "$mention_printed" == false ]]; then
+            printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+            mention_printed=true
+          fi
+          if [[ "$review_heading" == false ]]; then
+            printf '\n省略されたレビュー:  \n'
+            review_heading=true
+          fi
+          printf -- '- `%s`: Review skipped\n' "${review_file##*/}"
+          has_items=true
+        fi
+        continue
+      fi
+      first=""
+      IFS= read -r first <"$review_file" || true
+      if [[ "$first" == Review\ skipped:* ]]; then
+        if [[ "$mention_printed" == false ]]; then
+          printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+          mention_printed=true
+        fi
+        if [[ "$review_heading" == false ]]; then
+          printf '\n省略されたレビュー:  \n'
+          review_heading=true
+        fi
+        printf -- '- `%s`: %s\n' "${review_file##*/}" "$first"
+        has_items=true
+      fi
+    done
+    if [[ -s "$test_files" || -n "$test_files" && ! -f "$test_files" || -s "$deleted_tests" ]]; then
+      if [[ "$mention_printed" == false ]]; then
+        printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+        mention_printed=true
+      fi
+      printf '\nテストファイルの変更・削除:  \n'
+      if [[ -s "$test_files" || -n "$test_files" && ! -f "$test_files" ]]; then
+        printf '変更:\n'
+        if [[ -f "$test_files" ]]; then
+          sed 's/^/- `/; s/$/`/' "$test_files"
+        else
+          printf '%s\n' "$test_files" | sed 's/^/- `/; s/$/`/'
+        fi
+      fi
+      if [[ -s "$deleted_tests" ]]; then
+        printf '削除:\n'
+        sed 's/^/- `/; s/$/`/' "$deleted_tests"
+      fi
+      has_items=true
+    fi
+    if [[ -s "$sensitive_files" || -n "$sensitive_files" && ! -f "$sensitive_files" ]]; then
+      if [[ "$mention_printed" == false ]]; then
+        printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+        mention_printed=true
+      fi
+      printf '\n設定・自動化ファイルの変更:  \n'
+      if [[ -f "$sensitive_files" ]]; then
+        sed 's/^/- `/; s/$/`/' "$sensitive_files"
+      else
+        printf '%s\n' "$sensitive_files" | sed 's/^/- `/; s/$/`/'
+      fi
+      has_items=true
+    fi
+    if [[ "$has_items" == false ]]; then
+      printf '@%s 要確認項目はありません。  \n' "$AGENT_MENTION_USER"
+    fi
+    printf '\nログ: %s\n' "$log_url"
+  } >"$output_file"
 }
 
 render_pr_body() {
@@ -305,8 +451,10 @@ render_pr_body() {
   rm -f -- "$raw_file" "$truncated_file" "$footer_file"
 }
 
+phase="rendering pull request title"
 render_pr_title "$RUNNER_TEMP/agent-pr-title.txt"
 pr_title="$(<"$RUNNER_TEMP/agent-pr-title.txt")"
+phase="rendering pull request body"
 render_pr_body "$RUNNER_TEMP/agent-pr.md" "$RUNNER_TEMP/agent-pr-notes.md"
 
 reject_generated_workflows() {
@@ -331,24 +479,43 @@ reject_generated_workflows() {
   exit 0
 }
 
+phase="preparing branch changes"
 git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"
+phase="configuring Git authentication"
 gh auth setup-git
 git reset --quiet -- .
+phase="checking generated workflows"
 reject_generated_workflows
 # .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
 # 無視済みディレクトリを除外 pathspec で名指しすると Git が
 # 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
 git add -A
 git reset --quiet -- .agent-run .agent-input
+phase="collecting changed file categories"
+sensitive_files="$RUNNER_TEMP/agent-sensitive-files.txt"
+test_files="$RUNNER_TEMP/agent-test-files.txt"
+deleted_tests="$RUNNER_TEMP/agent-deleted-tests.txt"
+git diff --cached --name-only "$TRUSTED_DEFAULT_SHA" -- \
+  package.json package-lock.json npm-shrinkwrap.json .npmrc apm.yml apm.lock.yaml \
+  '.devcontainer/**' '.github/**' 'scripts/**' '.eslintrc*' 'eslint.config.*' '.prettierrc*' \
+  'jest.config.*' 'vitest.config.*' 'tsconfig*.json' 'biome.json*' '.dockerignore' 'Dockerfile*' >"$sensitive_files" || true
+git diff --cached --name-only "$TRUSTED_DEFAULT_SHA" -- \
+  'test/**' 'tests/**' '**/__tests__/**' '*.test.*' '*.spec.*' '**/*.test.*' '**/*.spec.*' >"$test_files" || true
+git diff --cached --name-only --diff-filter=D "$TRUSTED_DEFAULT_SHA" -- \
+  'test/**' 'tests/**' '**/__tests__/**' '*.test.*' '*.spec.*' '**/*.test.*' '**/*.spec.*' >"$deleted_tests" || true
 if git diff --cached --quiet; then
+  phase="creating fallback commit"
   printf 'No new changes to commit; updating the existing branch without an empty commit.\n'
 else
+  phase="creating implementation commit"
   git -c core.hooksPath=/dev/null commit --no-verify -m "$pr_title"
 fi
+phase="pushing implementation branch"
 git -c core.hooksPath=/dev/null push --no-verify --force-with-lease --set-upstream origin "HEAD:$branch"
 
 if [[ -n "$existing_pr" ]]; then
+  phase="updating pull request"
   [[ "$pr_state" == OPEN ]] || gh pr reopen "$existing_pr" --repo "$GITHUB_REPOSITORY"
   gh pr edit "$existing_pr" --repo "$GITHUB_REPOSITORY" \
     --title "$pr_title" \
@@ -356,11 +523,20 @@ if [[ -n "$existing_pr" ]]; then
   pr_url="$github_server_url/$GITHUB_REPOSITORY/pull/$existing_pr"
   pr_number="$existing_pr"
 else
+  phase="creating pull request"
   pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
     --title "$pr_title" --body-file "$RUNNER_TEMP/agent-pr.md")"
   pr_number="${pr_url##*/}"
 fi
-render_review_comment "$RUNNER_TEMP/agent-pr-notes.md" "$RUNNER_TEMP/agent-pr-comment.md"
+phase="rendering pull request review comment"
+checks_status=0
+if [[ -s "$run_dir/checks-status.txt" ]]; then
+  checks_status="$(<"$run_dir/checks-status.txt")"
+fi
+render_review_comment "$RUNNER_TEMP/agent-pr-notes.md" "$checks_status" \
+  "$sensitive_files" "$test_files" "$deleted_tests" "$run_dir/skipped-phases.md" \
+  "$run_dir" "$RUNNER_TEMP/agent-pr-comment.md"
+phase="posting pull request review comment"
 if ! gh pr comment "$pr_number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-pr-comment.md"; then
   printf 'Warning: failed to post the pull request review comment.\n' >&2
 fi
