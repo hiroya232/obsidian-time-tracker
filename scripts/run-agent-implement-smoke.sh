@@ -405,6 +405,9 @@ else
   assert_findings_result "空ファイルの findings を拒否する" '' 1
 fi
 
+gate_result_definitions="$(sed -n '/^record_gate_result() {$/,/^}$/p; /^write_gate_summary() {$/,/^}$/p' "$agent_implement_source")"
+eval "$gate_result_definitions"
+
 run_review_definition="$(sed -n '/^run_review() {$/,/^}$/p' "$agent_implement_source")"
 review_and_fix_definition="$(sed -n '/^review_and_fix() {$/,/^}$/p' "$agent_implement_source")"
 if [[ -z "$run_review_definition" || -z "$review_and_fix_definition" ]]; then
@@ -1221,7 +1224,7 @@ else
 fi
 
 if awk '
-  /^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/ { failure_branch = NR }
+  /^if \[\[ "\$AGENT_RESULT" != success \]\] \&\& ! have_implementation_diff; then$/ { failure_branch = NR }
   failure_branch && !failure_exit && /^  exit 0$/ { failure_exit = NR }
   /^if \[\[ -s "\$run_dir\/stopped\.md" \]\]; then$/ { stopped_branch = NR }
   stopped_branch && !stopped_exit && /^  exit 0$/ { stopped_exit = NR }
@@ -1236,7 +1239,7 @@ fi
 
 extract_failure_comment_branch() {
   awk '
-    /^if \[\[ "\$AGENT_RESULT" != success \]\]; then$/ { in_failure_branch = 1 }
+    /^if \[\[ "\$AGENT_RESULT" != success \]\] \&\& ! have_implementation_diff; then$/ { in_failure_branch = 1 }
     in_failure_branch && /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { exit }
     in_failure_branch { print }
   ' "$1"
@@ -1257,7 +1260,7 @@ fi
 
 failure_branch_fixture="$tmpdir/failure-comment-branch-fixture"
 printf '%s\n' \
-  'if [[ "$AGENT_RESULT" != success ]]; then' \
+  'if [[ "$AGENT_RESULT" != success ]] && ! have_implementation_diff; then' \
   '  if [[ ! -s "$run_dir/failure.md" ]]; then' \
   '    printf "diagnostic\\n" >"$run_dir/failure.md"' \
   '  fi' \
@@ -1354,8 +1357,9 @@ else
   publisher_error_output="$tmpdir/publisher-error-trap-output"
   mkdir -p "$publisher_error_run_dir"
   printf 'publisher fixture log\n' >"$publisher_error_run_dir/current.log"
-  (
+  run_publisher_error_fixture() {
     set -Eeuo pipefail
+    pr_number=""
     ISSUE_NUMBER=4242
     GITHUB_REPOSITORY=hiroya232/aidd-template
     GITHUB_RUN_ID=123456
@@ -1387,7 +1391,11 @@ else
     eval "$publisher_error_definition"
     trap "$publisher_error_trap_name" ERR
     false
-  ) >"$publisher_error_output" 2>&1
+  }
+  export -f run_publisher_error_fixture
+  export publisher_error_fixture publisher_error_run_dir publisher_error_comment
+  export publisher_error_definition publisher_error_trap_name
+  bash -c run_publisher_error_fixture >"$publisher_error_output" 2>&1
   publisher_error_status=$?
   if [[ "$publisher_error_status" -ne 0 &&
         -s "$publisher_error_comment" ]] &&
@@ -1400,7 +1408,7 @@ else
   fi
 fi
 
-publish_function_names=(utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
+publish_function_names=(gate_line render_gate_results_section utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
 publish_function_definitions=""
 publish_functions_complete=true
 for function_name in "${publish_function_names[@]}"; do
@@ -1672,6 +1680,220 @@ else
     fi
   done
 fi
+
+# Execute the runner's actual checks/review functions with deterministic external tools.
+for gate_scenario in pass checks-fail claude-fail codex-fail claude-command codex-command invalid-output deadline modified-state; do
+  gate_fixture="$tmpdir/gates-$gate_scenario"
+  mkdir -p "$gate_fixture"
+  (
+    set -euo pipefail
+    run_dir="$gate_fixture"
+    fix_attempts=3
+    claude_timeout=1
+    codex_timeout=1
+    phase=fixture
+    begin_phase() { phase="$1"; }
+    git() { [[ "$1" != rev-parse ]] || printf 'fixture-head\n'; }
+    render_prompt() { :; }
+    render_checks_md() { :; }
+    refresh_implementation_diff() { printf 'diff\n' >"$run_dir/implementation.diff"; }
+    run_logged() { [[ "$gate_scenario" != checks-fail ]] || return 7; }
+    record_skip() { :; }
+    deadline_allows() { [[ "$gate_scenario" != deadline ]]; }
+    snapshot_review_state() { :; }
+    review_state_changed() { [[ "$gate_scenario" == modified-state ]]; }
+    restore_review_state() { :; }
+    run_checks_with_fixes() { :; }
+    run_reviewer() {
+      printf '%s\n' "$1" >>"$run_dir/phases"
+      [[ "$gate_scenario" != "$1-command" ]] || return 42
+      if [[ "$gate_scenario" == invalid-output ]]; then
+        printf 'invalid\n' >"$5"
+      elif [[ "$gate_scenario" == "$1-fail" ]]; then
+        printf '{"verdict":"FAIL","findings":"fixture finding"}\n' >"$5"
+      else
+        printf '{"verdict":"PASS","findings":"clear"}\n' >"$5"
+      fi
+    }
+    eval "$(sed -n '/^collect_checks_and_diff() {$/,/^}$/p; /^write_checks_status() {$/,/^}$/p' "$agent_implement_source")"
+    eval "$run_review_definition"
+    collect_checks_and_diff
+    run_review claude
+    run_review codex
+    printf 'pr-body\n' >>"$run_dir/phases"
+    write_gate_summary
+    [[ "$gate_failed" == false ]]
+  ) >"$gate_fixture/output" 2>&1
+  gate_status=$?
+  expected_status=1
+  case "$gate_scenario" in pass|deadline|modified-state) expected_status=0 ;; esac
+  if [[ "$gate_status" -eq "$expected_status" ]] &&
+     grep -Fxq pr-body "$gate_fixture/phases" &&
+     [[ "$(wc -l <"$gate_fixture/gate-results.tsv")" -eq 3 ]] &&
+     { [[ "$gate_scenario" == deadline ]] ||
+       { grep -Fxq claude "$gate_fixture/phases" && grep -Fxq codex "$gate_fixture/phases"; }; }; then
+    pass "runner gate fixture: $gate_scenario は後続レビュー・本文生成を完了して正しい終了コードを返す"
+  else
+    fail "runner gate fixture: $gate_scenario"
+    cat "$gate_fixture/output" >&2
+  fi
+done
+
+run_dir="$tmpdir/gate-normalization"
+mkdir -p "$run_dir"
+record_gate_result checks fail 1 $'multiline\nreason\twith tabs'
+record_gate_result checks pass 0 -
+write_gate_summary
+if [[ "$gate_failed" == false && "$(wc -l <"$run_dir/gate-results.tsv")" -eq 1 ]]; then
+  pass "再実行で成功した checks は最終結果を採用する"
+else
+  fail "再実行で成功した checks は最終結果を採用する"
+fi
+
+# Run the complete publisher against isolated Git fixtures; GitHub and push are mocked.
+run_publisher_fixture() {
+  export ISSUE_NUMBER=4242 GITHUB_REPOSITORY=fixture/repo GH_TOKEN=fixture-token
+  export DEFAULT_BRANCH=main AGENT_MENTION_USER=fixture GITHUB_RUN_ID=123
+  export RUNNER_TEMP="$publisher_fixture/temp" SMOKE_PUBLISH_SCENARIO="$publish_scenario"
+  export SMOKE_PUBLISH_LOG="$publisher_fixture/calls" AGENT_RESULT=failure
+  export TRUSTED_DEFAULT_SHA="$publisher_fixture_base"
+  mkdir -p "$RUNNER_TEMP" .agent-run .git/info
+  printf '.agent-run/\ntemp/\ncalls\n' >>.git/info/exclude
+  printf 'implementation\n' >source.txt
+  printf 'fixture diff\n' >.agent-run/implementation.diff
+  cp "$tmpdir/gates-checks-fail/gate-summary.txt" .agent-run/gate-summary.txt
+  case "$publish_scenario" in
+    success|success-existing|later-failure|remove-label-error)
+      cp "$tmpdir/gates-pass/gate-summary.txt" .agent-run/gate-summary.txt
+      [[ "$publish_scenario" == later-failure ]] || AGENT_RESULT=success ;;
+    claude-fail|codex-fail|claude-command|codex-command)
+      cp "$tmpdir/gates-$publish_scenario/gate-summary.txt" .agent-run/gate-summary.txt ;;
+    unknown) rm .agent-run/gate-summary.txt; AGENT_RESULT=success ;;
+    no-diff) rm .agent-run/implementation.diff; unset TRUSTED_DEFAULT_SHA ;;
+  esac
+  if [[ "$publish_scenario" == committed || "$publish_scenario" == success-existing ]]; then
+    command git add source.txt
+    command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.'
+  fi
+  gh() {
+    printf '%s\n' "$*" >>"$SMOKE_PUBLISH_LOG"
+    case "$1 $2" in
+      'api '*) printf 'Fixture issue\n' ;;
+      'pr list')
+        case "$SMOKE_PUBLISH_SCENARIO" in
+          existing|existing-unsupported|permission|label-error) printf '42\tOPEN\tfalse\n' ;;
+          success-existing) printf '42\tOPEN\ttrue\n' ;;
+          merged) printf '42\tMERGED\tfalse\n' ;;
+        esac ;;
+      'pr create'|'pr ready')
+        if [[ " $* " == *' --draft '* || " $* " == *' --undo '* ]]; then
+          case "$SMOKE_PUBLISH_SCENARIO" in
+            unsupported|existing-unsupported|label-error)
+              printf 'Draft pull requests are not supported for private repositories on your current GitHub plan.\n' >&2
+              return 1 ;;
+            permission) printf 'HTTP 403 permission denied\n' >&2; return 1 ;;
+          esac
+        fi
+        [[ "$2" != create ]] || printf 'https://github.com/fixture/repo/pull/42\n' ;;
+      'pr edit')
+        if [[ "$SMOKE_PUBLISH_SCENARIO" == remove-label-error && " $* " == *' --remove-label '* ]]; then return 1; fi
+        if [[ "$SMOKE_PUBLISH_SCENARIO" == label-error && " $* " == *' --add-label '* ]]; then return 1; fi ;;
+    esac
+    return 0
+  }
+  git() {
+    if [[ " $* " == *' push '* ]]; then
+      printf 'git push\n' >>"$SMOKE_PUBLISH_LOG"
+      return 0
+    fi
+    command git "$@"
+  }
+  export -f gh git
+  bash "$publish_source"
+}
+
+for publish_scenario in new existing unsupported existing-unsupported success success-existing later-failure committed unknown no-diff merged permission label-error remove-label-error claude-fail codex-fail claude-command codex-command; do
+  publisher_fixture="$tmpdir/publisher-$publish_scenario"
+  init_fixture_repo "$publisher_fixture"
+  fixture_git -C "$publisher_fixture" checkout -qb agent/issue-4242
+  printf 'base\n' >"$publisher_fixture/source.txt"
+  fixture_git -C "$publisher_fixture" add source.txt
+  fixture_git -C "$publisher_fixture" -c user.name=fixture -c user.email=fixture@example.invalid commit -qm 'chore: base'
+  publisher_fixture_base="$(fixture_git -C "$publisher_fixture" rev-parse HEAD)"
+  run_in_fixture_repo "$publisher_fixture" run_publisher_fixture >"$tmpdir/publisher-$publish_scenario-output" 2>&1
+  publish_status=$?
+  publish_ok=true
+  case "$publish_scenario" in
+    no-diff|merged)
+      [[ "$publish_status" == 0 ]] &&
+        grep -q '^issue comment ' "$publisher_fixture/calls" &&
+        ! grep -Eq '^(git push|pr create|pr comment)' "$publisher_fixture/calls" || publish_ok=false ;;
+    permission|label-error)
+      [[ "$publish_status" != 0 ]] &&
+        grep -q '^pr comment 42 ' "$publisher_fixture/calls" &&
+        ! grep -q '^issue comment ' "$publisher_fixture/calls" || publish_ok=false ;;
+    *)
+      expected_status=1
+      case "$publish_scenario" in success|success-existing|later-failure|remove-label-error) expected_status=0 ;; esac
+      [[ "$publish_status" == "$expected_status" ]] &&
+        grep -Fxq 'git push' "$publisher_fixture/calls" &&
+        grep -q '^pr comment 42 ' "$publisher_fixture/calls" &&
+        ! grep -q '^issue comment ' "$publisher_fixture/calls" &&
+        grep -q '^## 実行結果' "$publisher_fixture/temp/agent-pr.md" || publish_ok=false
+      if [[ "$expected_status" == 1 ]]; then
+        fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
+        grep -Fq '失敗理由:' "$publisher_fixture/temp/agent-pr-comment.md" || publish_ok=false
+      else
+        ! fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
+        grep -q -- '--remove-label agent:needs-attention' "$publisher_fixture/calls" || publish_ok=false
+      fi
+      case "$publish_scenario" in
+        unsupported|existing-unsupported)
+          grep -q '^label create agent:needs-attention ' "$publisher_fixture/calls" &&
+            grep -q -- '--add-label agent:needs-attention' "$publisher_fixture/calls" &&
+            grep -Fq '通常の PR' "$publisher_fixture/temp/agent-pr-comment.md" || publish_ok=false ;;
+        existing) grep -q '^pr ready .*--undo' "$publisher_fixture/calls" || publish_ok=false ;;
+        success-existing)
+          grep -q '^pr ready ' "$publisher_fixture/calls" &&
+            ! grep -q -- '--undo' "$publisher_fixture/calls" &&
+            fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq 'Original rationale.' || publish_ok=false ;;
+        committed) fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq 'Original rationale.' || publish_ok=false ;;
+        success|later-failure|remove-label-error) ! grep -q -- '--draft' "$publisher_fixture/calls" || publish_ok=false ;;
+        *) grep -q '^pr create .*--draft' "$publisher_fixture/calls" || publish_ok=false ;;
+      esac ;;
+  esac
+  if [[ "$publish_ok" == true ]]; then
+    pass "publisher integration fixture: $publish_scenario"
+  else
+    fail "publisher integration fixture: $publish_scenario (exit $publish_status)"
+    cat "$tmpdir/publisher-$publish_scenario-output" >&2
+  fi
+done
+
+for body_scenario in normal fallback truncated; do
+  run_dir="$tmpdir/gate-body-$body_scenario"
+  mkdir -p "$run_dir"
+  cp "$tmpdir/gates-claude-fail/gate-summary.txt" "$run_dir/gate-summary.txt"
+  if [[ "$body_scenario" != fallback ]]; then
+    printf '## 概要\n\nFixture body.\n\n## 要確認項目\n\n- Check.\n' >"$run_dir/pr-body.md"
+  fi
+  if [[ "$body_scenario" == truncated ]]; then
+    { printf '## 概要\n\n'; head -c 65000 </dev/zero | tr '\0' x; printf '\n\n## 要確認項目\n\n- Check.\n'; } >"$run_dir/pr-body.md"
+  fi
+  agent_body_limit=100000
+  pr_body_limit=60000
+  if render_pr_body "$run_dir/body.md" "$run_dir/notes.md" &&
+     [[ "$(wc -c <"$run_dir/body.md")" -le 60000 ]] &&
+     grep -Fq 'claude-review: FAIL' "$run_dir/body.md" &&
+     grep -Fq 'codex-review: PASS' "$run_dir/body.md" &&
+     grep -Fq 'checks: PASS' "$run_dir/body.md" &&
+     grep -Fq 'Closes #4242' "$run_dir/body.md" &&
+     { [[ "$body_scenario" != truncated ]] || grep -Fq 'Output truncated at 60000 bytes' "$run_dir/body.md"; }; then
+    pass "PR本文の $body_scenario 経路はレビュー結果を保持する"
+  else
+    fail "PR本文の $body_scenario 経路はレビュー結果を保持する"
+  fi
+done
 
 echo
 echo "PASS: $PASS / FAIL: $FAIL"

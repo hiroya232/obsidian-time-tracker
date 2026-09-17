@@ -119,6 +119,34 @@ record_skip() {
   printf -- '- %s: %s\n' "$phase" "$1" >>"$run_dir/skipped-phases.md"
 }
 
+record_gate_result() {
+  local gate="$1" outcome="$2" detail="$3" reason="$4"
+  python3 - "$run_dir/gate-results.tsv" "$gate" "$outcome" "$detail" "$reason" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+fields = [" ".join(value.split())[:1000] for value in sys.argv[2:]]
+rows = path.read_text().splitlines() if path.exists() else []
+rows = [row for row in rows if row.split("\t", 1)[0] != fields[0]]
+rows.append("\t".join(fields))
+path.write_text("\n".join(rows) + "\n")
+PY
+}
+
+write_gate_summary() {
+  gate_failed=false
+  if [[ -s "$run_dir/gate-results.tsv" ]] && grep -q $'^[^\t]*\tfail\t' "$run_dir/gate-results.tsv"; then
+    gate_failed=true
+  fi
+  {
+    printf 'gate_failed=%s\n' "$gate_failed"
+    if [[ -s "$run_dir/gate-results.tsv" ]]; then
+      cat "$run_dir/gate-results.tsv"
+    fi
+  } >"$run_dir/gate-summary.txt"
+}
+
 deadline_allows() {
   local seconds="$1"
   (( SECONDS - run_start_time + seconds <= deadline_seconds ))
@@ -376,6 +404,11 @@ collect_checks_and_diff() {
 
   refresh_implementation_diff
   write_checks_status
+  if [[ "$checks_status" -ne 0 ]]; then
+    record_gate_result checks fail "$checks_status" "checks failed after $fix_attempts fix attempt(s)"
+  else
+    record_gate_result checks pass 0 -
+  fi
 }
 
 record_fix_round() {
@@ -414,6 +447,9 @@ run_checks_with_fixes() {
     refresh_implementation_diff
     render_checks_md "$run_dir/checks.md"
     write_checks_status
+    if [[ ! -s "$run_dir/gate-results.tsv" ]] || ! grep -q $'^checks\tfail\t' "$run_dir/gate-results.tsv"; then
+      record_gate_result checks skip deadline 'deadline does not allow checks'
+    fi
     return 0
   fi
   collect_checks_and_diff "$stage"
@@ -575,6 +611,7 @@ run_review() {
     record_skip "$reason"
     printf 'Review skipped: %s\n' "$reason" >"$review_file"
     review_verdict=SKIPPED
+    record_gate_result "$reviewer-review" skip deadline "$reason"
     return 0
   fi
 
@@ -600,11 +637,13 @@ run_review() {
     printf 'Review skipped: %s\n' "$reason" >"$review_file"
     record_skip "$reason"
     review_verdict=SKIPPED
+    record_gate_result "$reviewer-review" skip modified-state "$reason"
     run_checks_with_fixes " after $label review modification"
     return 0
   fi
   if [[ "$status" -ne 0 ]]; then
     reason="reviewer command failed (exit $status)"
+    record_gate_result "$reviewer-review" fail command-failed "$reason"
   else
     if ! verdict="$(read_verdict "$result" 'PASS|FAIL')"; then
       verdict=SKIPPED
@@ -615,8 +654,14 @@ run_review() {
     else
       printf '%s\n' "$findings" >"$review_file"
       review_verdict="$verdict"
+      if [[ "$verdict" == PASS ]]; then
+        record_gate_result "$reviewer-review" pass PASS -
+      else
+        record_gate_result "$reviewer-review" fail FAIL "$findings"
+      fi
       return 0
     fi
+    record_gate_result "$reviewer-review" fail invalid-output "$reason"
   fi
   printf 'Review skipped: %s\n' "$reason" >"$review_file"
   review_verdict=SKIPPED
@@ -929,4 +974,7 @@ else
 fi
 
 write_checks_status
+phase="evaluating gate results"
+write_gate_summary
 trap - ERR
+[[ "$gate_failed" == false ]]
