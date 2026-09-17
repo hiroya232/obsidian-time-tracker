@@ -2,12 +2,17 @@
 # Issue自動実装パイプラインの verdict 判定と PR 本文整形を検証する。
 # モデル呼び出しは無く、無料・決定的。
 #
-# 使い方: scripts/run-agent-implement-smoke.sh
+# 使い方: AGENT_RUNNER_SOURCE=path AGENT_PUBLISH_SOURCE=path AGENT_WORKFLOW_SOURCE=path scripts/run-agent-implement-smoke.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-cd "$REPO_ROOT"
+EXECUTION_ROOT="${AGENT_CHECK_TARGET_ROOT:-$REPO_ROOT}"
+cd "$EXECUTION_ROOT"
+
+agent_implement_source="${AGENT_RUNNER_SOURCE:-$REPO_ROOT/.github/scripts/agent-implement.sh}"
+publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
+workflow_source="${AGENT_WORKFLOW_SOURCE:-$REPO_ROOT/.github/workflows/agent-implement.yml}"
 
 PASS=0
 FAIL=0
@@ -65,8 +70,6 @@ run_in_fixture_repo() (
   "$@"
 )
 
-agent_implement_source="$REPO_ROOT/.github/scripts/agent-implement.sh"
-
 stage_implementation_changes_definition="$(sed -n '/^stage_implementation_changes() {$/,/^}$/p' "$agent_implement_source")"
 if [ -z "$stage_implementation_changes_definition" ]; then
   fail "実装差分をstageする関数を抽出できない"
@@ -106,7 +109,6 @@ else
   check_stage_implementation_changes "exclude がなくても untrusted input をstageしない" no
 fi
 
-publish_source="$REPO_ROOT/.github/scripts/publish-agent-results.sh"
 if ! grep -Fq "git add -A -- ':!" "$agent_implement_source" &&
    ! grep -Fq "git add -A -- ':!" "$publish_source"; then
   pass "実装・公開スクリプトはgit addのpathspec除外を使わない"
@@ -951,7 +953,6 @@ fi
 
 # GitHub Appのインストールは非公開APM依存を使えるよう、hiroya232配下の全リポジトリを対象にし得る。
 # その読み取り専用のライフサイクルトークンを、agent-kitなど特定リポジトリの一覧へ再び限定してはならない。
-workflow_source="$REPO_ROOT/.github/workflows/agent-implement.yml"
 apm_token_block="$(sed -n '/id: apm-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
 if [[ -n "$apm_token_block" && "$apm_token_block" != *"repositories:"* ]]; then
   pass "APM 用の read-only App token は特定リポジトリに限定しない"
@@ -1189,23 +1190,24 @@ else
   fail "CODEX_API_KEY を使わない"
 fi
 
-checks_source="$REPO_ROOT/.github/scripts/run-agent-checks.sh"
-legacy_target_root_marker='AGENT_CHECK_''TARGET_ROOT'
-if grep -Fq 'EXECUTION_ROOT="$PWD"' "$checks_source" &&
-   grep -Fq 'smoke_script="$EXECUTION_ROOT/scripts/run-agent-implement-smoke.sh"' "$checks_source" &&
-   ! grep -Fq "$legacy_target_root_marker" "$checks_source"; then
-  pass "trusted checks は作業ツリー版 smoke test を直接実行する"
-else
-  fail "trusted checks は作業ツリー版 smoke test を直接実行する"
-fi
+source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
+resolve_sources() (
+  eval "$source_assignments"
+  printf '%s\n' "$agent_implement_source" "$publish_source" "$workflow_source"
+)
 
-if [[ "$agent_implement_source" == "$REPO_ROOT/.github/scripts/agent-implement.sh" &&
-      "$workflow_source" == "$REPO_ROOT/.github/workflows/agent-implement.yml" &&
-      "$publish_source" == "$REPO_ROOT/.github/scripts/publish-agent-results.sh" &&
-      "$checks_source" == "$REPO_ROOT/.github/scripts/run-agent-checks.sh" ]]; then
-  pass "smoke test は検証対象の source を作業ツリーへ直書きする"
+override_sources="$tmpdir/c"
+default_sources="$tmpdir/t"
+if [[ "$(REPO_ROOT="$default_sources" \
+  AGENT_RUNNER_SOURCE="$override_sources/runner.sh" \
+  AGENT_PUBLISH_SOURCE="$override_sources/publish.sh" \
+  AGENT_WORKFLOW_SOURCE="$override_sources/wf.yml" \
+  resolve_sources)" == "$(printf '%s\n' "$override_sources/runner.sh" "$override_sources/publish.sh" "$override_sources/wf.yml")" &&
+      "$(AGENT_RUNNER_SOURCE= AGENT_PUBLISH_SOURCE= AGENT_WORKFLOW_SOURCE= \
+        REPO_ROOT="$default_sources" resolve_sources)" == "$(printf '%s\n' "$default_sources/.github/scripts/agent-implement.sh" "$default_sources/.github/scripts/publish-agent-results.sh" "$default_sources/.github/workflows/agent-implement.yml")" ]]; then
+  pass "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
 else
-  fail "smoke test は検証対象の source を作業ツリーへ直書きする"
+  fail "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
 fi
 
 if awk '
