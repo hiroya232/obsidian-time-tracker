@@ -2,7 +2,7 @@
 
 ## 概要  
 
-Issue に `agent` ラベルを付けると workflow が起動します。DevContainer 内で Claude と Codex が計画、実装、レビュー、チェックを行い、`agent/issue-<N>` の PR を作成または更新します。マージは自動化しません。固定ブランチ名と既存 PR の検索により再実行は冪等です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (3-5, 19, 56-69, 179-205) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (95-110)  
+Issue に `agent` ラベルを付けると workflow が起動します。DevContainer 内で Claude と Codex が計画、実装、レビュー、チェックを行い、`agent/issue-<N>` の PR を作成または更新します。マージは自動化しません。固定ブランチ名と既存 PR の検索により再実行は冪等です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (3-5, 19, 56-69, 179-205) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (263-285, 718-746)  
 
 ## 全体フロー  
 
@@ -43,19 +43,26 @@ flowchart TD
     claudereview --> codexreview[Codex 実装レビュー]
     codexreview --> prbody[PR 本文生成]
     prbody --> commit[コミット]
+    commit --> gateeval[ゲート結果評価]
   end
   S3 -->|停止・失敗・差分なし| issuecomment
-  commit --> recheck
+  gateeval --> recheck
 
   subgraph S4[結果の公開]
     issuecomment[Issue に停止・失敗コメント]
     recheck{マージ済み PR の再確認} -->|マージ済み| issuecomment
     recheck -->|未マージ| wfcheck{生成ワークフローの検知}
     wfcheck -->|検出| issuecomment
-    wfcheck -->|検出なし| pr[プッシュ・PR 作成または更新・PR コメント]
+    wfcheck -->|検出なし| push[プッシュ・PR 作成または更新]
+    push --> gatecheck{ゲート判定}
+    gatecheck -->|成功| ready[Ready 化・ラベル除去・PR コメント]
+    gatecheck -->|失敗・Draft 対応| draftpr[Draft PR 化・PR コメント]
+    gatecheck -->|失敗・Draft 非対応| needsattn[通常 PR・agent:needs-attention 付与・PR コメント]
   end
   issuecomment --> writeback
-  pr --> writeback
+  ready --> writeback
+  draftpr --> writeback
+  needsattn --> writeback
 
   subgraph S5[Codex 認証情報の書き戻し]
     writeback[auth.json の検証と保存]
@@ -82,7 +89,7 @@ flowchart TD
 
 ## AI 実装フェーズの詳細  
 
-AI 実装は runner の次のサブフェーズで構成されます。サブフェーズ名は図のノード名と一致します。記録名は `skipped-phases.md` と `failure.md` に出力されるフェーズ名です。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (113-116, 371, 423, 555, 642, 785-929)  
+AI 実装は runner の次のサブフェーズで構成されます。サブフェーズ名は図のノード名と一致します。記録名は `skipped-phases.md` と `failure.md` に出力されるフェーズ名です。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (65-96, 113-120, 830-980)  
 
 | サブフェーズ | 記録名 | 担当 | 主な成果物 | 失敗時 |
 | --- | --- | --- | --- | --- |
@@ -91,74 +98,88 @@ AI 実装は runner の次のサブフェーズで構成されます。サブフ
 | 計画レビュー | `Codex plan review` | Codex | `plan-review.json` | 利用不能なら初期計画を使う。 |
 | 計画修正 | `Claude final planning` | Claude | `final-plan.md` | `REVISE` のときだけ実行する。 |
 | 実装 | `Codex implementation` | Codex | `implementation.diff` | 差分確定前の失敗は停止する。 |
-| チェックと修正 | `lint, test, and build checks`、`Codex check fix (attempt N)` | checks / Codex | `checks-status.txt` | check fix は run 全体で最大 3 回。 |
-| Claude 実装レビュー | `Claude implementation review`、`Codex fix for Claude review findings` | Claude / Codex | `claude-review.md` | `FAIL` なら Codex 修正を試みる。 |
-| Codex 実装レビュー | `Codex implementation review`、`Codex fix for Codex review findings` | Codex | `codex-review.md` | `FAIL` なら Codex 修正を試みる。 |
+| チェックと修正 | `lint, test, and build checks`、`Codex check fix (attempt N)` | checks / Codex | `checks-status.txt`、gate `checks` | check fix は run 全体で最大 3 回。使い切っても非 0 のままなら gate `checks` を `fail` のまま残す。 |
+| Claude 実装レビュー | `Claude implementation review`、`Codex fix for Claude review findings` | Claude / Codex | `claude-review.md`、gate `claude-review` | checks 失敗中でも実行する。`FAIL` なら Codex 修正を 1 回試みるが、レビューは再実行せず gate は `fail` のまま残る。 |
+| Codex 実装レビュー | `Codex implementation review`、`Codex fix for Codex review findings` | Codex | `codex-review.md`、gate `codex-review` | 同上。 |
 | PR 本文生成 | `Claude pull request description` | Claude | `pr-body.md` | publisher が本文をフォールバックする。 |
 | コミット | `Claude commit` | Claude | `commit.md` | publisher がコミットをフォールバックする。 |
+| ゲート結果評価 | `evaluating gate results` | runner | `gate-summary.txt` | gate に `fail` が 1 件でもあれば runner は非 0 終了する。 |
 
-レビュー後の checks 再実行は、Codex 修正で作業ツリーが変わったときだけ行います。checks が失敗していても Claude、Codex の各 1 回のレビューを実行し、再レビューはしません。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`review_and_fix`, 554-682, 785-929)  
+checks が失敗していても Claude、Codex の実装レビューはそれぞれ 1 回実行され、成果物は生成されます。レビュー後の checks 再実行は、Codex 修正で作業ツリーが変わったときだけ行い、再レビューはしません。deadline によるレビュースキップと、reviewer が作業ツリー・index・履歴を変更したことによるスキップは `skip` として記録します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`collect_checks_and_diff`, 397-412; `run_checks_with_fixes`, 436-506; `run_review`, 578-669; `review_and_fix`, 671-728)  
 
-Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12600 秒が既定です。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (20-25)  
+各サブフェーズの gate 結果は `gate-results.tsv`（`gate\toutcome\tdetail\treason` の TSV、gate ごとに最新の行だけを残す）に記録され、run の最後に `gate-summary.txt`（1 行目が `gate_failed=true|false`、以降に `gate-results.tsv` の内容）としてまとめられます。gate 名は `checks`、`claude-review`、`codex-review` の 3 つです。`fail` が 1 件でもあれば `gate_failed=true` となり、runner 自体が非 0 終了します。`skip` は `gate_failed` に影響しません。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`record_gate_result`, 122-135; `write_gate_summary`, 137-148; 980)  
+
+Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12600 秒が既定です。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (20-23)  
 
 | 成果物 | 消費者 |
 | --- | --- |
 | `implementation.diff` | checks、レビュー、PR 本文生成。 |
 | `checks-status.txt`、`checks-fix-attempts.txt`、`skipped-phases.md` | publisher の PR コメント。 |
 | `claude-review.md`、`codex-review.md` | publisher の PR コメント（`Review skipped:` 行のみ参照）。 |
+| `gate-results.tsv`、`gate-summary.txt` | publisher の公開可否判定（`AGENT_RESULT` より優先）、PR 本文の `## 実行結果`、失敗時の PR コメントと commit トレーラー。 |
 | `pr-body.md` | publisher の PR 本文。 |
 | `stopped.md`、`failure.md` | publisher の Issue コメント。 |
 
 ## 結果の公開  
 
-publisher は `AGENT_RESULT != success` のとき、または `stopped.md` があるときは Issue にコメントして停止します。checks や Claude/Codex レビューの結果によって公開可否が変わることはなく、失敗・スキップした場合も PR コメントで通知するだけで通常どおり公開されます。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (66-84)  
+publisher は `AGENT_RESULT != success` かつ `implementation.diff` がないとき、または `stopped.md` があるときは Issue にコメントして停止します。`implementation.diff` が存在する限り、有効な `gate-summary.txt`（1 行目が `gate_failed=false`）を `AGENT_RESULT` より優先して公開可否（`agent_failed`）を決めるため、診断アップロードなど後続ステップの失敗だけで生成済みの実装が握りつぶされることはありません。`gate-summary.txt` が欠落・不正なときは失敗として扱います。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (75-106)  
 
-1. `AGENT_RESULT != success` のとき、または `stopped.md` があるときは Issue にコメントして停止する。  
-2. マージ済み PR を再検知したときは Issue にコメントして停止する（コミット・push なし）。  
-3. PR タイトル・本文を生成する。  
-4. 生成された `.github/workflows` の変更を検知したときは Issue にコメントして停止する（コミット・push なし）。  
-5. コミット、`--force-with-lease` push、PR の作成または reopen と更新を行う。  
-6. checks 結果・省略フェーズ・レビュー結果・テストファイル変更・設定ファイル変更をまとめた PR コメントを投稿する。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (95-110, 460-543)  
+1. `AGENT_RESULT != success` かつ `implementation.diff` がないとき、または `stopped.md` があるときは Issue にコメントして停止する。  
+2. `gate-summary.txt` を読み、`agent_failed` を決定する。  
+3. ブランチと既存 PR を検証し、マージ済み PR を検知したときは Issue にコメントして停止する（コミット・push なし）。  
+4. PR タイトル・本文を生成する。本文末尾に gate 結果（`## 実行結果`）を追記し、`## 関連` とともに温存する。  
+5. 生成された `.github/workflows` の変更を検知したときは Issue にコメントして停止する（コミット・push なし）。  
+6. コミット、`--force-with-lease` push を行う。`agent_failed` のときはコミット本文に失敗理由トレーラーを追記する。  
+7. PR を作成または更新する。`agent_failed` のときは Draft PR として公開し、既存の Ready PR は Draft に戻す。Draft PR が使えないと判明したときは通常の PR を作成・更新して `agent:needs-attention` を付与する。`agent_failed` でなければ Ready 化し、`agent:needs-attention` を除去する。  
+8. checks 結果・省略フェーズ・レビュー結果・テストファイル変更・設定ファイル変更をまとめた PR コメントを投稿する。`agent_failed` のときは Draft／通常 PR のどちらで公開したかと失敗理由を先頭に追記する。Issue にはコメントしない。  
+9. `agent_failed` のときは publisher 自体も非 0 終了する（PR は公開済みのまま）。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (97-106, 224-260, 263-285, 633-787, 790-791)  
 
-PR タイトルは `<type>: <Issue タイトル> (#N)` です。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_pr_title`, 276-285; `compose_agent_body`, 116-252; `render_pr_body`, 420-452)  
+PR タイトルは `<type>: <Issue タイトル> (#N)` です。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも実行結果と `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_pr_title`, 451-460; `compose_agent_body`, 291-427; `render_pr_body`, 595-631)  
 
-checks 失敗やレビュー `FAIL`・スキップは PR 本文ではなく PR コメントの `@AGENT_MENTION_USER 要確認項目` にまとめて通知します。成功時は Issue にコメントしません。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_review_comment`, 287-417)  
+gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出力・`FAIL` 判定）は `gate-results.tsv` から決定的に通知します。PR 本文の `## 実行結果` に全 gate の結果を、PR コメントの「失敗理由」に `fail` の gate と理由を出力します。レビューのスキップ、省略フェーズ、テスト・設定ファイルの変更は PR コメントの `@AGENT_MENTION_USER 要確認項目` にまとめます。成功時は Issue にコメントしません。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_gate_failure_reasons`, 115-128; `render_gate_results_section`, 198-218; `render_review_comment`, 462-593; 766-786)  
 
-publisher の `on_error` はフェーズやブランチ・PR の確定状況にかかわらず、常に Issue にコメントします。PR コメント投稿自体の失敗は警告だけです。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`on_error`, 18-33)  
+publisher の `on_error` は、PR 番号が確定する前（ブランチ検証・コミット・push・PR 作成）は Issue に、確定した後（Draft/Ready 切り替え、ラベル操作、レビューコメント投稿）は PR にコメントし、常に元の非 0 終了コードを返します。PR コメント投稿自体の失敗は警告だけです。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`on_error`, 20-42)  
 
 ## 失敗・スキップ時の挙動  
 
 | 状況 | 挙動 |
 | --- | --- |
-| diff 確定前の失敗 | `failure.md` を書き、非 0 終了。PR は作らない。 |
-| 実装前の時間予算不足 | `stopped.md` を書いて停止する。 |
-| deadline 超過・reviewer によるリポジトリ改変 | `skip` を記録する。checks は `SKIPPED` を記録する。 |
-| checks 失敗・review `FAIL`・レビュースキップ | PR コメントで通知するだけで、通常どおり公開する（非公開や Draft 化はしない）。 |
-| 差分なし | 停止コメントを投稿し、push と PR 作成を行わない。 |
-| マージ済み PR・生成 workflow | 安全停止する。コミット・push・PR 作成を行わない。 |
+| Issue 状態確認の失敗 | `preflight` が Issue にコメントし、`implement` を実行しない。 |
+| 計画作成の失敗 | `計画なし。Issue から直接実装` にフォールバックして続行する。 |
+| 差分確定前の想定外エラー（サンドボックス検証の失敗など） | `on_error` が `failure.md` を書き、runner は非 0 終了する。publisher が Issue にコメントし、PR は作らない。 |
+| 実装前の時間予算不足・Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、runner は終了コード 0 で終わる。publisher が Issue にコメントし、公開しない。 |
+| checks | 最大 3 回まで Codex 修正を試みる。最終的に非 0 で終わると gate `checks` を `fail` のまま記録する。deadline で checks を実行できない場合だけ `SKIPPED` と記録し、既存の `fail` は維持する。 |
+| 実装レビューの判定 | checks が失敗していても Claude・Codex の両レビューを実行する。コマンド失敗・不正出力・`FAIL` 判定は gate を `fail` のまま残す。 |
+| deadline による実装レビューのスキップ | gate を `skip` と記録する。checks は再実行せず、直前の結果を維持する。 |
+| reviewer による作業ツリー・index・履歴の変更 | レビュー前の状態に戻して gate を `skip` と記録し、checks を再実行する。checks が `SKIPPED` になるのは再実行の時間が足りないときだけ。 |
+| PR 本文・コミット | 省略やフォールバック警告を記録し、publisher が安全なフォールバックを使う。`gate-summary.txt` が欠落・不正なときは成果物を失敗として公開する。 |
+| 差分確定後の gate 失敗 | ブランチを push し、Draft PR を作成・更新する（Draft 非対応時は通常 PR + `agent:needs-attention`）。失敗理由をコミットと PR コメントに記録し、Issue ではなく PR にコメントする。publisher は非 0 終了する。 |
+| マージ済み PR・生成された GitHub Actions workflow の変更 | 安全停止する。実装差分や gate 結果に関わらず Issue にコメントし、コミット・push を行わない。 |
+| PR 番号確定前の publisher 失敗 | ブランチ検証・コミット・push・PR 作成のエラーを Issue に報告し、非 0 終了する。 |
+| PR 番号確定後の publisher 失敗 | Draft/Ready 切り替えやラベル操作のエラーを PR に報告し、非 0 終了する。レビューコメント投稿の失敗は警告だけ記録する。 |
 
-既知の制約として、workflow は `AGENT_RESULT` に `job.status` を渡しており、想定する `steps.run-agent.outcome` ではありません。runner 後の job 内ステップが失敗すると、差分があっても早期停止し得ます。この配線の修正は publisher token ではできず、別のレビュー付き PR が必要です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (219-253) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (77-87)  
+既知の制約として、workflow は `AGENT_RESULT` に `job.status` を渡しており、想定する `steps.run-agent.outcome` ではありません。ただし `implementation.diff` が存在する限り publisher は `gate-summary.txt` を優先するため、診断アップロードなど後続ステップの失敗だけで生成済みの実装が握りつぶされることはありません。影響が残るのは実装差分が確定する前に後続ステップが失敗した場合で、Issue の停止コメントが本来の失敗ステップと食い違う可能性があります。この配線の修正は publisher token ではできず、別のレビュー付き PR が必要です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (207-217, 245-253) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (75-106)  
 
 ## セキュリティ設計  
 
 1. **trusted SHA 方式**  
-   プロンプト、チェック用スクリプト、PR テンプレートは `git show <TRUSTED_DEFAULT_SHA>:` から読みます。runner と publisher は checkout 直後に `$RUNNER_TEMP` へ退避します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 147-178; 351-354, 885) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (101-104)  
+   プロンプト、チェック用スクリプト、PR テンプレートは `git show <TRUSTED_DEFAULT_SHA>:` から読みます。runner と publisher は checkout 直後に `$RUNNER_TEMP` へ退避します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 175-207; 842, 910) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (101-104)  
 
 2. **Codex permission profile と sandbox preflight**  
-   `ci-review` は `:read-only`、`ci-implement` は `:workspace` を継承し、`auth.json`、`.env`、IPC、app-server socket を deny して network を無効化します。`~/.codex` 全体を deny しないのは Codex が `packages` から自己再実行するためです。両プロファイルを実装前に probe します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`codex_permission_args`, 190-204; `probe_codex_sandbox`, 219-269)  
+   `ci-review` は `:read-only`、`ci-implement` は `:workspace` を継承し、`auth.json`、`.env`、IPC、app-server socket を deny して network を無効化します。`~/.codex` 全体を deny しないのは Codex が `packages` から自己再実行するためです。両プロファイルを実装前に probe します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`codex_permission_args`, 218-232; `probe_codex_sandbox`, 247-297)  
 
 3. **トークン分離**  
-   Claude token は開始時に unset し、Claude subprocess にだけ渡します。Claude は Codex 資格情報を読めず、commit は `core.hooksPath=/dev/null` で hook を無効化します。DevContainer に渡るのは APM の読み取り専用 token だけで、書き込み token は runner の GitHub 操作に使います。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (4-7, 181-188, 770-778) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (149-163, 179-181, 245-253)  
+   Claude token は開始時に unset し、Claude subprocess にだけ渡します。Claude は Codex 資格情報を読めず、commit は `core.hooksPath=/dev/null` で hook を無効化します。DevContainer に渡るのは APM の読み取り専用 token だけで、書き込み token は runner の GitHub 操作に使います。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (4-7, 209-216, 815-823) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (149-163, 179-181, 245-253)  
 
 4. **untrusted 入力**  
-   プロンプトは Issue、計画、レビュー結果を信頼できない入力として扱います。`<untrusted-*>` を使うテンプレートでは、入力中の閉じタグをエスケープします。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 147-178)  
+   プロンプトは Issue、計画、レビュー結果を信頼できない入力として扱います。`<untrusted-*>` を使うテンプレートでは、入力中の閉じタグをエスケープします。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 175-207)  
 
 5. **公開側の防御**  
-   生成 workflow は push 前に拒否し、publisher token に `workflows: write` を与えず、PR 本文の closing keyword を無効化します。firewall と bwrap 向け `security_opt` は [SECURITY.md](../SECURITY.md) を参照してください。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (202-210, 460-480)  
+   生成 workflow は push 前に拒否し、publisher token に `workflows: write` を与えず、PR 本文と gate 失敗トレーラーの closing keyword を無効化します。firewall と bwrap 向け `security_opt` は [SECURITY.md](../SECURITY.md) を参照してください。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`sanitize_closing_references`, 130-147; `reject_generated_workflows`, 639-659)  
 
 ## テスト構成  
 
-[`scripts/run-agent-implement-smoke.sh`](../scripts/run-agent-implement-smoke.sh) はモデルを呼ばない決定的な smoke test です。関数抽出と stub、Git fixture の振る舞い検査、`grep` と `awk` の構造検証を組み合わせます。Codex sandbox probe は実機で走り、`AGENT_SMOKE_REQUIRE_SANDBOX=1` で SKIP を禁止できます。 [scripts/run-agent-implement-smoke.sh](../scripts/run-agent-implement-smoke.sh) (1-15, 73-110, 781-815)  
+[`scripts/run-agent-implement-smoke.sh`](../scripts/run-agent-implement-smoke.sh) はモデルを呼ばない決定的な smoke test です。関数抽出と stub、Git fixture の振る舞い検査、`grep` と `awk` の構造検証を組み合わせます。Codex sandbox probe は実機で走り、`AGENT_SMOKE_REQUIRE_SANDBOX=1` で SKIP を禁止できます。 [scripts/run-agent-implement-smoke.sh](../scripts/run-agent-implement-smoke.sh) (1-15, 73-110, 781-819)  
 
 ```bash
 scripts/run-agent-implement-smoke.sh
@@ -172,6 +193,8 @@ trusted driver は `git archive HEAD` のコピーから起動し、`AGENT_RUNNE
 ### GitHub 設定  
 
 `agent` ラベルを作成し、専用 GitHub App を `hiroya232` の全リポジトリへインストールします。APM が private dependency を解決できるようにし、workflow に `agent-kit` は固定しません。App に Contents、Issues、Pull requests の read/write と Metadata の read-only を与えます。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (80-92, 137-163)  
+
+Draft PR が使えないリポジトリで gate が失敗したときは publisher が `agent:needs-attention` ラベルを作成して付与するため、事前に用意する必要はありません。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`manage_needs_attention_label`, 251-260)  
 
 | Secrets | 値 |
 | --- | --- |
@@ -214,7 +237,7 @@ Codex GitHub integration の PR review を有効にし、`main` では direct pu
 | 範囲 | 必須設定 | 確認方法 |
 | --- | --- | --- |
 | GitHub App | 必要な read/write 権限。workflow の自動公開は不可。 | 起動元限定 token と APM 読み取り token を作成できる。 |
-| Repository settings | `agent` 付与者、PR、`ci / checks`、CODEOWNERS を制限する。 | workflow が自動マージできない。 |
+| Repository settings | `agent` 付与者、PR、`ci / checks`、CODEOWNERS を制限する。`agent:needs-attention` は publisher が作成するため事前作成は不要。 | workflow が自動マージできない。 |
 | Actions secrets / variables | 上記の値を各リポジトリへ設定する。 | `gh secret list` と `gh variable list` を実行する。 |
 | Codex credential | 専用 CI `auth.json` を scoped secret に保存する。 | runner が復元し、許可された rotation だけを書き戻せる。 |
 | Dependency access | App installation に `apm.yml` の全 private repository を含める。 | DevContainer lifecycle command を実行する。 |
