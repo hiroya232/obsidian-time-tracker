@@ -1763,17 +1763,31 @@ run_publisher_fixture() {
   printf 'fixture diff\n' >.agent-run/implementation.diff
   cp "$tmpdir/gates-checks-fail/gate-summary.txt" .agent-run/gate-summary.txt
   case "$publish_scenario" in
-    success|success-existing|later-failure|remove-label-error)
+    success|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error)
       cp "$tmpdir/gates-pass/gate-summary.txt" .agent-run/gate-summary.txt
       [[ "$publish_scenario" == later-failure ]] || AGENT_RESULT=success ;;
+    closing-keywords)
+      printf '%s\n' \
+        'gate_failed=true' \
+        $'checks\tpass\t0\t-' \
+        $'claude-review\tfail\tcommand-failed\tCloses #999 and Fixes fixture/repo#100' \
+        $'codex-review\tpass\t0\t-' >.agent-run/gate-summary.txt ;;
     claude-fail|codex-fail|claude-command|codex-command)
       cp "$tmpdir/gates-$publish_scenario/gate-summary.txt" .agent-run/gate-summary.txt ;;
     unknown) rm .agent-run/gate-summary.txt; AGENT_RESULT=success ;;
     no-diff) rm .agent-run/implementation.diff; unset TRUSTED_DEFAULT_SHA ;;
   esac
-  if [[ "$publish_scenario" == committed || "$publish_scenario" == success-existing ]]; then
+  if [[ "$publish_scenario" == committed || "$publish_scenario" == success-existing || "$publish_scenario" == success-stale-trailer || "$publish_scenario" == success-legacy-trailer || "$publish_scenario" == success-legacy-body ]]; then
     command git add source.txt
-    command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.'
+    if [[ "$publish_scenario" == success-stale-trailer ]]; then
+      command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.\n\n<!-- agent-implement:gate-failure-trailer -->\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n'
+    elif [[ "$publish_scenario" == success-legacy-trailer ]]; then
+      command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.\n\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n'
+    elif [[ "$publish_scenario" == success-legacy-body ]]; then
+      command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.\n\n```text\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n```\n'
+    else
+      command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.'
+    fi
   fi
   gh() {
     printf '%s\n' "$*" >>"$SMOKE_PUBLISH_LOG"
@@ -1782,7 +1796,7 @@ run_publisher_fixture() {
       'pr list')
         case "$SMOKE_PUBLISH_SCENARIO" in
           existing|existing-unsupported|permission|label-error) printf '42\tOPEN\tfalse\n' ;;
-          success-existing) printf '42\tOPEN\ttrue\n' ;;
+          existing-draft-labeled|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body) printf '42\tOPEN\ttrue\n' ;;
           merged) printf '42\tMERGED\tfalse\n' ;;
         esac ;;
       'pr create'|'pr ready')
@@ -1812,7 +1826,7 @@ run_publisher_fixture() {
   bash "$publish_source"
 }
 
-for publish_scenario in new existing unsupported existing-unsupported success success-existing later-failure committed unknown no-diff merged permission label-error remove-label-error claude-fail codex-fail claude-command codex-command; do
+for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff merged permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
   publisher_fixture="$tmpdir/publisher-$publish_scenario"
   init_fixture_repo "$publisher_fixture"
   fixture_git -C "$publisher_fixture" checkout -qb agent/issue-4242
@@ -1834,17 +1848,24 @@ for publish_scenario in new existing unsupported existing-unsupported success su
         ! grep -q '^issue comment ' "$publisher_fixture/calls" || publish_ok=false ;;
     *)
       expected_status=1
-      case "$publish_scenario" in success|success-existing|later-failure|remove-label-error) expected_status=0 ;; esac
+      case "$publish_scenario" in success|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error) expected_status=0 ;; esac
       [[ "$publish_status" == "$expected_status" ]] &&
         grep -Fxq 'git push' "$publisher_fixture/calls" &&
         grep -q '^pr comment 42 ' "$publisher_fixture/calls" &&
         ! grep -q '^issue comment ' "$publisher_fixture/calls" &&
         grep -q '^## 実行結果' "$publisher_fixture/temp/agent-pr.md" || publish_ok=false
       if [[ "$expected_status" == 1 ]]; then
+        fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '<!-- agent-implement:gate-failure-trailer -->' || publish_ok=false
         fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
         grep -Fq '失敗理由:' "$publisher_fixture/temp/agent-pr-comment.md" || publish_ok=false
       else
-        ! fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
+        if [[ "$publish_scenario" == success-legacy-body ]]; then
+          fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '```text' &&
+            fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
+        else
+          ! fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
+        fi
+        ! fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '<!-- agent-implement:gate-failure-trailer -->' || publish_ok=false
         grep -q -- '--remove-label agent:needs-attention' "$publisher_fixture/calls" || publish_ok=false
       fi
       case "$publish_scenario" in
@@ -1853,12 +1874,18 @@ for publish_scenario in new existing unsupported existing-unsupported success su
             grep -q -- '--add-label agent:needs-attention' "$publisher_fixture/calls" &&
             grep -Fq '通常の PR' "$publisher_fixture/temp/agent-pr-comment.md" || publish_ok=false ;;
         existing) grep -q '^pr ready .*--undo' "$publisher_fixture/calls" || publish_ok=false ;;
-        success-existing)
+        success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body)
           grep -q '^pr ready ' "$publisher_fixture/calls" &&
             ! grep -q -- '--undo' "$publisher_fixture/calls" &&
             fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq 'Original rationale.' || publish_ok=false ;;
+        existing-draft-labeled)
+          grep -q -- '--remove-label agent:needs-attention' "$publisher_fixture/calls" || publish_ok=false ;;
+        closing-keywords)
+          commit_message="$(fixture_git -C "$publisher_fixture" log -1 --format=%B)"
+          [[ "$commit_message" == *'Closes `#999`'* && "$commit_message" == *'Fixes `fixture/repo#100`'* ]] &&
+            ! grep -Eq 'Closes[[:space:]]+#999|Fixes[[:space:]]+fixture/repo#100' <<<"$commit_message" || publish_ok=false ;;
         committed) fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq 'Original rationale.' || publish_ok=false ;;
-        success|later-failure|remove-label-error) ! grep -q -- '--draft' "$publisher_fixture/calls" || publish_ok=false ;;
+        success|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error) ! grep -q -- '--draft' "$publisher_fixture/calls" || publish_ok=false ;;
         *) grep -q '^pr create .*--draft' "$publisher_fixture/calls" || publish_ok=false ;;
       esac ;;
   esac

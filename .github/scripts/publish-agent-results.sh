@@ -127,10 +127,72 @@ render_gate_failure_reasons() {
   fi
 }
 
+sanitize_closing_references() {
+  python3 -c '
+import re
+import sys
+
+reference = re.compile(
+    r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(\s*:?\s*)"
+    r"((?:(?:[\w.-]+/[\w.-]+)?#\d+)|GH-\d+|https://github\.com/[^\s/]+/(?:issues|pull)/\d+)"
+)
+parts = re.split(r"(`[^`\n]*`)", sys.stdin.read())
+for index in range(0, len(parts), 2):
+    parts[index] = reference.sub(
+        lambda match: match.group(1) + match.group(2) + "`" + match.group(3) + "`",
+        parts[index],
+    )
+sys.stdout.write("".join(parts))
+'
+}
+
+gate_failure_trailer_marker='<!-- agent-implement:gate-failure-trailer -->'
+
+strip_gate_failure_trailer() {
+  python3 -c '
+import re
+import sys
+
+marker = sys.argv[1]
+text = sys.stdin.read()
+
+# The old publisher had no marker; constrain its compatibility match to the
+# exact gate lines and Actions log URL shape that it generated.
+failure_line = r"- (?:checks|claude-review|codex-review): [^\n]* \([^\n]*\)\n"
+ordered_failure_lines = (
+    rf"(?={failure_line})"
+    rf"(?:- checks: [^\n]* \([^\n]*\)\n)?"
+    rf"(?:- claude-review: [^\n]* \([^\n]*\)\n)?"
+    rf"(?:- codex-review: [^\n]* \([^\n]*\)\n)?"
+)
+unknown_line = re.escape(
+    "- unknown: runner gate summary is missing, invalid, or incomplete.\n"
+)
+legacy_body = (
+    rf"失敗理由:\n(?:{ordered_failure_lines}|{unknown_line})"
+    r"\nログ: https?://[^\s]+/actions/runs/[0-9]+\n*"
+)
+
+marker_line = "\n" + marker + "\n"
+marker_index = text.rfind(marker_line)
+if marker_index >= 0:
+    trailer = text[marker_index:]
+    if re.fullmatch(rf"\n{re.escape(marker)}\n{legacy_body}", trailer):
+        text = text[:marker_index]
+elif marker not in text:
+    legacy_match = re.search(rf"\n{legacy_body}\Z", text)
+    if legacy_match:
+        text = text[:legacy_match.start()]
+sys.stdout.write(text)
+' "$gate_failure_trailer_marker"
+}
+
 render_gate_failure_trailer() {
-  printf '\n失敗理由:\n'
-  render_gate_failure_reasons
-  printf '\nログ: %s\n' "$run_url"
+  {
+    printf '\n%s\n失敗理由:\n' "$gate_failure_trailer_marker"
+    render_gate_failure_reasons
+    printf '\nログ: %s\n' "$run_url"
+  } | sanitize_closing_references
 }
 
 render_gate_results_section() {
@@ -623,10 +685,20 @@ git diff --cached --name-only --diff-filter=D "$TRUSTED_DEFAULT_SHA" -- \
   'test/**' 'tests/**' '**/__tests__/**' '*.test.*' '*.spec.*' '**/*.test.*' '**/*.spec.*' >"$deleted_tests" || true
 if git diff --cached --quiet; then
   phase="creating fallback commit"
-  if [[ "$agent_failed" == true && "$(git rev-parse HEAD)" != "$TRUSTED_DEFAULT_SHA" ]]; then
-    phase="recording gate failure in existing commit message"
-    { git log -1 --format=%B; render_gate_failure_trailer; } >"$RUNNER_TEMP/agent-commit-message.txt"
-    git -c core.hooksPath=/dev/null commit --amend --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
+  if [[ "$(git rev-parse HEAD)" != "$TRUSTED_DEFAULT_SHA" ]]; then
+    git log -1 --format=%B >"$RUNNER_TEMP/agent-existing-commit-message.txt"
+    strip_gate_failure_trailer \
+      <"$RUNNER_TEMP/agent-existing-commit-message.txt" \
+      >"$RUNNER_TEMP/agent-commit-message.txt"
+    if [[ "$agent_failed" == true ]]; then
+      render_gate_failure_trailer >>"$RUNNER_TEMP/agent-commit-message.txt"
+    fi
+    if ! cmp -s "$RUNNER_TEMP/agent-existing-commit-message.txt" "$RUNNER_TEMP/agent-commit-message.txt"; then
+      phase="normalizing gate result in existing commit message"
+      git -c core.hooksPath=/dev/null commit --amend --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
+    else
+      printf 'No new changes to commit; the existing commit message already reflects the gate result.\n'
+    fi
   else
     printf 'No new changes to commit; updating the existing branch without an empty commit.\n'
   fi
@@ -683,7 +755,7 @@ fi
 phase="updating needs-attention label"
 if [[ "$agent_failed" == true && "$draft_supported" == false ]]; then
   manage_needs_attention_label "$pr_number" add
-elif [[ "$agent_failed" == false ]]; then
+elif [[ "$agent_failed" == false || "$pr_is_draft" == true ]]; then
   manage_needs_attention_label "$pr_number" remove
 fi
 phase="rendering pull request review comment"
