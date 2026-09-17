@@ -688,7 +688,15 @@ else
   unsupported_profile_status=0
   codex_permission_args unsupported-profile >/dev/null 2>&1 || unsupported_profile_status=$?
   if [[ "$(wc -l <<<"$profile_args")" -eq 8 &&
-        "$profile_args" == *'"~/.codex"="deny"'* &&
+        "$profile_args" == *'"~/.codex/auth.json"="deny"'* &&
+        "$profile_args" == *'"~/.codex/.env"="deny"'* &&
+        "$profile_args" == *'"~/.codex/ipc"="deny"'* &&
+        "$profile_args" == *'"~/.codex/app-server-control"="deny"'* &&
+        "$profile_args" == *'"~/.codex/app-server-daemon"="deny"'* &&
+        "$profile_args" != *'"~/.codex"="deny"'* &&
+        "$profile_args" != *'"~/.codex/packages"'* &&
+        "$profile_args" != *'"~/.codex/tmp"'* &&
+        "$profile_args" != *'"~/.codex/shell_snapshots"'* &&
         "$profile_args" == *'network={enabled=false}'* &&
         "$unsupported_profile_status" -eq 2 ]]; then
     pass "Codex permission profile の引数を固定し未知 profile を拒否する"
@@ -771,12 +779,14 @@ else
   unset -f codex
 
   sandbox_fixture="$tmpdir/codex-sandbox-probe"
+  # HOME is replaced here, so this cannot test denying the actual Codex binary path.
   sandbox_home="$(mktemp -d /var/tmp/codex-sandbox-home.XXXXXXXX)" || {
     fail "Codex sandbox probe 用の HOME を /var/tmp に作成できる"
     sandbox_home=""
   }
   if [[ -n "$sandbox_home" ]] &&
-     mkdir -p "$sandbox_fixture" "$sandbox_home/.codex" &&
+     mkdir -p "$sandbox_fixture" "$sandbox_home/.codex/ipc" \
+       "$sandbox_home/.codex/app-server-control" "$sandbox_home/.codex/app-server-daemon" &&
      printf 'smoke credential\n' >"$sandbox_home/.codex/auth.json"; then
     sandbox_review_status=0
     sandbox_implement_status=0

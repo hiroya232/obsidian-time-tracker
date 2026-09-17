@@ -194,10 +194,12 @@ codex_permission_args() {
     ci-implement) extends=':workspace' ;;
     *) printf 'Unsupported Codex permission profile: %s\n' "$profile" >&2; return 2 ;;
   esac
+  # Codex re-execs from ~/.codex/packages; denying its parent makes it an unreadable tmpfs.
+  # Keep packages, tmp, and shell snapshots available while masking credentials and app-server sockets.
   printf '%s\n' \
     -c "default_permissions=\"$profile\"" \
     -c "permissions.$profile.extends=\"$extends\"" \
-    -c "permissions.$profile.filesystem={\"~/.codex\"=\"deny\"}" \
+    -c "permissions.$profile.filesystem={\"~/.codex/auth.json\"=\"deny\",\"~/.codex/.env\"=\"deny\",\"~/.codex/ipc\"=\"deny\",\"~/.codex/app-server-control\"=\"deny\",\"~/.codex/app-server-daemon\"=\"deny\"}" \
     -c "permissions.$profile.network={enabled=false}"
 }
 
@@ -241,6 +243,9 @@ probe_codex_sandbox() {
       exit 1
     }
     test ! -r "$HOME/.codex/auth.json" || fail_probe auth_hidden
+    for hidden in "$HOME/.codex/ipc" "$HOME/.codex/app-server-control" "$HOME/.codex/app-server-daemon"; do
+      test ! -r "$hidden" || fail_probe ipc_hidden
+    done
     test ! -w "$HOME" || fail_probe home_read_only
     test ! -e "/proc/$parent_pid" || fail_probe parent_pid_hidden
     if command -v curl >/dev/null 2>&1; then
