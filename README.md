@@ -34,6 +34,10 @@ GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュア
 
 Issue に `agent` ラベルを付けると、AI が DevContainer 内で計画、実装、レビュー、チェックを実行し、`agent/issue-<number>` ブランチの Pull Request を作成または更新する。設定する GitHub App、Actions secrets、AWS OIDC の詳細は [`.github/agent-automation.md`](.github/agent-automation.md) を参照。Pull Request のマージは自動化せず、人間の承認を必要とする。  
 
+## `@claude` メンションでの起動  
+
+Issue または PR のコメントで `@claude` とメンションすると、AI がその場で応答し、変更やコミットを行う。実行環境や制約の詳細は [`.github/claude-mention.md`](.github/claude-mention.md) を参照。  
+
 ## PR テンプレート
 
 共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) に置く。GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
