@@ -3,7 +3,7 @@
 ## 概要  
 
 Issue または PR のコメント・レビュー・Issue 本文/タイトルへの `@claude` の記述で workflow が起動。 [.github/workflows/claude.yml](workflows/claude.yml) (3-22)  
-起動者の権限確認後、デフォルトブランチのマニフェストから `apm install` で `.claude/`（プロジェクト設定）を解決してランナー側に用意し、GitHub-hosted runner 上で `anthropics/claude-code-action` を実行。 [.github/workflows/claude.yml](workflows/claude.yml) (37-109)  
+起動者の権限確認後、デフォルトブランチのマニフェストから `apm install` で `.claude/`（プロジェクト設定）を解決してランナー側に用意し、GitHub-hosted runner 上で `anthropics/claude-code-action` を実行。 [.github/workflows/claude.yml](workflows/claude.yml) (37-133)  
 
 ## トリガー  
 
@@ -18,13 +18,15 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 
 ## 実行モデル  
 
-`.claude/` は `.gitignore` 対象で `apm install` が生成するため、checkout だけでは存在しない。DevContainer は使わず、ランナー上で apm CLI を直接導入して `apm install` を実行する。  
+`.claude/` はプロジェクト側で git 追跡されるが、PR 由来の内容は信頼しない。`.claude/settings.json` 自体も APM プラグインの生成物のため、必ず削除したうえでデフォルトブランチのマニフェストから `apm install` で生成し直す。DevContainer は使わず、ランナー上で apm CLI を直接導入して `apm install` を実行する。  
 
 依存の解決は `$GITHUB_WORKSPACE`（PR の内容）ではなく、**デフォルトブランチを別途チェックアウトした `trusted-default-branch/`** で行う。 [.github/workflows/claude.yml](workflows/claude.yml) (55-70)  
 `pull_request_review` / `pull_request_review_comment` イベントは `GITHUB_REF` が `refs/pull/N/merge`（PR のマージref）になるため、`ref` を指定しない checkout は PR 投稿者が変更した `apm.yml` / `apm.lock.yaml` を含む。APM プラグインは `.claude/hooks/` 配下に実行可能スクリプトを展開し、`.claude/settings.json` 自体もプラグイン生成物のため、悪意あるマニフェストは自前スクリプトとそれを呼ぶ hook 定義を仕込める。hook は Claude の `allowedTools` の外で動くため、Claude に Bash を許可しないことでは防げない。特定リポジトリに限定しない APM 用 App token と同じ環境で実行されるため、依存解決は必ずデフォルトブランチのマニフェストで行う。  
 
-`trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` (72-90)）、生成された `trusted-default-branch/.claude/`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/.claude/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) (92-98)  
-これにより、PR がコード自体は改変できても、`.claude/` の内容（hook・skill を含む）は常にデフォルトブランチのものになる。  
+`trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` (72-90)）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（97-100）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) (102-110)  
+これにより、PR がコード自体や `.claude/` を改変できても、Claude Code が読み込む `.claude/` の内容（hook・skill を含む）は常にデフォルトブランチのものになる（secret が無い場合は削除のみでコピーされず、`.claude/` 無しで動く）。  
+`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `git checkout HEAD -- .claude .mcp.json` で HEAD 追跡分を復元する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) (123-133)  
+ただし `claude-code-action` がこのステップより前に commit/push を完了させていた場合、既にリモートへ削除が反映されている可能性があり、この復元では防げない。  
 
 `claude-code-action` が使う Claude Code の `settingSources` 既定値は `["user","project","local"]` で、作業ディレクトリ直下に `.claude/` があれば自動で読み込む。追加の入力は不要で、プロジェクト指示は `CLAUDE.md` ではなく `.claude/rules/base.md`（APM 生成）経由でロードされる。`AGENTS.md` は Claude Code がネイティブに読まないため、意図的に依存しない。  
 

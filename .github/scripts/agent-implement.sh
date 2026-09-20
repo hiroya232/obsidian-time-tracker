@@ -334,8 +334,15 @@ stage_implementation_changes() {
   # .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
   # 無視済みディレクトリを git add の除外 pathspec で名指しすると Git が
   # 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
-  git add -A
+  # APM デプロイ成果物 (.claude/ 等) は追跡対象だが、自動実装の diff には含めない。
+  git add -A -- . ':(exclude).claude' ':(exclude).codex' ':(exclude).agents' ':(exclude).mcp.json' \
+    ':(exclude).github/agents' ':(exclude).github/instructions' ':(exclude).github/prompts' \
+    ':(exclude).github/hooks' ':(exclude).github/skills'
   git reset --quiet -- .agent-run .agent-input
+  # exclude pathspec は新規/更新分にしか効かないため、それ以前の処理で
+  # 既に index にある展開物も念のため外す（何も stage されていなければ no-op）。
+  git reset --quiet -- .claude .codex .agents .mcp.json \
+    .github/agents .github/instructions .github/prompts .github/hooks .github/skills
 }
 
 render_checks_md() {
@@ -469,8 +476,7 @@ run_checks_with_fixes() {
     local fix_report="$run_dir/check-fix-$fix_attempts.md"
     before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
     before_head="$(git rev-parse HEAD)"
-    git add -A
-    git reset --quiet -- .agent-run .agent-input
+    stage_implementation_changes
     before_tree="$(git write-tree)"
     render_prompt .github/agent-prompts/codex-check-fix.md "$fix_prompt" \
       "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "CHECKS=$run_dir/checks.md"
@@ -483,8 +489,7 @@ run_checks_with_fixes() {
       git reset --soft "$before_head"
       after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
     fi
-    git add -A
-    git reset --quiet -- .agent-run .agent-input
+    stage_implementation_changes
     after_tree="$(git write-tree)"
     changed_files="$(git diff-tree -r --name-only "$before_tree" "$after_tree" || true)"
     if [[ "$fix_status" -ne 0 ]]; then
@@ -697,8 +702,7 @@ review_and_fix() {
   fix_report="$run_dir/$reviewer-fix.md"
   before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   before_head="$(git rev-parse HEAD)"
-  git add -A
-  git reset --quiet -- .agent-run .agent-input
+  stage_implementation_changes
   before_tree="$(git write-tree)"
   render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
@@ -712,8 +716,7 @@ review_and_fix() {
     git reset --soft "$before_head"
     after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   fi
-  git add -A
-  git reset --quiet -- .agent-run .agent-input
+  stage_implementation_changes
   after_tree="$(git write-tree)"
   changed_files="$(git diff-tree -r --name-only "$before_tree" "$after_tree" || true)"
   if [[ "$fix_status" -ne 0 ]]; then

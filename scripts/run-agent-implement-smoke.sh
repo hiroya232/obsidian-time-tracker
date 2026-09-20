@@ -1036,7 +1036,7 @@ if [[ "$publish_workflow_guard_definition" == *'git diff --name-only "$TRUSTED_D
    awk '
      /^git reset --quiet -- \.$/ { reset_line = NR }
      /^reject_generated_workflows$/ { guard_line = NR }
-     /^git add -A$/ { add_line = NR }
+     /^git add -A/ { add_line = NR }
      /^git -c core\.hooksPath=\/dev\/null push / { push_line = NR }
      END { exit !(reset_line && guard_line && add_line && push_line &&
                   reset_line < guard_line && guard_line < add_line && add_line < push_line) }

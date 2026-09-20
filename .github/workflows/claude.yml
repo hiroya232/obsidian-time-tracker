@@ -92,12 +92,21 @@ jobs:
           test -s .claude/settings.json
           test -x .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh
 
+      # SECURITY.md が要求する削除を secret の有無に関わらず必ず実行する。
+      # secret が無い場合、これが PR 由来の .claude/ / .mcp.json を除去する唯一の経路。
+      - name: Remove untrusted .claude/ and .mcp.json before Claude Code
+        run: |
+          set -eu
+          rm -rf "$GITHUB_WORKSPACE/.claude" "$GITHUB_WORKSPACE/.mcp.json"
+
       - name: Copy trusted .claude/ into the PR workspace
         if: ${{ env.HAS_APM_APP_SECRET == 'true' }}
         run: |
           set -eu
-          rm -rf "$GITHUB_WORKSPACE/.claude"
           cp -r "$GITHUB_WORKSPACE/trusted-default-branch/.claude" "$GITHUB_WORKSPACE/.claude"
+          if [ -f "$GITHUB_WORKSPACE/trusted-default-branch/.mcp.json" ]; then
+            cp "$GITHUB_WORKSPACE/trusted-default-branch/.mcp.json" "$GITHUB_WORKSPACE/.mcp.json"
+          fi
           rm -rf "$GITHUB_WORKSPACE/trusted-default-branch"
 
       - name: Run Claude Code
@@ -110,3 +119,15 @@ jobs:
           APM_SESSION_TITLE_HOOK_ACTIVE: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+      # consumer リポジトリでは .claude/ .mcp.json が git 追跡されるため、上の削除を
+      # そのまま残すと Claude Code 自身のコミットに「削除」として混入しうる。
+      # HEAD 追跡分は復元する（aidd-template 自身は追跡しないため no-op）。
+      # 注意: claude-code-action が本ステップより前に commit/push を完了させていた
+      # 場合、既にリモートへ削除が反映されている可能性があり、本ステップは防げない。
+      - name: Restore tracked .claude/ and .mcp.json after Claude Code
+        if: always()
+        run: |
+          set -eu
+          git -C "$GITHUB_WORKSPACE" checkout HEAD -- .claude 2>/dev/null || true
+          git -C "$GITHUB_WORKSPACE" checkout HEAD -- .mcp.json 2>/dev/null || true
