@@ -1,11 +1,10 @@
 lockfile_version: '1'
-generated_at: '2026-09-20T03:17:18.711705+00:00'
 apm_version: 0.31.0
 dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: 260896ef104e1c96652812363ca8faee1e18ada2
+  resolved_commit: 34a7a177b1cf6affdf18ffaab99a15ba6f0b4563
   version: 1.1.1
   virtual_path: plugins/core
   is_virtual: true
@@ -24,6 +23,9 @@ dependencies:
   - .claude/agents/fact-checker.md
   - .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh
   - .claude/hooks/core/.apm/hooks/scripts/lib/session-title-excerpt.sh
+  - .claude/hooks/core/.apm/hooks/scripts/lib/session-title-support.sh
+  - .claude/hooks/core/.apm/hooks/scripts/rename-session-title-worker.py
+  - .claude/hooks/core/.apm/hooks/scripts/rename-session-title.sh
   - .claude/rules/base.md
   - .claude/skills/collect-doc-links
   - .claude/skills/collect-doc-links/SKILL.md
@@ -38,6 +40,9 @@ dependencies:
   - .codex/agents/fact-checker.toml
   - .codex/hooks/core/.apm/hooks/scripts/lib/hook-target.sh
   - .codex/hooks/core/.apm/hooks/scripts/lib/session-title-excerpt.sh
+  - .codex/hooks/core/.apm/hooks/scripts/lib/session-title-support.sh
+  - .codex/hooks/core/.apm/hooks/scripts/rename-session-title-worker.py
+  - .codex/hooks/core/.apm/hooks/scripts/rename-session-title.sh
   deployed_file_hashes:
     .agents/skills/collect-doc-links/SKILL.md: sha256:d38fcbe75c0dcbf433b7dc520bbf968c4a99ac2682a993b713ad194023da88fd
     .agents/skills/collect-doc-links/collect-doc-links.py: sha256:2c9d7eda56e342640f3759afe9e899b1c9bd56111ba4a468d77c6dfe8de7c915
@@ -48,6 +53,9 @@ dependencies:
     .claude/agents/fact-checker.md: sha256:43e0583f0eb02cd0f52bf2a6de4bf5b061bf824d0871e067e3994cbeec145589
     .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh: sha256:16c48f6fb6800f3a8557aa938ef112e1f03c79f902c1f91f613f3ceca74249c1
     .claude/hooks/core/.apm/hooks/scripts/lib/session-title-excerpt.sh: sha256:b66ffda2b24209e8fc972a65c948ad348d2ea473fb4a2c92f4a0c7ec22636a2f
+    .claude/hooks/core/.apm/hooks/scripts/lib/session-title-support.sh: sha256:6c44addbe0d5424e55daeaa63c9139f964b3688bad1144566660930ef5249a7c
+    .claude/hooks/core/.apm/hooks/scripts/rename-session-title-worker.py: sha256:127736971afa80ab4003456df2cd5afe20e52384a67509f523c2653230c80b24
+    .claude/hooks/core/.apm/hooks/scripts/rename-session-title.sh: sha256:e3cf16c7fcb5947d329a6bdb8a304a170dce5e72c5011f442ed6653531dfb7ac
     .claude/rules/base.md: sha256:d3ee76582ec1eaf417bbac173eccdde6e39cd801b703611cbbf1a5a5412f7899
     .claude/skills/collect-doc-links/SKILL.md: sha256:d38fcbe75c0dcbf433b7dc520bbf968c4a99ac2682a993b713ad194023da88fd
     .claude/skills/collect-doc-links/collect-doc-links.py: sha256:2c9d7eda56e342640f3759afe9e899b1c9bd56111ba4a468d77c6dfe8de7c915
@@ -58,12 +66,15 @@ dependencies:
     .codex/agents/fact-checker.toml: sha256:fb9087ed5e8a061c5974684ea17c4cfbad0848e5dc4d7b5211bba450d0afa5e6
     .codex/hooks/core/.apm/hooks/scripts/lib/hook-target.sh: sha256:16c48f6fb6800f3a8557aa938ef112e1f03c79f902c1f91f613f3ceca74249c1
     .codex/hooks/core/.apm/hooks/scripts/lib/session-title-excerpt.sh: sha256:b66ffda2b24209e8fc972a65c948ad348d2ea473fb4a2c92f4a0c7ec22636a2f
-  content_hash: sha256:080e59f253da10815983bfc0a0bccadc77fca7cca4c1d324bd5eee3a736fe1cc
+    .codex/hooks/core/.apm/hooks/scripts/lib/session-title-support.sh: sha256:6c44addbe0d5424e55daeaa63c9139f964b3688bad1144566660930ef5249a7c
+    .codex/hooks/core/.apm/hooks/scripts/rename-session-title-worker.py: sha256:127736971afa80ab4003456df2cd5afe20e52384a67509f523c2653230c80b24
+    .codex/hooks/core/.apm/hooks/scripts/rename-session-title.sh: sha256:e3cf16c7fcb5947d329a6bdb8a304a170dce5e72c5011f442ed6653531dfb7ac
+  content_hash: sha256:481c809303e54626b4957c40e06c76be3ab6df6780e1efd0687df63d7a6499f1
   declared_license: UNLICENSED
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: 260896ef104e1c96652812363ca8faee1e18ada2
+  resolved_commit: 34a7a177b1cf6affdf18ffaab99a15ba6f0b4563
   version: 6.0.2
   virtual_path: plugins/dev
   is_virtual: true
@@ -296,6 +307,33 @@ deployments:
   - hiroya232/agent-kit/plugins/core
   active_owner: hiroya232/agent-kit/plugins/core
   content_hash: sha256:b66ffda2b24209e8fc972a65c948ad348d2ea473fb4a2c92f4a0c7ec22636a2f
+- kind: project-relative
+  target: claude
+  value: .claude/hooks/core/.apm/hooks/scripts/lib/session-title-support.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:6c44addbe0d5424e55daeaa63c9139f964b3688bad1144566660930ef5249a7c
+- kind: project-relative
+  target: claude
+  value: .claude/hooks/core/.apm/hooks/scripts/rename-session-title-worker.py
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:127736971afa80ab4003456df2cd5afe20e52384a67509f523c2653230c80b24
+- kind: project-relative
+  target: claude
+  value: .claude/hooks/core/.apm/hooks/scripts/rename-session-title.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:e3cf16c7fcb5947d329a6bdb8a304a170dce5e72c5011f442ed6653531dfb7ac
 - kind: project-relative
   target: claude
   value: .claude/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
@@ -953,6 +991,33 @@ deployments:
   - hiroya232/agent-kit/plugins/core
   active_owner: hiroya232/agent-kit/plugins/core
   content_hash: sha256:b66ffda2b24209e8fc972a65c948ad348d2ea473fb4a2c92f4a0c7ec22636a2f
+- kind: project-relative
+  target: codex
+  value: .codex/hooks/core/.apm/hooks/scripts/lib/session-title-support.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:6c44addbe0d5424e55daeaa63c9139f964b3688bad1144566660930ef5249a7c
+- kind: project-relative
+  target: codex
+  value: .codex/hooks/core/.apm/hooks/scripts/rename-session-title-worker.py
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:127736971afa80ab4003456df2cd5afe20e52384a67509f523c2653230c80b24
+- kind: project-relative
+  target: codex
+  value: .codex/hooks/core/.apm/hooks/scripts/rename-session-title.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/core
+  active_owner: hiroya232/agent-kit/plugins/core
+  content_hash: sha256:e3cf16c7fcb5947d329a6bdb8a304a170dce5e72c5011f442ed6653531dfb7ac
 - kind: project-relative
   target: codex
   value: .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
