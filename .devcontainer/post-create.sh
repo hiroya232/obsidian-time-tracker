@@ -24,7 +24,22 @@ if ! bash .devcontainer/set-window-title.sh; then
   echo "ウィンドウタイトルの設定に失敗しました" >> "${FAILURE_LOG}"
 fi
 
-# 展開先（.claude/ .codex/ .agents/）は.gitignore対象で作成直後は存在しないため毎回展開する。
+# aidd-template 自身（README タイトルが # aidd-template のまま = consumer側で
+# 未リネーム）だけは APM 展開物を git 追跡しないため、apm install で生成される
+# 未追跡ファイルが毎回 git status を汚す。.git/info/exclude は非コミットのため
+# clone のたびに冪等に補完する。consumer プロジェクト（README タイトルを
+# リネーム済み、かつ展開物を追跡する）では何もしない。
+if [ "$(head -1 README.md 2>/dev/null)" = "# aidd-template" ]; then
+  exclude_file=".git/info/exclude"
+  mkdir -p "$(dirname "${exclude_file}")" 2>/dev/null || true
+  for dir in /.agents/ /.claude/ /.codex/ /.mcp.json /.github/agents/ /.github/instructions/ \
+    /.github/prompts/ /.github/hooks/ /.github/skills/; do
+    grep -qxF "${dir}" "${exclude_file}" 2>/dev/null || printf '%s\n' "${dir}" >>"${exclude_file}" 2>/dev/null || true
+  done
+fi
+
+# 展開先（.claude/ .codex/ .agents/）はプロジェクトごとに git 追跡されるが、
+# apm install は冪等なデプロイのため毎回実行して最新状態を保証する。
 # lockfile と生成済みファイルを更新しないよう apm install のみ実行する。
 # 更新の有無は post-start.sh の apm outdated で通知する。
 # exec </dev/null は標準入力待ちのブロックしか防げず、GitHub認証やネットワークの
