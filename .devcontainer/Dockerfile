@@ -52,7 +52,8 @@ ENV NPM_CONFIG_PREFIX=/home/node/.local
 
 # APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
 # root 段階ではインストーラが拒否するため node ユーザとして ~/.local に入れる
-RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
+# apm.lock.yaml の apm_version と揃えて固定し、無指定インストールによる再現性の崩れを防ぐ
+RUN curl -fsSL https://aka.ms/apm-unix | VERSION=v0.31.0 sh && apm --version
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
@@ -67,4 +68,5 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
     && codex --version
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
-RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
+# 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
+RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
