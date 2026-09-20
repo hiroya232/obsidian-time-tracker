@@ -81,7 +81,9 @@ jobs:
           GIT_TERMINAL_PROMPT: '0'
         run: |
           set -eu
-          curl -fsSL https://aka.ms/apm-unix | sh
+          # devcontainer (.devcontainer/Dockerfile) と同じバージョンに固定し、
+          # CI とローカル環境でAPMのCLIバージョンがずれないようにする。
+          curl -fsSL https://aka.ms/apm-unix | VERSION=v0.31.0 sh
           # CI 環境ではインストーラがシェルプロファイルを書き換えないため、
           # PATH を通さず絶対パスで呼ぶ。
           "$HOME/.local/bin/apm" install
