@@ -14,6 +14,13 @@ agent_implement_source="${AGENT_RUNNER_SOURCE:-$REPO_ROOT/.github/scripts/agent-
 publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
 workflow_source="${AGENT_WORKFLOW_SOURCE:-$REPO_ROOT/.github/workflows/agent-implement.yml}"
 
+# implement ジョブが $RUNNER_TEMP へ退避して実行する他のスクリプトも、
+# agent_implement_source と同じディレクトリから解決する。
+scripts_dir="$(dirname "$agent_implement_source")"
+codex_auth_source="$scripts_dir/codex-auth.sh"
+prepare_branch_source="$scripts_dir/prepare-issue-branch.sh"
+start_devcontainer_source="$scripts_dir/start-devcontainer.sh"
+
 PASS=0
 FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  ok: $1"; }
@@ -1029,7 +1036,7 @@ else
   fail "APM App token は依存リポジトリの所有者を使う"
 fi
 
-if grep -Fq 'git rebase "$trusted_default_sha"' "$workflow_source"; then
+if grep -Fq 'git rebase "$trusted_default_sha"' "$prepare_branch_source"; then
   pass "既存の Issue ブランチを trusted default にrebaseする"
 else
   fail "既存の Issue ブランチを trusted default にrebaseする"
@@ -1199,18 +1206,18 @@ else
   fail "Codex subscription 認証用に GitHub OIDC を有効にする"
 fi
 
-if grep -Fq 'aws secretsmanager get-secret-value' "$workflow_source" && \
-  grep -Fq 'aws secretsmanager put-secret-value' "$workflow_source" && \
-  grep -Fq 'del(.tokens, .last_refresh)' "$workflow_source" && \
-  grep -Fq 'Codex auth.json changed outside token rotation; not persisted' "$workflow_source"; then
+if grep -Fq 'aws secretsmanager get-secret-value' "$codex_auth_source" && \
+  grep -Fq 'aws secretsmanager put-secret-value' "$codex_auth_source" && \
+  grep -Fq 'del(.tokens, .last_refresh)' "$codex_auth_source" && \
+  grep -Fq 'Codex auth.json changed outside token rotation; not persisted' "$codex_auth_source"; then
   pass "Codex subscription auth.json を検証して Secrets Manager から復元・更新する"
 else
   fail "Codex subscription auth.json を検証して Secrets Manager から復元・更新する"
 fi
 
 if grep -Fq 'kernel.apparmor_restrict_unprivileged_userns=0' "$workflow_source" && \
-   grep -Fq 'AGENT_CONTAINER_ID' "$workflow_source" && \
-   grep -Fq 'docker exec --user node "$AGENT_CONTAINER_ID"' "$workflow_source"; then
+   grep -Fq 'AGENT_CONTAINER_ID' "$start_devcontainer_source" && \
+   grep -Fq 'docker exec --user node "$AGENT_CONTAINER_ID"' "$codex_auth_source"; then
   pass "workflow は user namespace を許可し固定コンテナ ID から credential を読む"
 else
   fail "workflow は user namespace を許可し固定コンテナ ID から credential を読む"
@@ -1281,10 +1288,23 @@ else
 fi
 
 if ! grep -Fq 'CODEX_API_KEY' "$workflow_source" && \
-  ! grep -Fq 'CODEX_API_KEY' "$agent_implement_source"; then
+  ! grep -Fq 'CODEX_API_KEY' "$agent_implement_source" && \
+  ! grep -Fq 'CODEX_API_KEY' "$codex_auth_source"; then
   pass "CODEX_API_KEY を使わない"
 else
   fail "CODEX_API_KEY を使わない"
+fi
+
+# implement ジョブが .github/scripts/ 配下を直接参照するのは、checkout直後の
+# staging(cp)と print-oidc-claims.sh の2箇所だけであること。資格情報を扱う
+# スクリプトを、エージェントが書き換え得る作業ツリーから実行しない不変条件を守る。
+scripts_reference_count="$(grep -Fc '.github/scripts/' "$workflow_source")"
+if [[ "$scripts_reference_count" -eq 2 ]] && \
+   grep -Fq 'cp .github/scripts/*.sh "$RUNNER_TEMP/"' "$workflow_source" && \
+   grep -Fq 'run: .github/scripts/print-oidc-claims.sh' "$workflow_source"; then
+  pass "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
+else
+  fail "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
 fi
 
 source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
