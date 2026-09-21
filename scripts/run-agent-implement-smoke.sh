@@ -1842,7 +1842,8 @@ run_publisher_fixture() {
   printf '.agent-run/\ntemp/\ncalls\n' >>.git/info/exclude
   # aidd-template 自身では post-create.sh が APM 展開物を .git/info/exclude
   # で無視させる。無視済みの追跡済みファイルの変更・未追跡ファイルが publisher
-  # の commit に混入しないことを、既存23シナリオの assertion を通じて検証する。
+  # の commit に混入しないことを、後段の assert_publisher_excludes_apm_changes
+  # で全シナリオ共通に検証する。
   printf '/.agents/\n/.claude/\n/.codex/\n/.mcp.json\n' >>.git/info/exclude
   printf '{"base":false}\n' >.claude/settings.json
   printf 'untracked\n' >.claude/local.json
@@ -1913,6 +1914,16 @@ run_publisher_fixture() {
   bash "$publish_source"
 }
 
+# stage_implementation_changes 相当の除外が publisher からも欠けていないかを、
+# 全シナリオ共通で「無視済みAPM展開物の追跡済み変更・未追跡ファイルがcommitに
+# 含まれていないこと」を実際の commit tree から直接検証する。
+assert_publisher_excludes_apm_changes() {
+  local committed_settings
+  committed_settings="$(fixture_git -C "$publisher_fixture" show HEAD:.claude/settings.json 2>/dev/null)" || return 1
+  [[ "$committed_settings" == '{"base":true}' ]] &&
+    ! fixture_git -C "$publisher_fixture" ls-tree -r HEAD --name-only | grep -Fxq '.claude/local.json'
+}
+
 for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff merged permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
   publisher_fixture="$tmpdir/publisher-$publish_scenario"
   init_fixture_repo "$publisher_fixture"
@@ -1978,6 +1989,7 @@ for publish_scenario in new existing unsupported existing-unsupported success su
         *) grep -q '^pr create .*--draft' "$publisher_fixture/calls" || publish_ok=false ;;
       esac ;;
   esac
+  assert_publisher_excludes_apm_changes || publish_ok=false
   if [[ "$publish_ok" == true ]]; then
     pass "publisher integration fixture: $publish_scenario"
   else
