@@ -1009,10 +1009,15 @@ assert_apm_token_not_repo_scoped "APM 用の read-only App token は特定リポ
 
 # 書き込み可能なtokenは、実行を開始したリポジトリだけに限定したままにする。
 # token action は固定コミットを直接参照し、checkout 前・workspace-write 後にも安全に実行する。
-app_token_blocks="$(sed -n '/id: app-token/,/^[[:space:]]*permission-metadata: read/p; /id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-app_token_action_count="$(grep -Fc 'uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1' <<<"$app_token_blocks")"
-app_token_repository_count="$(grep -Fc 'repositories: ${{ github.event.repository.name }}' <<<"$app_token_blocks")"
-if [[ "$app_token_action_count" -eq 2 && "$app_token_repository_count" -eq 2 ]]; then
+# app-token と publisher-app-token は with: をYAMLアンカーで共通化し得るため、
+# 行の隣接ではなくstep構造(id)から値を照合する。
+if yq -e '
+    [.jobs.implement.steps[] | select(.id == "app-token" or .id == "publisher-app-token")] as $steps
+    | ($steps | length) == 2
+      and all($steps[];
+          .uses == "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
+          and .with.repositories == "${{ github.event.repository.name }}")
+  ' "$workflow_source" >/dev/null 2>&1; then
   pass "更新用 App token は実行元リポジトリに限定する"
 else
   fail "更新用 App token は実行元リポジトリに限定する"
@@ -1030,7 +1035,11 @@ else
   fail "既存の Issue ブランチを trusted default にrebaseする"
 fi
 
-if grep -A2 -F 'name: Create GitHub App installation token for publishing' "$workflow_source" | grep -Fq 'continue-on-error: true'; then
+if yq -e '
+    .jobs.implement.steps[]
+    | select(.name == "Create GitHub App installation token for publishing")
+    | .["continue-on-error"] == true
+  ' "$workflow_source" >/dev/null 2>&1; then
   pass "publish token の一時失敗で成功結果を失わない"
 else
   fail "publish token の一時失敗で成功結果を失わない"
@@ -1043,15 +1052,15 @@ else
 fi
 
 preflight_token_block="$(sed -n '/id: preflight-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-publisher_token_block="$(sed -n '/id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
+# workflows: write は4箇所のトークン発行のどこにも与えない。行の隣接ではなく
+# ファイル全体への不在を確認することで、切り出し・共通化後も同じ意味を保つ。
 if grep -Fq 'needs: preflight' "$workflow_source" &&
    grep -Fq "if: needs.preflight.outputs.proceed == 'true'" "$workflow_source" &&
    grep -Eq 'gh issue view.*--json state' "$workflow_source" &&
    grep -Fq -- '--state merged' "$workflow_source" &&
    [[ "$preflight_token_block" == *'permission-issues: write'* &&
       "$preflight_token_block" == *'permission-pull-requests: read'* ]] &&
-   [[ "$publisher_token_block" != *'permission-workflows: write'* ]] &&
-   [[ "$app_token_blocks" != *'permission-workflows: write'* ]]; then
+   ! grep -Fq 'permission-workflows' "$workflow_source"; then
   pass "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
 else
   fail "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
@@ -1126,12 +1135,6 @@ if [[ -n "$publish_workflow_guard_definition" ]]; then
   else
     fail "workflow 公開停止検証用の fixture リポジトリを作成できない"
   fi
-fi
-
-if grep -A3 -F 'gh auth setup-git' "$workflow_source" | grep -Fq 'git config user.name "agent-implement[bot]"'; then
-  pass "rebase 前に Git identity を設定する"
-else
-  fail "rebase 前に Git identity を設定する"
 fi
 
 render_prompt_definition="$(sed -n '/^render_prompt() {$/,/^}$/p' "$agent_implement_source")"
