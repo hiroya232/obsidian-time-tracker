@@ -82,7 +82,9 @@ jobs:
         id: app-token
         # 固定コミットを参照し、checkout の有無やエージェントによる作業ツリーの変更から分離する。
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
+        # 実行元リポジトリに限定した書き込み可能tokenの権限セット。
+        # publisher-app-tokenと共通化する(下のエイリアス参照)。
+        with: &repo_write_token_with
           app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
@@ -192,15 +194,7 @@ jobs:
         id: publisher-app-token
         # workspace-write を許可した処理の後でも、作業ツリーの action 定義を実行しない。
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
-          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-          permission-metadata: read
+        with: *repo_write_token_with
 
       - name: Publish results with the GitHub App
         if: always()
