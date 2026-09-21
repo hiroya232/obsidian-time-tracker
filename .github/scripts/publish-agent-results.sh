@@ -669,11 +669,12 @@ reject_generated_workflows
 # .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
 # 無視済みディレクトリを除外 pathspec で名指しすると Git が
 # 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
-# APM デプロイ成果物 (.claude/ 等) は追跡対象だが、自動実装の diff には含めない。
-git add -A -- . ':(exclude).claude' ':(exclude).codex' ':(exclude).agents' ':(exclude).mcp.json' \
-  ':(exclude).github/agents' ':(exclude).github/instructions' ':(exclude).github/prompts' \
-  ':(exclude).github/hooks' ':(exclude).github/skills'
+# APM デプロイ成果物 (.claude/ 等) は consumer では追跡対象、aidd-template 自身では
+# post-create.sh が .git/info/exclude で無視させる。どちらでも自動実装の diff には含めない。
+git add -A
 git reset --quiet -- .agent-run .agent-input
+git reset --quiet -- .claude .codex .agents .mcp.json \
+  .github/agents .github/instructions .github/prompts .github/hooks .github/skills
 phase="collecting changed file categories"
 sensitive_files="$RUNNER_TEMP/agent-sensitive-files.txt"
 test_files="$RUNNER_TEMP/agent-test-files.txt"

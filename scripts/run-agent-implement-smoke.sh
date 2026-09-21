@@ -76,21 +76,42 @@ if [ -z "$stage_implementation_changes_definition" ]; then
 elif ! eval "$stage_implementation_changes_definition"; then
   fail "実装差分をstageする関数を評価できない"
 else
+  # agent-implement.sh 本体は set -euo pipefail 下で実行され、途中の
+  # コマンドが失敗すれば以降を実行せず即座に停止する。run_in_fixture_repo
+  # は -e を有効化しないため、関数を export して新しい bash プロセスで
+  # -e を明示的に付けて呼び、本番と同じ「途中失敗で打ち切り」を再現する。
+  export -f stage_implementation_changes
   check_stage_implementation_changes() {
     local label="$1" use_exclude="$2"
     local stage_fixture="$tmpdir/stage-implementation-${use_exclude}"
     local cached_files
-    if init_fixture_repo "$stage_fixture" &&
-       fixture_git -C "$stage_fixture" -c user.name=smoke -c user.email=smoke@example.invalid \
-         commit --allow-empty -qm 'chore: base'; then
+    if init_fixture_repo "$stage_fixture"; then
+      if [[ "$use_exclude" == apm ]]; then
+        # aidd-template 自身では post-create.sh が APM 展開物を
+        # .git/info/exclude で無視させる。追跡済みファイルの変更が
+        # 除外 pathspec と無視設定の両方で正しく扱われることを確認する。
+        mkdir -p "$stage_fixture/.claude"
+        printf '{"base":true}\n' >"$stage_fixture/.claude/settings.json"
+        fixture_git -C "$stage_fixture" add .claude/settings.json
+      fi
+      if ! fixture_git -C "$stage_fixture" -c user.name=smoke -c user.email=smoke@example.invalid \
+        commit --allow-empty -qm 'chore: base'; then
+        fail "${label} 用の fixture リポジトリを作成できない"
+        return
+      fi
       mkdir -p "$stage_fixture/.agent-input"
       printf 'implementation change\n' >"$stage_fixture/src.txt"
       printf 'untrusted issue input\n' >"$stage_fixture/.agent-input/issue.md"
       if [[ "$use_exclude" == yes ]]; then
         mkdir -p "$stage_fixture/.git/info"
         printf '.agent-input/\n.agent-run/\n' >>"$stage_fixture/.git/info/exclude"
+      elif [[ "$use_exclude" == apm ]]; then
+        mkdir -p "$stage_fixture/.git/info"
+        printf '/.agents/\n/.claude/\n/.codex/\n/.mcp.json\n' >>"$stage_fixture/.git/info/exclude"
+        printf '{"base":false}\n' >"$stage_fixture/.claude/settings.json"
+        printf 'untracked\n' >"$stage_fixture/.claude/local.json"
       fi
-      if run_in_fixture_repo "$stage_fixture" stage_implementation_changes; then
+      if run_in_fixture_repo "$stage_fixture" bash -c 'set -euo pipefail; stage_implementation_changes'; then
         cached_files="$(run_in_fixture_repo "$stage_fixture" git diff --cached --name-only)"
         if [[ "$cached_files" == src.txt ]]; then
           pass "$label"
@@ -107,10 +128,17 @@ else
 
   check_stage_implementation_changes ".git/info/exclude があっても実装ファイルだけをstageする" yes
   check_stage_implementation_changes "exclude がなくても untrusted input をstageしない" no
+  check_stage_implementation_changes "無視済みAPM展開物の追跡済み変更・未追跡ファイルをstageしない" apm
 fi
 
-if ! grep -Fq "git add -A -- ':!" "$agent_implement_source" &&
-   ! grep -Fq "git add -A -- ':!" "$publish_source"; then
+has_git_add_pathspec_exclusion() {
+  # 除外 pathspec (':!' / ':(exclude)') は行継続で書かれる場合があるため、
+  # バックスラッシュ改行を連結してから 'git add' 行だけを検査する。
+  sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ta}' "$1" |
+    grep -qE "^[[:space:]]*git add .*:(!|\(exclude\))"
+}
+if ! has_git_add_pathspec_exclusion "$agent_implement_source" &&
+   ! has_git_add_pathspec_exclusion "$publish_source"; then
   pass "実装・公開スクリプトはgit addのpathspec除外を使わない"
 else
   fail "実装・公開スクリプトはgit addのpathspec除外を使わない"
@@ -1812,6 +1840,13 @@ run_publisher_fixture() {
   export TRUSTED_DEFAULT_SHA="$publisher_fixture_base"
   mkdir -p "$RUNNER_TEMP" .agent-run .git/info
   printf '.agent-run/\ntemp/\ncalls\n' >>.git/info/exclude
+  # aidd-template 自身では post-create.sh が APM 展開物を .git/info/exclude
+  # で無視させる。無視済みの追跡済みファイルの変更・未追跡ファイルが publisher
+  # の commit に混入しないことを、後段の assert_publisher_excludes_apm_changes
+  # で全シナリオ共通に検証する。
+  printf '/.agents/\n/.claude/\n/.codex/\n/.mcp.json\n' >>.git/info/exclude
+  printf '{"base":false}\n' >.claude/settings.json
+  printf 'untracked\n' >.claude/local.json
   printf 'implementation\n' >source.txt
   printf 'fixture diff\n' >.agent-run/implementation.diff
   cp "$tmpdir/gates-checks-fail/gate-summary.txt" .agent-run/gate-summary.txt
@@ -1879,12 +1914,24 @@ run_publisher_fixture() {
   bash "$publish_source"
 }
 
+# stage_implementation_changes 相当の除外が publisher からも欠けていないかを、
+# 全シナリオ共通で「無視済みAPM展開物の追跡済み変更・未追跡ファイルがcommitに
+# 含まれていないこと」を実際の commit tree から直接検証する。
+assert_publisher_excludes_apm_changes() {
+  local committed_settings
+  committed_settings="$(fixture_git -C "$publisher_fixture" show HEAD:.claude/settings.json 2>/dev/null)" || return 1
+  [[ "$committed_settings" == '{"base":true}' ]] &&
+    ! fixture_git -C "$publisher_fixture" ls-tree -r HEAD --name-only | grep -Fxq '.claude/local.json'
+}
+
 for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff merged permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
   publisher_fixture="$tmpdir/publisher-$publish_scenario"
   init_fixture_repo "$publisher_fixture"
   fixture_git -C "$publisher_fixture" checkout -qb agent/issue-4242
   printf 'base\n' >"$publisher_fixture/source.txt"
-  fixture_git -C "$publisher_fixture" add source.txt
+  mkdir -p "$publisher_fixture/.claude"
+  printf '{"base":true}\n' >"$publisher_fixture/.claude/settings.json"
+  fixture_git -C "$publisher_fixture" add source.txt .claude/settings.json
   fixture_git -C "$publisher_fixture" -c user.name=fixture -c user.email=fixture@example.invalid commit -qm 'chore: base'
   publisher_fixture_base="$(fixture_git -C "$publisher_fixture" rev-parse HEAD)"
   run_in_fixture_repo "$publisher_fixture" run_publisher_fixture >"$tmpdir/publisher-$publish_scenario-output" 2>&1
@@ -1942,6 +1989,7 @@ for publish_scenario in new existing unsupported existing-unsupported success su
         *) grep -q '^pr create .*--draft' "$publisher_fixture/calls" || publish_ok=false ;;
       esac ;;
   esac
+  assert_publisher_excludes_apm_changes || publish_ok=false
   if [[ "$publish_ok" == true ]]; then
     pass "publisher integration fixture: $publish_scenario"
   else
