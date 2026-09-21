@@ -8,19 +8,18 @@ set -euo pipefail
 : "${GITHUB_ENV:?}"
 
 branch="agent/issue-$ISSUE_NUMBER"
-default_branch="$DEFAULT_BRANCH"
 gh auth setup-git
 git config user.name "agent-implement[bot]"
 git config user.email "agent-implement[bot]@users.noreply.github.com"
 git restore --source=HEAD --staged --worktree -- .
-git fetch origin "$default_branch"
-trusted_default_sha="$(git rev-parse "origin/$default_branch")"
+git fetch origin "$DEFAULT_BRANCH"
+trusted_default_sha="$(git rev-parse "origin/$DEFAULT_BRANCH")"
 printf 'TRUSTED_DEFAULT_SHA=%s\n' "$trusted_default_sha" >>"$GITHUB_ENV"
 if git fetch origin "$branch"; then
   git checkout -B "$branch" "origin/$branch"
   git rebase "$trusted_default_sha"
 else
-  git checkout -B "$branch" "origin/$default_branch"
+  git checkout -B "$branch" "origin/$DEFAULT_BRANCH"
 fi
 git restore --source=HEAD --staged --worktree -- .
 mkdir -p .agent-input

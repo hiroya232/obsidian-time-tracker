@@ -1298,10 +1298,13 @@ fi
 # implement ジョブが .github/scripts/ 配下を直接参照するのは、checkout直後の
 # staging(cp)と print-oidc-claims.sh の2箇所だけであること。資格情報を扱う
 # スクリプトを、エージェントが書き換え得る作業ツリーから実行しない不変条件を守る。
-scripts_reference_count="$(grep -Fc '.github/scripts/' "$workflow_source")"
-if [[ "$scripts_reference_count" -eq 2 ]] && \
-   grep -Fq 'cp .github/scripts/*.sh "$RUNNER_TEMP/"' "$workflow_source" && \
-   grep -Fq 'run: .github/scripts/print-oidc-claims.sh' "$workflow_source"; then
+if yq -e '
+    [.jobs.implement.steps[].run // "" | select(test("\\.github/scripts/"))] as $runs
+    | ($runs | sort) == ([
+        "cp .github/scripts/*.sh \"$RUNNER_TEMP/\"",
+        ".github/scripts/print-oidc-claims.sh"
+      ] | sort)
+  ' "$workflow_source" >/dev/null 2>&1; then
   pass "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
 else
   fail "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
