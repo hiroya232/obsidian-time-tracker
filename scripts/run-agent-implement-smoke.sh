@@ -1010,7 +1010,7 @@ assert_apm_token_not_repo_scoped "APM 用の read-only App token は特定リポ
 # 書き込み可能なtokenは、実行を開始したリポジトリだけに限定したままにする。
 # token action は固定コミットを直接参照し、checkout 前・workspace-write 後にも安全に実行する。
 app_token_blocks="$(sed -n '/id: app-token/,/^[[:space:]]*permission-metadata: read/p; /id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-app_token_action_count="$(grep -Fc 'uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349' <<<"$app_token_blocks")"
+app_token_action_count="$(grep -Fc 'uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1' <<<"$app_token_blocks")"
 app_token_repository_count="$(grep -Fc 'repositories: ${{ github.event.repository.name }}' <<<"$app_token_blocks")"
 if [[ "$app_token_action_count" -eq 2 && "$app_token_repository_count" -eq 2 ]]; then
   pass "更新用 App token は実行元リポジトリに限定する"

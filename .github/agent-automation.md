@@ -85,7 +85,7 @@ flowchart TD
 | `apm-token` | `contents: read`、`metadata: read` | APM 依存解決。repository は無指定。 |
 | `publisher-app-token` | `contents/issues/pull-requests: write` | 公開処理。作成失敗は継続する。 |
 
-`workflows: write` は与えません。`app-token` と `publisher-app-token` を作る action は固定 SHA を参照します。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (80-92, 229-243)  
+`workflows: write` は与えません。token 作成に使う action はすべて固定 SHA を参照します。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (25-35, 80-92, 137-147, 229-243)  
 
 ## AI 実装フェーズの詳細  
 
