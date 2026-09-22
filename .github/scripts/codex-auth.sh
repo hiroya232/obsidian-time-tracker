@@ -14,6 +14,12 @@ restore)
     --secret-id "$CODEX_AUTH_SECRET_NAME" \
     --query SecretString --output text >"$codex_auth_file"
   jq -e 'type == "object"' "$codex_auth_file" >/dev/null
+  # 以降のジョブログで tokens.* の値が出力されても Actions がマスクするよう、
+  # ここで一括登録する（例: stop_run が Codex の認証失敗時の stderr をログへ出す経路）。
+  jq -r '.tokens // {} | .[] | select(type == "string" and length > 0)' "$codex_auth_file" |
+    while IFS= read -r secret_value; do
+      printf '::add-mask::%s\n' "$secret_value"
+    done
   ;;
 
 install)
