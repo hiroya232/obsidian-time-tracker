@@ -89,12 +89,12 @@ Codex 認証復元・DevContainer 起動・ブランチ準備の本体は、そ�
 | `preflight-token` | `preflight` | `issues: write`、`pull-requests: read` | Issue 状態確認と停止コメント。 |
 | `app-token` | `implement` | `contents/issues/pull-requests: write` | ブランチ準備。 |
 | `apm-token` | `implement` | `contents: read`、`metadata: read` | APM 依存解決。repository は無指定。 |
-| `push-token` | `implement` | `contents: write`、`pull-requests: read` | 実装のコミットと push。AI 実装フェーズ完了後に再発行し、ジョブ開始時に発行した `app-token`（1 時間で失効）が実装の長時間実行中に失効するのを避ける。 |
+| `push-token` | `implement` | `contents: write`、`issues: read`、`pull-requests: read` | 実装のコミットと push、PR タイトル用の Issue タイトル取得。AI 実装フェーズ完了後に再発行し、ジョブ開始時に発行した `app-token`（1 時間で失効）が実装の長時間実行中に失効するのを避ける。 |
 | `publisher-app-token` | `publish` | `contents: read`、`issues/pull-requests: write` | 公開処理。push は `implement` 側で完了済みのため書き込み不要。 |
 
 `workflows: write` は与えません。  
 token 作成に使う action はすべて固定 SHA を参照します。  
-`app-token`・`push-token`・`publisher-app-token` はジョブや発行タイミングが異なり必要権限も異なるため、YAML アンカーは共有せずそれぞれ独立した `with:` を定義しています。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (21-31, 85-97, 184-196, 248-260)  
+`app-token`・`push-token`・`publisher-app-token` はジョブや発行タイミングが異なり必要権限も異なるため、YAML アンカーは共有せずそれぞれ独立した `with:` を定義しています。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (21-31, 85-97, 184-197, 249-261)  
 
 ## AI 実装フェーズの詳細  
 

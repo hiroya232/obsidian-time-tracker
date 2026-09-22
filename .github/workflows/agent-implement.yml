@@ -192,6 +192,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
+          permission-issues: read
           permission-pull-requests: read
           permission-metadata: read
 
