@@ -1318,13 +1318,12 @@ else
 fi
 
 # implement ジョブが .github/scripts/ 配下を直接参照するのは、checkout直後の
-# staging(cp)と print-oidc-claims.sh の2箇所だけであること。資格情報を扱う
+# staging(cp)の1箇所だけであること。資格情報を扱う
 # スクリプトを、エージェントが書き換え得る作業ツリーから実行しない不変条件を守る。
 if yq -e '
     [.jobs.implement.steps[].run // "" | select(test("\\.github/scripts/"))] as $runs
     | ($runs | sort) == ([
-        "cp .github/scripts/*.sh \"$RUNNER_TEMP/\"",
-        ".github/scripts/print-oidc-claims.sh"
+        "cp .github/scripts/*.sh \"$RUNNER_TEMP/\""
       ] | sort)
   ' "$workflow_source" >/dev/null 2>&1; then
   pass "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
