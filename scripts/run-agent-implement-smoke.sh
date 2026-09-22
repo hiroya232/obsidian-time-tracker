@@ -1828,10 +1828,13 @@ else
        [[ "$(<"$title_output")" == 'feat: Fixture issue (#4242)' ]] &&
        fixture_git -C "$title_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix(scope): 🐛 x' &&
        run_in_fixture_repo "$title_repo" render_pr_title "$title_output" &&
-       [[ "$(<"$title_output")" == 'fix(scope): 🐛 x' ]]; then
-      pass "render_pr_title はコミット済みならコミット件名を、未コミットならIssueタイトルへフォールバックする"
+       [[ "$(<"$title_output")" == 'fix(scope): 🐛 x' ]] &&
+       fixture_git -C "$title_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'chore: 🔧 rerun follow-up' &&
+       run_in_fixture_repo "$title_repo" render_pr_title "$title_output" &&
+       [[ "$(<"$title_output")" == 'feat: Fixture issue (#4242)' ]]; then
+      pass "render_pr_title は単一コミットならその件名を、再実行で複数コミットに増えた場合や未コミットならIssueタイトルへフォールバックする"
     else
-      fail "render_pr_title はコミット済みならコミット件名を、未コミットならIssueタイトルへフォールバックする"
+      fail "render_pr_title は単一コミットならその件名を、再実行で複数コミットに増えた場合や未コミットならIssueタイトルへフォールバックする"
     fi
   else
     fail "render_pr_title 検証用の fixture リポジトリを作成できない"

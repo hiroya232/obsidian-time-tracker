@@ -147,13 +147,15 @@ format_pr_title() {
   printf '%s: %s (#%s)\n' "$type" "$title" "$number"
 }
 
-# エージェントがcommitスキルで既にコミット済みなら、そのコミット件名は既に
-# create-pr スキルと同じ絵文字付きConventional Commits形式になっているため、
-# そのままPRタイトルとして使う。コミットがまだ無い異常系のみIssueタイトルから
-# 組み立てたフォールバックへ回す。
+# エージェントがcommitスキルで単一コミットとしてコミット済みなら、そのコミット件名は
+# 既にcreate-pr スキルと同じ絵文字付きConventional Commits形式になっているため、
+# そのままPRタイトルとして使う。既存の agent/issue-N ブランチが再実行でrebaseされ
+# TRUSTED_DEFAULT_SHA からのコミットが複数積み重なっている場合、直近のコミット件名は
+# ブランチ全体(=PR全体)を代表しないため、コミットがまだ無い異常系と同様Issueタイトル
+# から組み立てたフォールバックへ回す。
 render_pr_title() {
   local output_file="$1" issue_title
-  if [[ "$(git rev-parse HEAD)" != "$TRUSTED_DEFAULT_SHA" ]]; then
+  if [[ "$(git rev-list --count "$TRUSTED_DEFAULT_SHA..HEAD")" == 1 ]]; then
     git log -1 --format=%s >"$output_file"
     return 0
   fi
