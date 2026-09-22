@@ -1044,7 +1044,7 @@ fi
 
 if yq -e '
     .jobs.implement.steps[]
-    | select(.name == "Create GitHub App installation token for publishing")
+    | select(.id == "publisher-app-token")
     | .["continue-on-error"] == true
   ' "$workflow_source" >/dev/null 2>&1; then
   pass "publish token の一時失敗で成功結果を失わない"

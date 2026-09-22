@@ -22,7 +22,7 @@ jobs:
     outputs:
       proceed: ${{ steps.guard.outputs.proceed }}
     steps:
-      - name: Create GitHub App installation token for preflight
+      - name: preflight用のGitHub Appインストールトークンを発行
         id: preflight-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -34,7 +34,7 @@ jobs:
           permission-pull-requests: read
           permission-metadata: read
 
-      - name: Stop completed or duplicate issue runs
+      - name: 完了済み・重複するIssue実行を停止
         id: guard
         env:
           GH_TOKEN: ${{ steps.preflight-token.outputs.token }}
@@ -78,7 +78,7 @@ jobs:
       AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
     steps:
       # --- 環境準備: App token・checkout・AWS OIDC・DevContainer起動 ---
-      - name: Create GitHub App installation token
+      - name: GitHub Appインストールトークンを発行
         id: app-token
         # 固定コミットを参照し、checkout の有無やエージェントによる作業ツリーの変更から分離する。
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
@@ -94,28 +94,28 @@ jobs:
           permission-pull-requests: write
           permission-metadata: read
 
-      - name: Check out the default branch
+      - name: デフォルトブランチをチェックアウト
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Stage trusted scripts
+      - name: 信頼済みスクリプトを退避
         run: cp .github/scripts/*.sh "$RUNNER_TEMP/"
 
-      - name: Show AWS OIDC trust claims
+      - name: AWS OIDCの信頼クレームを表示
         env:
           OIDC_AUDIENCE: ${{ env.AGENT_OIDC_AUDIENCE }}
         run: .github/scripts/print-oidc-claims.sh
 
-      - name: Install Dev Container CLI
+      - name: Dev Container CLIをインストール
         run: npm install --global @devcontainers/cli
 
-      - name: Allow unprivileged user namespaces
+      - name: 非特権ユーザー名前空間を許可
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Authenticate to AWS with OIDC
+      - name: OIDCでAWSへ認証
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
@@ -123,13 +123,13 @@ jobs:
           audience: ${{ env.AGENT_OIDC_AUDIENCE }}
           role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
-      - name: Restore Codex subscription credentials
+      - name: Codexサブスクリプション認証情報を復元
         id: restore-auth
         env:
           CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}
         run: bash "$RUNNER_TEMP/codex-auth.sh" restore
 
-      - name: Create GitHub App token for DevContainer dependencies
+      - name: DevContainer依存関係用のGitHub Appトークンを発行
         id: apm-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -141,31 +141,31 @@ jobs:
           permission-contents: read
           permission-metadata: read
 
-      - name: Start the existing DevContainer
+      - name: 既存のDevContainerを起動
         env:
           # --remote-envはライフサイクルコマンドにだけ適用する。installation tokenを
           # コンテナの永続設定へ残さず、GH_TOKENではなくAPM専用の読み取り専用トークン変数を使う。
           GITHUB_APM_PAT: ${{ steps.apm-token.outputs.token }}
         run: bash "$RUNNER_TEMP/start-devcontainer.sh"
 
-      - name: Verify the commit skill landed in the DevContainer
+      - name: DevContainerにcommitスキルが配置されているか検証
         run: |
           devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
             sh -c 'test -s /workspace/.claude/skills/commit/SKILL.md && test -s /workspace/.claude/settings.json'
 
-      - name: Install Codex credentials in the DevContainer
+      - name: DevContainerへCodex認証情報をインストール
         id: install-codex-auth
         run: bash "$RUNNER_TEMP/codex-auth.sh" install
 
       # --- 実装本体: Issueブランチ準備とエージェント実行 ---
-      - name: Prepare the idempotent issue branch
+      - name: 冪等なIssueブランチを準備
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: bash "$RUNNER_TEMP/prepare-issue-branch.sh"
 
-      - name: Plan, implement, and review
+      - name: 計画・実装・レビューを実行
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -177,7 +177,7 @@ jobs:
             --remote-env TRUSTED_DEFAULT_SHA="$TRUSTED_DEFAULT_SHA" \
             bash -s <"$RUNNER_TEMP/agent-implement.sh"
 
-      - name: Upload agent diagnostics
+      - name: エージェントの診断情報をアップロード
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -188,7 +188,7 @@ jobs:
           retention-days: 7
 
       # --- 成果物公開 ---
-      - name: Create GitHub App installation token for publishing
+      - name: 公開用のGitHub Appインストールトークンを発行
         if: always()
         continue-on-error: true
         id: publisher-app-token
@@ -196,7 +196,7 @@ jobs:
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with: *repo_write_token_with
 
-      - name: Publish results with the GitHub App
+      - name: GitHub Appで結果を公開
         if: always()
         env:
           GH_TOKEN: ${{ steps.publisher-app-token.outputs.token || steps.app-token.outputs.token }}
@@ -207,12 +207,12 @@ jobs:
         run: bash "$RUNNER_TEMP/publish-agent-results.sh"
 
       # --- 認証情報ローテーション: 更新されたCodex credentialsをSecrets Managerへ書き戻す ---
-      - name: Read updated Codex credentials
+      - name: 更新されたCodex認証情報を読み取り
         if: always() && steps.install-codex-auth.outcome == 'success'
         id: read-updated-auth
         run: bash "$RUNNER_TEMP/codex-auth.sh" read-updated
 
-      - name: Re-authenticate to AWS with OIDC before persisting Codex credentials
+      - name: Codex認証情報の永続化前にOIDCでAWSへ再認証
         if: always() && steps.read-updated-auth.outcome == 'success'
         id: refresh-aws
         uses: aws-actions/configure-aws-credentials@v4
@@ -222,7 +222,7 @@ jobs:
           audience: ${{ env.AGENT_OIDC_AUDIENCE }}
           role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
-      - name: Persist updated Codex credentials
+      - name: 更新されたCodex認証情報を永続化
         if: always() && steps.read-updated-auth.outcome == 'success' && steps.refresh-aws.outcome == 'success'
         env:
           CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}

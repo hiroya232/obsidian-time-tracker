@@ -10,11 +10,11 @@ run は次の 5 フェーズで構成されます。フェーズ名は下の図�
 
 | フェーズ | ジョブ | ステップ | 内容 |
 | --- | --- | --- | --- |
-| Issue 状態確認 | `preflight` | `Stop completed or duplicate issue runs` | クローズ済み Issue やマージ済み PR を検知して停止する。 |
-| 実行環境の準備 | `implement` | `Create GitHub App installation token` 〜 `Prepare the idempotent issue branch` | 資格情報を復元し、DevContainer を起動して `agent/issue-<N>` を準備する。 |
-| AI 実装 | `implement` | `Plan, implement, and review` | 計画、実装、checks、レビュー、PR 本文とコミットの生成を行う。[AI 実装フェーズの詳細](#ai-実装フェーズの詳細) を参照。 |
-| 結果の公開 | `implement` | `Upload agent diagnostics` 〜 `Publish results with the GitHub App` | PR を作成または更新し、停止・失敗を通知する。[結果の公開](#結果の公開) を参照。 |
-| Codex 認証情報の書き戻し | `implement` | `Read updated Codex credentials` 〜 `Persist updated Codex credentials` | rotate された `auth.json` を検証して保存する。[AWS 設定](#aws-設定) を参照。 |
+| Issue 状態確認 | `preflight` | `完了済み・重複するIssue実行を停止` | クローズ済み Issue やマージ済み PR を検知して停止する。 |
+| 実行環境の準備 | `implement` | `GitHub Appインストールトークンを発行` 〜 `冪等なIssueブランチを準備` | 資格情報を復元し、DevContainer を起動して `agent/issue-<N>` を準備する。 |
+| AI 実装 | `implement` | `計画・実装・レビューを実行` | 計画、実装、checks、レビュー、PR 本文とコミットの生成を行う。[AI 実装フェーズの詳細](#ai-実装フェーズの詳細) を参照。 |
+| 結果の公開 | `implement` | `エージェントの診断情報をアップロード` 〜 `GitHub Appで結果を公開` | PR を作成または更新し、停止・失敗を通知する。[結果の公開](#結果の公開) を参照。 |
+| Codex 認証情報の書き戻し | `implement` | `更新されたCodex認証情報を読み取り` 〜 `更新されたCodex認証情報を永続化` | rotate された `auth.json` を検証して保存する。[AWS 設定](#aws-設定) を参照。 |
 
 ```mermaid
 flowchart TD
