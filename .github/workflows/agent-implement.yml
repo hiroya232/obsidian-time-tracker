@@ -4,15 +4,11 @@ on:
   issues:
     types: [labeled]
 
-# checkoutだけはGITHUB_TOKENを使う。変更を伴うGitHub操作はすべて、以下で作成する
-# 短命のインストールトークンを使う。
+# GITHUB_TOKENは読み取りとOIDC要求のみに制限する。
+# 書き込みを伴うGitHub操作は各ジョブで短命のインストールトークンを発行して行う。
 permissions:
   contents: read
   id-token: write
-
-concurrency:
-  group: codex-auth-${{ github.repository }}
-  cancel-in-progress: false
 
 jobs:
   preflight:
@@ -73,6 +69,9 @@ jobs:
     if: needs.preflight.outputs.proceed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    concurrency:
+      group: codex-auth
+      cancel-in-progress: false
     env:
       AGENT_OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
       AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
