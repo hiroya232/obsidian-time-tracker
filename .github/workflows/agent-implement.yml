@@ -22,7 +22,7 @@ jobs:
         id: preflight-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -87,7 +87,7 @@ jobs:
         # 固定コミットを参照し、checkout の有無やエージェントによる作業ツリーの変更から分離する。
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -97,7 +97,7 @@ jobs:
           permission-metadata: read
 
       - name: デフォルトブランチをチェックアウト
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
@@ -118,7 +118,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: OIDCでAWSへ認証
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AGENT_AWS_REGION }}
@@ -135,7 +135,7 @@ jobs:
         id: apm-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           # このテンプレートを別アカウントで利用しても、APM依存はhiroya232にある。
           # 意図的に別の非公開依存所有者を使うフォークだけ、ownerを上書きする。
@@ -187,7 +187,7 @@ jobs:
         # エージェント実行が長時間に及ぶと開始時点のトークン(1時間で失効)が使えなくなるため、直前に再発行する。
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -206,7 +206,7 @@ jobs:
 
       - name: エージェントの診断情報をアップロード
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-run-${{ github.run_id }}
           path: .agent-run
@@ -223,7 +223,7 @@ jobs:
       - name: Codex認証情報の永続化前にOIDCでAWSへ再認証
         if: always() && steps.read-updated-auth.outcome == 'success'
         id: refresh-aws
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
           aws-region: ${{ vars.AGENT_AWS_REGION }}
@@ -249,7 +249,7 @@ jobs:
         id: publisher-app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

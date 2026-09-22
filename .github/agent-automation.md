@@ -218,7 +218,6 @@ Draft PR が使えないリポジトリで gate が失敗したときは publish
 
 | Secrets | 値 |
 | --- | --- |
-| `ISSUE_IMPLEMENTER_APP_ID` | GitHub App ID |
 | `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY` | PEM private key |
 | `AGENT_AUTH_AWS_ROLE_ARN` | OIDC IAM role |
 | `CODEX_AUTH_SECRET_NAME` | raw `auth.json` の secret 名または ARN |
@@ -226,6 +225,7 @@ Draft PR が使えないリポジトリで gate が失敗したときは publish
 
 | Variables | 値 |
 | --- | --- |
+| `ISSUE_IMPLEMENTER_APP_CLIENT_ID` | GitHub App の Client ID（`Iv1.` 始まり。App 設定画面の General から取得） |
 | `AGENT_AWS_REGION` | Secrets Manager のリージョン |
 | `AGENT_AWS_AUDIENCE` | 任意の OIDC audience。未設定時は `sts.amazonaws.com`。 |
 | `AGENT_APM_APP_OWNER` | 任意の APM 所有者。未設定時は `hiroya232`。 |
@@ -235,7 +235,7 @@ AWS access key は保存しません。設定は各 non-archived repository に�
 
 ```bash
 while IFS= read -r repo; do
-  gh secret set ISSUE_IMPLEMENTER_APP_ID --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_ID"
+  gh variable set ISSUE_IMPLEMENTER_APP_CLIENT_ID --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_CLIENT_ID"
   gh secret set ISSUE_IMPLEMENTER_APP_PRIVATE_KEY --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_PRIVATE_KEY"
   gh secret set AGENT_AUTH_AWS_ROLE_ARN --repo "$repo" --body "$AGENT_AUTH_AWS_ROLE_ARN"
   gh secret set CODEX_AUTH_SECRET_NAME --repo "$repo" --body "$CODEX_AUTH_SECRET_NAME"

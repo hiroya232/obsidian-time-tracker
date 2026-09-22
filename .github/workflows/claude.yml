@@ -32,10 +32,10 @@ jobs:
       actions: read
     env:
       # secrets は if: 条件式では参照できないため、env 経由で判定する。
-      # 両方の secret が揃っていることを確認する。片方だけ設定されていると
+      # client-id・private-keyの両方が揃っていることを確認する。片方だけ設定されていると
       # create-github-app-token がもう一方の不足で失敗し、フォールバック
-      # (secret 無し時の従来動作) に到達できず job 全体が失敗してしまう。
-      HAS_APM_APP_SECRET: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID != '' && secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY != '' }}
+      # (未設定時の従来動作) に到達できず job 全体が失敗してしまう。
+      HAS_APM_APP_SECRET: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID != '' && secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -47,7 +47,7 @@ jobs:
         if: ${{ env.HAS_APM_APP_SECRET == 'true' }}
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
           # このテンプレートを別アカウントで利用しても、APM依存はhiroya232にある。
           # 意図的に別の非公開依存所有者を使うフォークだけ、ownerを上書きする。
