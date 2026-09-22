@@ -15,7 +15,7 @@
 - `claude` が作った PR は `ci` の `pull_request` を発火させる。  
   [.github/claude-mention.md](claude-mention.md) (63)  
 - `ci` は `agent-implement` とその実行スクリプトのテストハーネスでもある。  
-  [.github/agent-automation.md](agent-automation.md) (189)  
+  [.github/agent-automation.md](agent-automation.md) (199)  
 
 `claude` は対話的な軽量経路（30 分）、`agent-implement` は自律実装（240 分）という使い分け。  
 [.github/workflows/claude.yml](workflows/claude.yml) (24-26)  
@@ -26,8 +26,13 @@
 | --- | --- | --- |
 | `run-agent-checks.sh` | `ci.yml`、`agent-implement.sh` の checks フェーズ | lint・test・build と smoke test の入口 |
 | `print-oidc-claims.sh` | `agent-implement.yml` | OIDC JWT の非機密 claim だけを出力し IAM trust policy との照合に使う |
-| `agent-implement.sh` | `agent-implement.yml`（DevContainer 内） | 計画・実装・レビュー・gate 評価。成果物は `.agent-run/` |
-| `publish-agent-results.sh` | `agent-implement.yml`（runner 側） | commit・push・PR 作成/更新・コメント |
+| `codex-auth.sh` | `agent-implement.yml`（runner 側、サブコマンド `restore`/`install`/`read-updated`/`persist`） | Codex 認証情報の復元・DevContainer への投入・更新検証・Secrets Manager への書き戻し |
+| `prepare-issue-branch.sh` | `agent-implement.yml`（`implement` ジョブ、runner 側） | `agent/issue-<N>` ブランチの作成・rebase と Issue 本文の取得 |
+| `start-devcontainer.sh` | `agent-implement.yml`（`implement` ジョブ、runner 側） | `devcontainer up` の起動と `AGENT_CONTAINER_ID` の記録 |
+| `agent-implement.sh` | `agent-implement.yml`（`implement` ジョブ、DevContainer 内） | 計画・実装・レビュー・gate 評価。成果物は `.agent-run/` |
+| `commit-and-push.sh` | `agent-implement.yml`（`implement` ジョブ、runner 側） | ブランチ検証・生成ワークフロー検知・変更ファイル分類・commit・`force-with-lease` push。結果を job output `pushed` と `.agent-run/` で `publish` ジョブへ引き継ぐ |
+| `publish-agent-results.sh` | `agent-implement.yml`（`publish` ジョブ、runner 側） | push 結果と artifact を受けて PR 作成/更新・Draft/Ready 切り替え・ラベル管理・コメント投稿 |
+| `agent-publish-lib.sh` | `commit-and-push.sh`・`publish-agent-results.sh` が source | 両スクリプトが共有する gate 集計・PR タイトル生成・closing keyword 無効化などのヘルパー関数 |
 
 `ci.yml` が直接呼ぶ `run-agent-implement-smoke-as-trusted.sh` はリポジトリルートの `scripts/` にあり、`.github/scripts/` ではない。  
 
@@ -40,4 +45,4 @@
 プロンプトの読み込み方式（trusted SHA、`<untrusted-*>` タグ）は [.github/agent-automation.md](agent-automation.md) のセキュリティ設計節を参照。  
 
 `PULL_REQUEST_TEMPLATE.md` は `claude-pr-body.md` の `{{TEMPLATE}}` に埋め込まれ、人間の PR と同じ契約を共有する。  
-[.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (930-932)  
+[.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (932-934)  

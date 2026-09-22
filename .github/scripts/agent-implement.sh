@@ -64,6 +64,7 @@ PY
 
 on_error() {
   local status=$?
+  printf '::endgroup::\n' >&2
   if [[ -s "$run_dir/implementation.diff" ]]; then
     set +e
     printf -- '- %s failed (exit %s): 以降省略\n' "$phase" "$status" >>"$run_dir/skipped-phases.md"
@@ -113,6 +114,7 @@ trap on_error ERR
 begin_phase() {
   phase="$1"
   printf '%s %s\n' "$SECONDS" "$phase" >>"$run_dir/timeline.txt"
+  printf '::endgroup::\n::group::%s\n' "$phase"
 }
 
 record_skip() {

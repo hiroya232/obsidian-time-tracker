@@ -4,15 +4,11 @@ on:
   issues:
     types: [labeled]
 
-# checkoutだけはGITHUB_TOKENを使う。変更を伴うGitHub操作はすべて、以下で作成する
-# 短命のインストールトークンを使う。
+# GITHUB_TOKENは読み取りとOIDC要求のみに制限する。
+# 書き込みを伴うGitHub操作は各ジョブで短命のインストールトークンを発行して行う。
 permissions:
   contents: read
   id-token: write
-
-concurrency:
-  group: codex-auth-${{ github.repository }}
-  cancel-in-progress: false
 
 jobs:
   preflight:
@@ -22,7 +18,7 @@ jobs:
     outputs:
       proceed: ${{ steps.guard.outputs.proceed }}
     steps:
-      - name: Create GitHub App installation token for preflight
+      - name: preflight用のGitHub Appインストールトークンを発行
         id: preflight-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -34,7 +30,7 @@ jobs:
           permission-pull-requests: read
           permission-metadata: read
 
-      - name: Stop completed or duplicate issue runs
+      - name: 完了済み・重複するIssue実行を停止
         id: guard
         env:
           GH_TOKEN: ${{ steps.preflight-token.outputs.token }}
@@ -42,42 +38,51 @@ jobs:
           AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
         run: |
           set -uo pipefail
-          if ! issue_state="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq '.state')"; then
+
+          fail() {
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-              --body "@$AGENT_MENTION_USER ワークフローを停止しました。Issue の状態確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。${1}確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
             exit 0
-          fi
+          }
+
+          issue_state="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq '.state')" || fail "Issue の状態"
+
           if [[ "$issue_state" != "OPEN" ]]; then
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
+
           branch="agent/issue-$ISSUE_NUMBER"
-          if ! merged_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state merged --json number --jq '.[0].number // empty')"; then
+          merged_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state merged --json number --jq '.[0].number // empty')" || fail "既存 PR の"
+
+          if [[ -n "$merged_pr" ]]; then
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-              --body "@$AGENT_MENTION_USER ワークフローを停止しました。既存 PR の確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。\`$branch\` の PR #$merged_pr は既にマージ済みです。追加作業は新しい Issue を作成してください。"
+            gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label agent || true
             exit 0
           fi
-          if [[ -z "$merged_pr" ]]; then
-            echo "proceed=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "proceed=false" >>"$GITHUB_OUTPUT"
-          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body "@$AGENT_MENTION_USER ワークフローを停止しました。\`$branch\` の PR #$merged_pr は既にマージ済みです。追加作業は新しい Issue を作成してください。"
-          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label agent || true
+
+          echo "proceed=true" >>"$GITHUB_OUTPUT"
 
   implement:
     needs: preflight
     if: needs.preflight.outputs.proceed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    concurrency:
+      group: codex-auth
+      cancel-in-progress: false
     env:
       AGENT_OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
       AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
+    outputs:
+      pushed: ${{ steps.push-results.outputs.pushed }}
+      trusted_sha: ${{ steps.prepare-branch.outputs.trusted_default_sha }}
     steps:
-      - name: Create GitHub App installation token
+      # --- 環境準備: App token・checkout・AWS OIDC・DevContainer起動 ---
+      - name: GitHub Appインストールトークンを発行
         id: app-token
         # 固定コミットを参照し、checkout の有無やエージェントによる作業ツリーの変更から分離する。
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
@@ -91,30 +96,28 @@ jobs:
           permission-pull-requests: write
           permission-metadata: read
 
-      - name: Check out the default branch
+      - name: デフォルトブランチをチェックアウト
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Stage trusted scripts
-        run: |
-          cp .github/scripts/publish-agent-results.sh "$RUNNER_TEMP/publish-agent-results.sh"
-          cp .github/scripts/agent-implement.sh "$RUNNER_TEMP/agent-implement.sh"
+      - name: 信頼済みスクリプトを退避
+        run: cp .github/scripts/*.sh "$RUNNER_TEMP/"
 
-      - name: Show AWS OIDC trust claims
+      - name: AWS OIDCの信頼クレームを表示
         env:
           OIDC_AUDIENCE: ${{ env.AGENT_OIDC_AUDIENCE }}
         run: .github/scripts/print-oidc-claims.sh
 
-      - name: Install Dev Container CLI
+      - name: Dev Container CLIをインストール
         run: npm install --global @devcontainers/cli
 
-      - name: Allow unprivileged user namespaces
+      - name: 非特権ユーザー名前空間を許可
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Authenticate to AWS with OIDC
+      - name: OIDCでAWSへ認証
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AGENT_AUTH_AWS_ROLE_ARN }}
@@ -122,19 +125,13 @@ jobs:
           audience: ${{ env.AGENT_OIDC_AUDIENCE }}
           role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
-      - name: Restore Codex subscription credentials
+      - name: Codexサブスクリプション認証情報を復元
         id: restore-auth
         env:
           CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}
-        run: |
-          set -euo pipefail
-          umask 077
-          aws secretsmanager get-secret-value \
-            --secret-id "$CODEX_AUTH_SECRET_NAME" \
-            --query SecretString --output text >"$RUNNER_TEMP/codex-auth.json"
-          jq -e 'type == "object"' "$RUNNER_TEMP/codex-auth.json" >/dev/null
+        run: bash "$RUNNER_TEMP/codex-auth.sh" restore
 
-      - name: Create GitHub App token for DevContainer dependencies
+      - name: DevContainer依存関係用のGitHub Appトークンを発行
         id: apm-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -146,65 +143,33 @@ jobs:
           permission-contents: read
           permission-metadata: read
 
-      - name: Start the existing DevContainer
+      - name: 既存のDevContainerを起動
         env:
           # --remote-envはライフサイクルコマンドにだけ適用する。installation tokenを
           # コンテナの永続設定へ残さず、GH_TOKENではなくAPM専用の読み取り専用トークン変数を使う。
           GITHUB_APM_PAT: ${{ steps.apm-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$GITHUB_APM_PAT" ]]; then
-            echo "::error::GitHub App installation token is unavailable; refusing to start the DevContainer." >&2
-            exit 1
-          fi
-          devcontainer up --workspace-folder "$GITHUB_WORKSPACE" \
-            --remote-env "APM_GIT_PROTOCOL=https" \
-            --remote-env "GITHUB_APM_PAT=$GITHUB_APM_PAT" \
-            --remote-env "GIT_TERMINAL_PROMPT=0" | tee "$RUNNER_TEMP/devcontainer-up.json"
-          agent_container_id="$(tail -n 1 "$RUNNER_TEMP/devcontainer-up.json" | jq -er .containerId)"
-          printf 'AGENT_CONTAINER_ID=%s\n' "$agent_container_id" >>"$GITHUB_ENV"
+        run: bash "$RUNNER_TEMP/start-devcontainer.sh"
 
-      - name: Verify the commit skill landed in the DevContainer
+      - name: DevContainerにcommitスキルが配置されているか検証
         run: |
           devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
             sh -c 'test -s /workspace/.claude/skills/commit/SKILL.md && test -s /workspace/.claude/settings.json'
 
-      - name: Install Codex credentials in the DevContainer
+      - name: DevContainerへCodex認証情報をインストール
         id: install-codex-auth
-        run: |
-          devcontainer exec --workspace-folder "$GITHUB_WORKSPACE" \
-            sh -c 'set -eu; umask 077; mkdir -p "$HOME/.codex"; chmod 700 "$HOME/.codex"; cat >"$HOME/.codex/auth.json"; chmod 600 "$HOME/.codex/auth.json"' \
-            <"$RUNNER_TEMP/codex-auth.json"
+        run: bash "$RUNNER_TEMP/codex-auth.sh" install
 
-      - name: Prepare the idempotent issue branch
+      # --- 実装本体: Issueブランチ準備とエージェント実行 ---
+      - name: 冪等なIssueブランチを準備
+        id: prepare-branch
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          branch="agent/issue-$ISSUE_NUMBER"
-          default_branch="$DEFAULT_BRANCH"
-          gh auth setup-git
-          git config user.name "agent-implement[bot]"
-          git config user.email "agent-implement[bot]@users.noreply.github.com"
-          git restore --source=HEAD --staged --worktree -- .
-          git fetch origin "$default_branch"
-          trusted_default_sha="$(git rev-parse "origin/$default_branch")"
-          printf 'TRUSTED_DEFAULT_SHA=%s\n' "$trusted_default_sha" >>"$GITHUB_ENV"
-          if git fetch origin "$branch"; then
-            git checkout -B "$branch" "origin/$branch"
-            git rebase "$trusted_default_sha"
-          else
-            git checkout -B "$branch" "origin/$default_branch"
-          fi
-          git restore --source=HEAD --staged --worktree -- .
-          mkdir -p .agent-input
-          printf '.agent-input/\n.agent-run/\n' >>.git/info/exclude
-          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
-            --jq '"Title: " + .title + "\n\n" + (.body // "")' >.agent-input/issue.md
+        run: bash "$RUNNER_TEMP/prepare-issue-branch.sh"
 
-      - name: Plan, implement, and review
+      - name: 計画・実装・レビューを実行
+        id: run-agent
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -216,7 +181,30 @@ jobs:
             --remote-env TRUSTED_DEFAULT_SHA="$TRUSTED_DEFAULT_SHA" \
             bash -s <"$RUNNER_TEMP/agent-implement.sh"
 
-      - name: Upload agent diagnostics
+      - name: push用のGitHub Appインストールトークンを再発行
+        if: always()
+        id: push-token
+        # エージェント実行が長時間に及ぶと開始時点のトークン(1時間で失効)が使えなくなるため、直前に再発行する。
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: read
+          permission-metadata: read
+
+      - name: 実装結果をコミットしてpush
+        if: always()
+        id: push-results
+        env:
+          GH_TOKEN: ${{ steps.push-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AGENT_RESULT: ${{ steps.run-agent.outcome }}
+        run: bash "$RUNNER_TEMP/commit-and-push.sh"
+
+      - name: エージェントの診断情報をアップロード
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -226,59 +214,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Create GitHub App installation token for publishing
-        if: always()
-        continue-on-error: true
-        id: publisher-app-token
-        # workspace-write を許可した処理の後でも、作業ツリーの action 定義を実行しない。
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
-          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-          permission-metadata: read
-
-      - name: Publish results with the GitHub App
-        if: always()
-        env:
-          GH_TOKEN: ${{ steps.publisher-app-token.outputs.token || steps.app-token.outputs.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          AGENT_RESULT: ${{ job.status }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
-        run: bash "$RUNNER_TEMP/publish-agent-results.sh"
-
-      - name: Read updated Codex credentials
+      # --- 認証情報ローテーション: 更新されたCodex credentialsをSecrets Managerへ書き戻す ---
+      - name: 更新されたCodex認証情報を読み取り
         if: always() && steps.install-codex-auth.outcome == 'success'
         id: read-updated-auth
-        run: |
-          set -euo pipefail
-          umask 077
-          test -n "$AGENT_CONTAINER_ID"
-          test "$(docker inspect --format '{{.State.Running}}' "$AGENT_CONTAINER_ID")" = true
-          docker exec --user node "$AGENT_CONTAINER_ID" \
-            sh -c 'test -s /home/node/.codex/auth.json && cat /home/node/.codex/auth.json' \
-            >"$RUNNER_TEMP/codex-auth-updated.json"
-          jq -e 'type == "object"' "$RUNNER_TEMP/codex-auth-updated.json" >/dev/null
-          jq -en --slurpfile a "$RUNNER_TEMP/codex-auth.json" --slurpfile b "$RUNNER_TEMP/codex-auth-updated.json" '
-            def is_jwt: type == "string" and test("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$");
-            $a[0] as $a | $b[0] as $b
-            | ($a | del(.tokens, .last_refresh)) == ($b | del(.tokens, .last_refresh))
-            and ($a.tokens | keys) == ($b.tokens | keys)
-            and $a.tokens.account_id == $b.tokens.account_id
-            and ($b.tokens.access_token | is_jwt)
-            and ($b.tokens.id_token | is_jwt)
-            and ($b.tokens.refresh_token | type == "string" and length > 0)
-            and ($b.last_refresh | type == "string")' >/dev/null || {
-              echo '::error::Codex auth.json changed outside token rotation; not persisted' >&2
-              exit 1
-            }
+        run: bash "$RUNNER_TEMP/codex-auth.sh" read-updated
 
-      - name: Re-authenticate to AWS with OIDC before persisting Codex credentials
+      - name: Codex認証情報の永続化前にOIDCでAWSへ再認証
         if: always() && steps.read-updated-auth.outcome == 'success'
         id: refresh-aws
         uses: aws-actions/configure-aws-credentials@v4
@@ -288,11 +230,56 @@ jobs:
           audience: ${{ env.AGENT_OIDC_AUDIENCE }}
           role-session-name: ${{ env.AGENT_AWS_SESSION_NAME }}
 
-      - name: Persist updated Codex credentials
+      - name: 更新されたCodex認証情報を永続化
         if: always() && steps.read-updated-auth.outcome == 'success' && steps.refresh-aws.outcome == 'success'
         env:
           CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}
-        run: |
-          aws secretsmanager put-secret-value \
-            --secret-id "$CODEX_AUTH_SECRET_NAME" \
-            --secret-string "file://$RUNNER_TEMP/codex-auth-updated.json" >/dev/null
+        run: bash "$RUNNER_TEMP/codex-auth.sh" persist
+
+  publish:
+    needs: [preflight, implement]
+    if: always() && needs.preflight.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # OIDCでのAWS認証は行わないため、トップレベルの id-token: write は不要。
+    permissions:
+      contents: read
+    steps:
+      - name: 公開用のGitHub Appインストールトークンを発行
+        id: publisher-app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          # pushはimplementジョブ側で完了済みのため、contentsは読み取りで足りる。
+          permission-contents: read
+          permission-issues: write
+          permission-pull-requests: write
+          permission-metadata: read
+
+      - name: implement実行時点の信頼済みSHAをチェックアウト
+        uses: actions/checkout@v4
+        with:
+          # デフォルトブランチを再解決すると、implementジョブが参照した
+          # スクリプト・成果物の契約とずれる可能性があるため、同じSHAを固定で使う。
+          ref: ${{ needs.implement.outputs.trusted_sha || github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: エージェントの診断情報をダウンロード
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: agent-run-${{ github.run_id }}
+          path: .agent-run
+
+      - name: GitHub Appで結果を公開
+        env:
+          GH_TOKEN: ${{ steps.publisher-app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          AGENT_PUSHED: ${{ needs.implement.outputs.pushed }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
+        run: bash .github/scripts/publish-agent-results.sh

@@ -2,7 +2,7 @@
 # Issue自動実装パイプラインの verdict 判定と PR 本文整形を検証する。
 # モデル呼び出しは無く、無料・決定的。
 #
-# 使い方: AGENT_RUNNER_SOURCE=path AGENT_PUBLISH_SOURCE=path AGENT_WORKFLOW_SOURCE=path scripts/run-agent-implement-smoke.sh
+# 使い方: AGENT_RUNNER_SOURCE=path AGENT_PUBLISH_SOURCE=path AGENT_PUBLISH_LIB_SOURCE=path AGENT_COMMIT_PUSH_SOURCE=path AGENT_WORKFLOW_SOURCE=path scripts/run-agent-implement-smoke.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,6 +13,17 @@ cd "$EXECUTION_ROOT"
 agent_implement_source="${AGENT_RUNNER_SOURCE:-$REPO_ROOT/.github/scripts/agent-implement.sh}"
 publish_source="${AGENT_PUBLISH_SOURCE:-$REPO_ROOT/.github/scripts/publish-agent-results.sh}"
 workflow_source="${AGENT_WORKFLOW_SOURCE:-$REPO_ROOT/.github/workflows/agent-implement.yml}"
+
+# implement ジョブが $RUNNER_TEMP へ退避して実行する他のスクリプトも、
+# agent_implement_source と同じディレクトリから解決する。
+scripts_dir="$(dirname "$agent_implement_source")"
+codex_auth_source="$scripts_dir/codex-auth.sh"
+prepare_branch_source="$scripts_dir/prepare-issue-branch.sh"
+start_devcontainer_source="$scripts_dir/start-devcontainer.sh"
+# publish-agent-results.sh の共有ライブラリ・push側エントリポイントは、
+# publish_source と同じディレクトリから解決する。
+publish_lib_source="${AGENT_PUBLISH_LIB_SOURCE:-$(dirname "$publish_source")/agent-publish-lib.sh}"
+commit_push_source="${AGENT_COMMIT_PUSH_SOURCE:-$(dirname "$publish_source")/commit-and-push.sh}"
 
 PASS=0
 FAIL=0
@@ -1009,10 +1020,15 @@ assert_apm_token_not_repo_scoped "APM 用の read-only App token は特定リポ
 
 # 書き込み可能なtokenは、実行を開始したリポジトリだけに限定したままにする。
 # token action は固定コミットを直接参照し、checkout 前・workspace-write 後にも安全に実行する。
-app_token_blocks="$(sed -n '/id: app-token/,/^[[:space:]]*permission-metadata: read/p; /id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-app_token_action_count="$(grep -Fc 'uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1' <<<"$app_token_blocks")"
-app_token_repository_count="$(grep -Fc 'repositories: ${{ github.event.repository.name }}' <<<"$app_token_blocks")"
-if [[ "$app_token_action_count" -eq 2 && "$app_token_repository_count" -eq 2 ]]; then
+# app-token と publisher-app-token は with: をYAMLアンカーで共通化し得るため、
+# 行の隣接ではなくstep構造(id)から値を照合する。
+if yq -e '
+    [.jobs[].steps[]? | select(.id == "app-token" or .id == "publisher-app-token")] as $steps
+    | ($steps | length) == 2
+      and all($steps[];
+          .uses == "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
+          and .with.repositories == "${{ github.event.repository.name }}")
+  ' "$workflow_source" >/dev/null 2>&1; then
   pass "更新用 App token は実行元リポジトリに限定する"
 else
   fail "更新用 App token は実行元リポジトリに限定する"
@@ -1024,16 +1040,19 @@ else
   fail "APM App token は依存リポジトリの所有者を使う"
 fi
 
-if grep -Fq 'git rebase "$trusted_default_sha"' "$workflow_source"; then
+if grep -Fq 'git rebase "$trusted_default_sha"' "$prepare_branch_source"; then
   pass "既存の Issue ブランチを trusted default にrebaseする"
 else
   fail "既存の Issue ブランチを trusted default にrebaseする"
 fi
 
-if grep -A2 -F 'name: Create GitHub App installation token for publishing' "$workflow_source" | grep -Fq 'continue-on-error: true'; then
-  pass "publish token の一時失敗で成功結果を失わない"
+if yq -e '
+    ([.jobs.publish.steps[]? | select(.id == "publisher-app-token")] | length) == 1
+      and ([.jobs.implement.steps[]? | select(.id == "publisher-app-token")] | length) == 0
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publisher-app-tokenの発行はpublishジョブに属し、implementジョブの成功結果に影響しない"
 else
-  fail "publish token の一時失敗で成功結果を失わない"
+  fail "publisher-app-tokenの発行はpublishジョブに属し、implementジョブの成功結果に影響しない"
 fi
 
 if grep -Fq 'timeout-minutes: 240' "$workflow_source"; then
@@ -1043,21 +1062,21 @@ else
 fi
 
 preflight_token_block="$(sed -n '/id: preflight-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-publisher_token_block="$(sed -n '/id: publisher-app-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
+# workflows: write は5箇所のトークン発行のどこにも与えない。行の隣接ではなく
+# ファイル全体への不在を確認することで、切り出し・共通化後も同じ意味を保つ。
 if grep -Fq 'needs: preflight' "$workflow_source" &&
    grep -Fq "if: needs.preflight.outputs.proceed == 'true'" "$workflow_source" &&
    grep -Eq 'gh issue view.*--json state' "$workflow_source" &&
    grep -Fq -- '--state merged' "$workflow_source" &&
    [[ "$preflight_token_block" == *'permission-issues: write'* &&
       "$preflight_token_block" == *'permission-pull-requests: read'* ]] &&
-   [[ "$publisher_token_block" != *'permission-workflows: write'* ]] &&
-   [[ "$app_token_blocks" != *'permission-workflows: write'* ]]; then
+   ! grep -Fq 'permission-workflows' "$workflow_source"; then
   pass "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
 else
   fail "生成された workflow を公開しないため App token に workflow 書き込み権限を与えない"
 fi
 
-publish_workflow_guard_definition="$(sed -n '/^reject_generated_workflows() {$/,/^}$/p' "$publish_source")"
+publish_workflow_guard_definition="$(sed -n '/^reject_generated_workflows() {$/,/^}$/p' "$commit_push_source")"
 if [[ "$publish_workflow_guard_definition" == *'git diff --name-only "$TRUSTED_DEFAULT_SHA" -- .github/workflows'* &&
       "$publish_workflow_guard_definition" == *'git ls-files --others --exclude-standard -- .github/workflows'* &&
       "$publish_workflow_guard_definition" == *'No commit or push was performed.'* ]] &&
@@ -1068,7 +1087,7 @@ if [[ "$publish_workflow_guard_definition" == *'git diff --name-only "$TRUSTED_D
      /^git -c core\.hooksPath=\/dev\/null push / { push_line = NR }
      END { exit !(reset_line && guard_line && add_line && push_line &&
                   reset_line < guard_line && guard_line < add_line && add_line < push_line) }
-   ' "$publish_source"; then
+   ' "$commit_push_source"; then
   pass "生成された workflow は stage・push 前に検出して公開を停止する"
 else
   fail "生成された workflow は stage・push 前に検出して公開を停止する"
@@ -1101,7 +1120,8 @@ if [[ -n "$publish_workflow_guard_definition" ]]; then
         local definition="$1" trusted_default_sha="$2"
         run_dir=.agent-run
         TRUSTED_DEFAULT_SHA="$trusted_default_sha"
-        comment_artifact() { :; }
+        GITHUB_OUTPUT="$(mktemp)"
+        record_push_state() { :; }
         eval "$definition"
         reject_generated_workflows
       }
@@ -1126,12 +1146,6 @@ if [[ -n "$publish_workflow_guard_definition" ]]; then
   else
     fail "workflow 公開停止検証用の fixture リポジトリを作成できない"
   fi
-fi
-
-if grep -A3 -F 'gh auth setup-git' "$workflow_source" | grep -Fq 'git config user.name "agent-implement[bot]"'; then
-  pass "rebase 前に Git identity を設定する"
-else
-  fail "rebase 前に Git identity を設定する"
 fi
 
 render_prompt_definition="$(sed -n '/^render_prompt() {$/,/^}$/p' "$agent_implement_source")"
@@ -1196,18 +1210,18 @@ else
   fail "Codex subscription 認証用に GitHub OIDC を有効にする"
 fi
 
-if grep -Fq 'aws secretsmanager get-secret-value' "$workflow_source" && \
-  grep -Fq 'aws secretsmanager put-secret-value' "$workflow_source" && \
-  grep -Fq 'del(.tokens, .last_refresh)' "$workflow_source" && \
-  grep -Fq 'Codex auth.json changed outside token rotation; not persisted' "$workflow_source"; then
+if grep -Fq 'aws secretsmanager get-secret-value' "$codex_auth_source" && \
+  grep -Fq 'aws secretsmanager put-secret-value' "$codex_auth_source" && \
+  grep -Fq 'del(.tokens, .last_refresh)' "$codex_auth_source" && \
+  grep -Fq 'Codex auth.json changed outside token rotation; not persisted' "$codex_auth_source"; then
   pass "Codex subscription auth.json を検証して Secrets Manager から復元・更新する"
 else
   fail "Codex subscription auth.json を検証して Secrets Manager から復元・更新する"
 fi
 
 if grep -Fq 'kernel.apparmor_restrict_unprivileged_userns=0' "$workflow_source" && \
-   grep -Fq 'AGENT_CONTAINER_ID' "$workflow_source" && \
-   grep -Fq 'docker exec --user node "$AGENT_CONTAINER_ID"' "$workflow_source"; then
+   grep -Fq 'AGENT_CONTAINER_ID' "$start_devcontainer_source" && \
+   grep -Fq 'docker exec --user node "$AGENT_CONTAINER_ID"' "$codex_auth_source"; then
   pass "workflow は user namespace を許可し固定コンテナ ID から credential を読む"
 else
   fail "workflow は user namespace を許可し固定コンテナ ID から credential を読む"
@@ -1278,16 +1292,116 @@ else
 fi
 
 if ! grep -Fq 'CODEX_API_KEY' "$workflow_source" && \
-  ! grep -Fq 'CODEX_API_KEY' "$agent_implement_source"; then
+  ! grep -Fq 'CODEX_API_KEY' "$agent_implement_source" && \
+  ! grep -Fq 'CODEX_API_KEY' "$codex_auth_source"; then
   pass "CODEX_API_KEY を使わない"
 else
   fail "CODEX_API_KEY を使わない"
 fi
 
-source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
+# implement ジョブが .github/scripts/ 配下を直接参照するのは、checkout直後の
+# staging(cp)と print-oidc-claims.sh の2箇所だけであること。資格情報を扱う
+# スクリプトを、エージェントが書き換え得る作業ツリーから実行しない不変条件を守る。
+if yq -e '
+    [.jobs.implement.steps[].run // "" | select(test("\\.github/scripts/"))] as $runs
+    | ($runs | sort) == ([
+        "cp .github/scripts/*.sh \"$RUNNER_TEMP/\"",
+        ".github/scripts/print-oidc-claims.sh"
+      ] | sort)
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
+else
+  fail "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
+fi
+
+if yq -e '
+    (.jobs.publish.needs | sort) == (["preflight", "implement"] | sort)
+    and (.jobs.publish.if | test("needs\\.preflight\\.outputs\\.proceed"))
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publishジョブはpreflightのproceed判定を継承し、スキップ時に誤発火しない"
+else
+  fail "publishジョブはpreflightのproceed判定を継承し、スキップ時に誤発火しない"
+fi
+
+if yq -e '
+    [.jobs.publish.steps[] | select((.uses // "") | test("actions/checkout"))] as $checkouts
+    | ($checkouts | length) == 1
+      and ($checkouts[0].with.ref == "${{ needs.implement.outputs.trusted_sha || github.event.repository.default_branch }}")
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publishジョブはデフォルトブランチだけをcheckoutし、エージェントが書き換えたブランチを実行しない"
+else
+  fail "publishジョブはデフォルトブランチだけをcheckoutし、エージェントが書き換えたブランチを実行しない"
+fi
+
+if yq -e '
+    .jobs.implement.outputs.trusted_sha == "${{ steps.prepare-branch.outputs.trusted_default_sha }}"
+      and (.jobs.implement.steps[] | select(.id == "prepare-branch") | (.run // "") | test("prepare-issue-branch\\.sh"))
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publishジョブはimplementジョブが解決したtrusted SHAを再利用し、default_branchを再解決しない"
+else
+  fail "publishジョブはimplementジョブが解決したtrusted SHAを再利用し、default_branchを再解決しない"
+fi
+
+publish_job_yaml="$(yq '.jobs.publish' "$workflow_source")"
+if [[ -n "$publish_job_yaml" &&
+      "$publish_job_yaml" != *'AGENT_AUTH_AWS_ROLE_ARN'* &&
+      "$publish_job_yaml" != *'CODEX_AUTH_SECRET_NAME'* &&
+      "$publish_job_yaml" != *'CLAUDE_CODE_OAUTH_TOKEN'* &&
+      "$publish_job_yaml" != *'id-token'* ]]; then
+  pass "publishジョブはAWS/Codex/Claudeの機密情報やid-token権限を必要としない"
+else
+  fail "publishジョブはAWS/Codex/Claudeの機密情報やid-token権限を必要としない"
+fi
+
+if yq -e '
+    .jobs.implement.concurrency.group == "codex-auth"
+      and (.jobs.publish | has("concurrency") | not)
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "concurrencyはimplementジョブのみに適用し、publishジョブを直列化しない"
+else
+  fail "concurrencyはimplementジョブのみに適用し、publishジョブを直列化しない"
+fi
+
+if yq -e '
+    [.jobs.implement.steps[] | select(.id == "push-token")] as $steps
+    | ($steps | length) == 1
+      and ($steps[0].if == "always()")
+      and ($steps[0].with.repositories == "${{ github.event.repository.name }}")
+      and ($steps[0].with."permission-contents" == "write")
+      and (.jobs.implement.steps[] | select(.id == "push-results") | .env.GH_TOKEN == "${{ steps.push-token.outputs.token }}")
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "pushはエージェント実行後に再発行した短命トークンを使い、ジョブ開始時トークンの失効を避ける"
+else
+  fail "pushはエージェント実行後に再発行した短命トークンを使い、ジョブ開始時トークンの失効を避ける"
+fi
+
+implement_step_order="$(yq '.jobs.implement.steps[] | (.id // .name)' "$workflow_source")"
+push_step_index="$(printf '%s\n' "$implement_step_order" | grep -n '^"push-results"$' | head -1 | cut -d: -f1)"
+upload_step_index="$(printf '%s\n' "$implement_step_order" | grep -nF 'エージェントの診断情報をアップロード' | head -1 | cut -d: -f1)"
+if [[ -n "$push_step_index" && -n "$upload_step_index" && "$push_step_index" -lt "$upload_step_index" ]]; then
+  pass "pushステップは診断情報アップロードより前に実行し、artifactにpush結果を含める"
+else
+  fail "pushステップは診断情報アップロードより前に実行し、artifactにpush結果を含める"
+fi
+
+if yq -e '.jobs.implement.outputs.pushed | test("steps\\.push-results\\.outputs\\.pushed")' "$workflow_source" >/dev/null 2>&1 &&
+   grep -Fq 'AGENT_PUSHED: ${{ needs.implement.outputs.pushed }}' "$workflow_source"; then
+  pass "implementのpushed出力とpublish側のAGENT_PUSHED参照が対応する"
+else
+  fail "implementのpushed出力とpublish側のAGENT_PUSHED参照が対応する"
+fi
+
+if grep -Fq 'source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-publish-lib.sh"' "$publish_source" &&
+   grep -Fq 'source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-publish-lib.sh"' "$commit_push_source"; then
+  pass "push/publish両エントリポイントは共有ライブラリを自身の位置基準で読み込む"
+else
+  fail "push/publish両エントリポイントは共有ライブラリを自身の位置基準で読み込む"
+fi
+
+source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^publish_lib_source=/p;/^commit_push_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
 resolve_sources() (
   eval "$source_assignments"
-  printf '%s\n' "$agent_implement_source" "$publish_source" "$workflow_source"
+  printf '%s\n' "$agent_implement_source" "$publish_source" "$publish_lib_source" "$commit_push_source" "$workflow_source"
 )
 
 override_sources="$tmpdir/c"
@@ -1295,13 +1409,15 @@ default_sources="$tmpdir/t"
 if [[ "$(REPO_ROOT="$default_sources" \
   AGENT_RUNNER_SOURCE="$override_sources/runner.sh" \
   AGENT_PUBLISH_SOURCE="$override_sources/publish.sh" \
+  AGENT_PUBLISH_LIB_SOURCE="$override_sources/publish-lib.sh" \
+  AGENT_COMMIT_PUSH_SOURCE="$override_sources/commit-push.sh" \
   AGENT_WORKFLOW_SOURCE="$override_sources/wf.yml" \
-  resolve_sources)" == "$(printf '%s\n' "$override_sources/runner.sh" "$override_sources/publish.sh" "$override_sources/wf.yml")" &&
-      "$(AGENT_RUNNER_SOURCE= AGENT_PUBLISH_SOURCE= AGENT_WORKFLOW_SOURCE= \
-        REPO_ROOT="$default_sources" resolve_sources)" == "$(printf '%s\n' "$default_sources/.github/scripts/agent-implement.sh" "$default_sources/.github/scripts/publish-agent-results.sh" "$default_sources/.github/workflows/agent-implement.yml")" ]]; then
-  pass "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
+  resolve_sources)" == "$(printf '%s\n' "$override_sources/runner.sh" "$override_sources/publish.sh" "$override_sources/publish-lib.sh" "$override_sources/commit-push.sh" "$override_sources/wf.yml")" &&
+      "$(AGENT_RUNNER_SOURCE= AGENT_PUBLISH_SOURCE= AGENT_PUBLISH_LIB_SOURCE= AGENT_COMMIT_PUSH_SOURCE= AGENT_WORKFLOW_SOURCE= \
+        REPO_ROOT="$default_sources" resolve_sources)" == "$(printf '%s\n' "$default_sources/.github/scripts/agent-implement.sh" "$default_sources/.github/scripts/publish-agent-results.sh" "$default_sources/.github/scripts/agent-publish-lib.sh" "$default_sources/.github/scripts/commit-and-push.sh" "$default_sources/.github/workflows/agent-implement.yml")" ]]; then
+  pass "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_PUBLISH_LIB_SOURCE / AGENT_COMMIT_PUSH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
 else
-  fail "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
+  fail "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_PUBLISH_LIB_SOURCE / AGENT_COMMIT_PUSH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
 fi
 
 if awk '
@@ -1312,7 +1428,7 @@ if awk '
   /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { trusted_default = NR }
   END { exit !(failure_branch && failure_exit && stopped_branch && stopped_exit && trusted_default &&
                failure_branch < failure_exit && failure_exit < stopped_branch && stopped_branch < stopped_exit && stopped_exit < trusted_default) }
-' "$publish_source"; then
+' "$commit_push_source"; then
   pass "失敗・no-op 結果はTRUSTED_DEFAULT_SHAなしでも停止コメントへ到達する"
 else
   fail "失敗・no-op 結果はTRUSTED_DEFAULT_SHAなしでも停止コメントへ到達する"
@@ -1320,8 +1436,8 @@ fi
 
 extract_failure_comment_branch() {
   awk '
-    /^if \[\[ "\$AGENT_RESULT" != success \]\] \&\& ! have_implementation_diff; then$/ { in_failure_branch = 1 }
-    in_failure_branch && /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { exit }
+    /^if \[\[ "\$AGENT_PUSHED" != true \]\] && ! have_implementation_diff; then$/ { in_failure_branch = 1 }
+    in_failure_branch && /^fi$/ { exit }
     in_failure_branch { print }
   ' "$1"
 }
@@ -1341,7 +1457,7 @@ fi
 
 failure_branch_fixture="$tmpdir/failure-comment-branch-fixture"
 printf '%s\n' \
-  'if [[ "$AGENT_RESULT" != success ]] && ! have_implementation_diff; then' \
+  'if [[ "$AGENT_PUSHED" != true ]] && ! have_implementation_diff; then' \
   '  if [[ ! -s "$run_dir/failure.md" ]]; then' \
   '    printf "diagnostic\\n" >"$run_dir/failure.md"' \
   '  fi' \
@@ -1349,23 +1465,23 @@ printf '%s\n' \
   '  exit 0' \
   'fi' \
   '' \
-  ': "${TRUSTED_DEFAULT_SHA:?}"' >"$failure_branch_fixture"
+  'unrelated_trailing_line' >"$failure_branch_fixture"
 if [[ "$(extract_failure_comment_branch "$failure_branch_fixture")" == *'agent-run-123'* ]]; then
   pass "失敗分岐抽出は内側のfi後にある旧artifact案内を検出する"
 else
   fail "失敗分岐抽出は内側のfi後にある旧artifact案内を検出する"
 fi
 
-if grep -Fq 'sensitive_files=' "$publish_source" &&
-   grep -Fq 'git diff --cached --name-only "$TRUSTED_DEFAULT_SHA"' "$publish_source" &&
-   grep -Fq 'package.json' "$publish_source" &&
-   grep -Fq 'test_files=' "$publish_source" &&
-   grep -Fq 'deleted_tests=' "$publish_source" &&
-   grep -Fq -- '--diff-filter=D' "$publish_source" &&
-   grep -Fq "'.github/**'" "$publish_source" &&
-   grep -Fq "'scripts/**'" "$publish_source" &&
-   grep -Fq "'test/**'" "$publish_source" &&
-   grep -Fq "'tests/**'" "$publish_source"; then
+if grep -Fq 'sensitive_files=' "$commit_push_source" &&
+   grep -Fq 'git diff --cached --name-only "$TRUSTED_DEFAULT_SHA"' "$commit_push_source" &&
+   grep -Fq 'package.json' "$commit_push_source" &&
+   grep -Fq 'test_files=' "$commit_push_source" &&
+   grep -Fq 'deleted_tests=' "$commit_push_source" &&
+   grep -Fq -- '--diff-filter=D' "$commit_push_source" &&
+   grep -Fq "'.github/**'" "$commit_push_source" &&
+   grep -Fq "'scripts/**'" "$commit_push_source" &&
+   grep -Fq "'test/**'" "$commit_push_source" &&
+   grep -Fq "'tests/**'" "$commit_push_source"; then
   pass "publisher は設定・自動化、テスト、削除テストの3一覧を作る"
 else
   fail "publisher は設定・自動化、テスト、削除テストの3一覧を作る"
@@ -1494,6 +1610,11 @@ publish_function_definitions=""
 publish_functions_complete=true
 for function_name in "${publish_function_names[@]}"; do
   function_definition="$(sed -n "/^${function_name}() {$/,/^}$/p" "$publish_source")"
+  if [[ -z "$function_definition" ]]; then
+    # commit-and-push.sh / publish-agent-results.sh の共有ヘルパーは
+    # agent-publish-lib.sh に定義されているため、そちらも探す。
+    function_definition="$(sed -n "/^${function_name}() {$/,/^}$/p" "$publish_lib_source")"
+  fi
   if [[ -z "$function_definition" ]]; then
     publish_functions_complete=false
   else
@@ -1838,7 +1959,9 @@ run_publisher_fixture() {
   export RUNNER_TEMP="$publisher_fixture/temp" SMOKE_PUBLISH_SCENARIO="$publish_scenario"
   export SMOKE_PUBLISH_LOG="$publisher_fixture/calls" AGENT_RESULT=failure
   export TRUSTED_DEFAULT_SHA="$publisher_fixture_base"
+  export GITHUB_OUTPUT="$publisher_fixture/temp/github-output"
   mkdir -p "$RUNNER_TEMP" .agent-run .git/info
+  : >"$GITHUB_OUTPUT"
   printf '.agent-run/\ntemp/\ncalls\n' >>.git/info/exclude
   # aidd-template 自身では post-create.sh が APM 展開物を .git/info/exclude
   # で無視させる。無視済みの追跡済みファイルの変更・未追跡ファイルが publisher
@@ -1882,11 +2005,18 @@ run_publisher_fixture() {
     case "$1 $2" in
       'api '*) printf 'Fixture issue\n' ;;
       'pr list')
-        case "$SMOKE_PUBLISH_SCENARIO" in
-          existing|existing-unsupported|permission|label-error) printf '42\tOPEN\tfalse\n' ;;
-          existing-draft-labeled|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body) printf '42\tOPEN\ttrue\n' ;;
-          merged) printf '42\tMERGED\tfalse\n' ;;
-        esac ;;
+        if [[ " $* " == *' --state merged '* ]]; then
+          # commit-and-push.sh のpush前マージ済みガード。既存PR一覧とは別クエリ。
+          case "$SMOKE_PUBLISH_SCENARIO" in
+            merged) printf '42\n' ;;
+          esac
+        else
+          case "$SMOKE_PUBLISH_SCENARIO" in
+            existing|existing-unsupported|permission|label-error) printf '42\tOPEN\tfalse\n' ;;
+            existing-draft-labeled|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body) printf '42\tOPEN\ttrue\n' ;;
+            merged|merged-after-push) printf '42\tMERGED\tfalse\n' ;;
+          esac
+        fi ;;
       'pr create'|'pr ready')
         if [[ " $* " == *' --draft '* || " $* " == *' --undo '* ]]; then
           case "$SMOKE_PUBLISH_SCENARIO" in
@@ -1905,12 +2035,19 @@ run_publisher_fixture() {
   }
   git() {
     if [[ " $* " == *' push '* ]]; then
+      if [[ "$SMOKE_PUBLISH_SCENARIO" == push-failure ]]; then
+        return 1
+      fi
       printf 'git push\n' >>"$SMOKE_PUBLISH_LOG"
       return 0
     fi
     command git "$@"
   }
   export -f gh git
+  # ワークフロー側は両ステップとも if: always() のため、pushが失敗しても
+  # publish側は必ず実行される。
+  bash "$commit_push_source"
+  export AGENT_PUSHED="$(awk -F= '$1 == "pushed" { v = $2 } END { print v }' "$GITHUB_OUTPUT")"
   bash "$publish_source"
 }
 
@@ -1924,7 +2061,7 @@ assert_publisher_excludes_apm_changes() {
     ! fixture_git -C "$publisher_fixture" ls-tree -r HEAD --name-only | grep -Fxq '.claude/local.json'
 }
 
-for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff merged permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
+for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff merged merged-after-push push-failure permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
   publisher_fixture="$tmpdir/publisher-$publish_scenario"
   init_fixture_repo "$publisher_fixture"
   fixture_git -C "$publisher_fixture" checkout -qb agent/issue-4242
@@ -1942,6 +2079,19 @@ for publish_scenario in new existing unsupported existing-unsupported success su
       [[ "$publish_status" == 0 ]] &&
         grep -q '^issue comment ' "$publisher_fixture/calls" &&
         ! grep -Eq '^(git push|pr create|pr comment)' "$publisher_fixture/calls" || publish_ok=false ;;
+    push-failure)
+      # commit-and-push.sh 側の git push 失敗が push_error() 経由で
+      # pushed=false を記録し、publish側がAGENT_PUSHEDを見て通知することを確認する。
+      [[ "$publish_status" != 0 ]] &&
+        grep -q '^issue comment ' "$publisher_fixture/calls" &&
+        ! grep -Eq '^(git push|pr create|pr comment)' "$publisher_fixture/calls" || publish_ok=false ;;
+    merged-after-push)
+      # push後・publish前にPRがマージされた場合、publish側の後発チェックが
+      # PR操作を行わず通知だけで止まることを確認する。
+      [[ "$publish_status" == 0 ]] &&
+        grep -Fxq 'git push' "$publisher_fixture/calls" &&
+        grep -q '^issue comment ' "$publisher_fixture/calls" &&
+        ! grep -Eq '^(pr create|pr comment)' "$publisher_fixture/calls" || publish_ok=false ;;
     permission|label-error)
       [[ "$publish_status" != 0 ]] &&
         grep -q '^pr comment 42 ' "$publisher_fixture/calls" &&

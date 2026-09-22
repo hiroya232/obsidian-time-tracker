@@ -4,20 +4,17 @@ set -Eeuo pipefail
 : "${ISSUE_NUMBER:?}"
 : "${GITHUB_REPOSITORY:?}"
 : "${GH_TOKEN:?}"
-: "${AGENT_RESULT:?}"
+: "${AGENT_PUSHED:?}"
 : "${DEFAULT_BRANCH:?}"
 : "${AGENT_MENTION_USER:?}"
 : "${GITHUB_RUN_ID:?}"
 
-run_dir=.agent-run
-branch="agent/issue-$ISSUE_NUMBER"
-github_server_url="${GITHUB_SERVER_URL:-https://github.com}"
-phase="initialization"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-publish-lib.sh"
+
 pr_number=""
 pr_url=""
-run_url="$github_server_url/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
-on_error() {
+publish_error() {
   local status=$?
   # The parent shell reports command-substitution failures once.
   if (( BASH_SUBSHELL > 0 )); then
@@ -41,40 +38,9 @@ on_error() {
   exit "$status"
 }
 
-trap on_error ERR
+trap publish_error ERR
 
-comment_artifact() {
-  local description="$1" file="$2"
-  [[ -s "$file" ]] || return 0
-  {
-    printf '@%s %s\n\n' "$AGENT_MENTION_USER" "$description"
-    utf8_head "$file" 60000
-  } >"$RUNNER_TEMP/agent-comment.md"
-  if ! gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-comment.md"; then
-    printf 'Warning: failed to post the issue comment.\n' >&2
-  fi
-  return 0
-}
-
-utf8_head() {
-  local file="$1" limit="$2"
-  python3 - "$file" "$limit" <<'PY'
-from pathlib import Path
-import sys
-
-path, limit = sys.argv[1], int(sys.argv[2])
-with Path(path).open("rb") as source:
-    data = source.read(limit)
-    truncated = source.read(1) != b""
-if truncated:
-    data = data[:limit].decode("utf-8", errors="ignore").encode("utf-8")
-sys.stdout.buffer.write(data)
-PY
-}
-
-have_implementation_diff() { [[ -s "$run_dir/implementation.diff" ]]; }
-
-if [[ "$AGENT_RESULT" != success ]] && ! have_implementation_diff; then
+if [[ "$AGENT_PUSHED" != true ]] && ! have_implementation_diff; then
   phase="reporting workflow failure"
   if [[ ! -s "$run_dir/failure.md" ]]; then
     mkdir -p "$run_dir"
@@ -94,106 +60,8 @@ if [[ -s "$run_dir/stopped.md" ]]; then
   exit 0
 fi
 
-: "${TRUSTED_DEFAULT_SHA:?}"
-
 # A completed runner summary takes precedence over failures in later workflow steps.
-agent_failed=true
-if [[ -s "$run_dir/gate-summary.txt" ]]; then
-  IFS= read -r gate_summary_header <"$run_dir/gate-summary.txt" || true
-  if [[ "$gate_summary_header" == gate_failed=false ]]; then
-    agent_failed=false
-  fi
-fi
-
-gate_line() {
-  local source="$run_dir/gate-summary.txt"
-  [[ -s "$source" ]] || source="$run_dir/gate-results.tsv"
-  [[ -s "$source" ]] || return 0
-  awk -F'\t' -v name="$1" '$1 == name { line=$2 "\t" substr($3,1,120) "\t" substr($4,1,1200) } END { if (line != "") print line }' "$source"
-}
-
-render_gate_failure_reasons() {
-  local gate line status detail reason any=false
-  for gate in checks claude-review codex-review; do
-    line="$(gate_line "$gate")"
-    [[ -n "$line" ]] || continue
-    IFS=$'\t' read -r status detail reason <<<"$line"
-    [[ "$status" == fail ]] || continue
-    printf -- '- %s: %s (%s)\n' "$gate" "${reason:-unknown}" "$detail"
-    any=true
-  done
-  if [[ "$any" == false ]]; then
-    printf -- '- unknown: runner gate summary is missing, invalid, or incomplete.\n'
-  fi
-}
-
-sanitize_closing_references() {
-  python3 -c '
-import re
-import sys
-
-reference = re.compile(
-    r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(\s*:?\s*)"
-    r"((?:(?:[\w.-]+/[\w.-]+)?#\d+)|GH-\d+|https://github\.com/[^\s/]+/(?:issues|pull)/\d+)"
-)
-parts = re.split(r"(`[^`\n]*`)", sys.stdin.read())
-for index in range(0, len(parts), 2):
-    parts[index] = reference.sub(
-        lambda match: match.group(1) + match.group(2) + "`" + match.group(3) + "`",
-        parts[index],
-    )
-sys.stdout.write("".join(parts))
-'
-}
-
-gate_failure_trailer_marker='<!-- agent-implement:gate-failure-trailer -->'
-
-strip_gate_failure_trailer() {
-  python3 -c '
-import re
-import sys
-
-marker = sys.argv[1]
-text = sys.stdin.read()
-
-# The old publisher had no marker; constrain its compatibility match to the
-# exact gate lines and Actions log URL shape that it generated.
-failure_line = r"- (?:checks|claude-review|codex-review): [^\n]* \([^\n]*\)\n"
-ordered_failure_lines = (
-    rf"(?={failure_line})"
-    rf"(?:- checks: [^\n]* \([^\n]*\)\n)?"
-    rf"(?:- claude-review: [^\n]* \([^\n]*\)\n)?"
-    rf"(?:- codex-review: [^\n]* \([^\n]*\)\n)?"
-)
-unknown_line = re.escape(
-    "- unknown: runner gate summary is missing, invalid, or incomplete.\n"
-)
-legacy_body = (
-    rf"失敗理由:\n(?:{ordered_failure_lines}|{unknown_line})"
-    r"\nログ: https?://[^\s]+/actions/runs/[0-9]+\n*"
-)
-
-marker_line = "\n" + marker + "\n"
-marker_index = text.rfind(marker_line)
-if marker_index >= 0:
-    trailer = text[marker_index:]
-    if re.fullmatch(rf"\n{re.escape(marker)}\n{legacy_body}", trailer):
-        text = text[:marker_index]
-elif marker not in text:
-    legacy_match = re.search(rf"\n{legacy_body}\Z", text)
-    if legacy_match:
-        text = text[:legacy_match.start()]
-sys.stdout.write(text)
-' "$gate_failure_trailer_marker"
-}
-
-render_gate_failure_trailer() {
-  {
-    printf '\n%s\n失敗理由:\n' "$gate_failure_trailer_marker"
-    render_gate_failure_reasons
-    printf '\nログ: %s\n' "$run_url"
-  } | sanitize_closing_references
-}
+compute_agent_failed
 
 render_gate_results_section() {
   local gate line status detail reason
@@ -260,11 +128,18 @@ manage_needs_attention_label() {
 }
 
 
-actual_branch="$(git branch --show-current)"
-phase="branch validation"
-if [[ "$actual_branch" != "$branch" ]]; then
-  printf 'Expected branch `%s`, but checked out `%s`; refusing to commit.\n' "$branch" "${actual_branch:-DETACHED HEAD}" >&2
-  false
+phase="checking push output"
+if [[ "$AGENT_PUSHED" != true ]]; then
+  phase="reporting push failure"
+  if [[ ! -s "$run_dir/push-failure.md" ]]; then
+    mkdir -p "$run_dir"
+    printf 'The implementation branch could not be pushed. Inspect the GitHub Actions job.\n' >"$run_dir/push-failure.md"
+  fi
+  {
+    printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+  } >>"$run_dir/push-failure.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/push-failure.md"
+  exit 1
 fi
 
 existing_pr=""
@@ -275,13 +150,12 @@ pr_list_line="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state 
 if [[ -n "$pr_list_line" ]]; then
   IFS=$'\t' read -r existing_pr pr_state pr_is_draft <<<"$pr_list_line"
 fi
-if [[ -n "$existing_pr" ]]; then
-  if [[ "$pr_state" == MERGED ]]; then
-    mkdir -p "$run_dir"
-    printf 'A pull request for `%s` is already merged; no commit or push was performed.\n' "$branch" >"$run_dir/failure.md"
-    comment_artifact "ワークフローを停止しました。" "$run_dir/failure.md"
-    exit 0
-  fi
+if [[ -n "$existing_pr" && "$pr_state" == MERGED ]]; then
+  phase="reporting merge race"
+  mkdir -p "$run_dir"
+  printf '`%s` の実装はpush済みですが、公開前にPR #%s がマージされたため、これ以上の公開は行いません。\n' "$branch" "$existing_pr" >"$run_dir/failure.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/failure.md"
+  exit 0
 fi
 
 pr_body_limit=60000
@@ -424,39 +298,6 @@ notes = limit_text(sanitize(notes).strip() + "\n", notes_limit) if notes else ""
 Path(body_path).write_text(body, encoding="utf-8")
 Path(notes_path).write_text(notes, encoding="utf-8")
 PY
-}
-
-commit_type_from_head() {
-  local default_sha="$1" subject pattern
-  if [[ "$(git rev-parse HEAD)" == "$default_sha" ]]; then
-    printf 'feat\n'
-    return 0
-  fi
-  subject="$(git log -1 --format=%s)"
-  pattern='^([a-z]+)(\([^()]+\))?!?: '
-  if [[ "$subject" =~ $pattern ]]; then
-    printf '%s\n' "${BASH_REMATCH[1]}"
-  else
-    printf 'feat\n'
-  fi
-}
-
-format_pr_title() {
-  local type="$1" title="$2" number="$3"
-  title="${title//$'\r'/}"
-  title="${title//$'\n'/ }"
-  printf '%s: %s (#%s)\n' "$type" "$title" "$number"
-}
-
-render_pr_title() {
-  local output_file="$1" issue_title type
-  type="$(commit_type_from_head "$TRUSTED_DEFAULT_SHA")"
-  if issue_title="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .title)"; then
-    format_pr_title "$type" "$issue_title" "$ISSUE_NUMBER" >"$output_file"
-  else
-    printf 'Warning: failed to retrieve the issue title; using the fallback PR title.\n' >&2
-    format_pr_title "$type" "implement issue #$ISSUE_NUMBER" "$ISSUE_NUMBER" >"$output_file"
-  fi
 }
 
 render_review_comment() {
@@ -630,95 +471,14 @@ render_pr_body() {
   rm -f -- "$raw_file" "$truncated_file" "$footer_file"
 }
 
-phase="rendering pull request title"
-render_pr_title "$RUNNER_TEMP/agent-pr-title.txt"
-pr_title="$(<"$RUNNER_TEMP/agent-pr-title.txt")"
+phase="reading pull request title"
+pr_title="$(<"$run_dir/pr-title.txt")"
 phase="rendering pull request body"
 render_pr_body "$RUNNER_TEMP/agent-pr.md" "$RUNNER_TEMP/agent-pr-notes.md"
 
-reject_generated_workflows() {
-  local workflow_paths workflow_path
-  workflow_paths="$(
-    {
-      git diff --name-only "$TRUSTED_DEFAULT_SHA" -- .github/workflows
-      git ls-files --others --exclude-standard -- .github/workflows
-    } | LC_ALL=C sort -u
-  )"
-  [[ -z "$workflow_paths" ]] && return 0
-
-  mkdir -p "$run_dir"
-  {
-    printf 'Generated changes include GitHub Actions workflow files that are not published automatically:\n\n'
-    while IFS= read -r workflow_path; do
-      printf -- '- `%s`\n' "$workflow_path"
-    done <<<"$workflow_paths"
-    printf '\nNo commit or push was performed. Submit workflow changes through a manually reviewed pull request.\n'
-  } >"$run_dir/stopped.md"
-  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
-  exit 0
-}
-
-phase="preparing branch changes"
-git config user.name "agent-implement[bot]"
-git config user.email "agent-implement[bot]@users.noreply.github.com"
-phase="configuring Git authentication"
-gh auth setup-git
-git reset --quiet -- .
-phase="checking generated workflows"
-reject_generated_workflows
-# .agent-run と .agent-input は workflow が .git/info/exclude で無視させる。
-# 無視済みディレクトリを除外 pathspec で名指しすると Git が
-# 「ignored by .gitignore」として exit 1 を返すため、pathspec 除外は使わず index から外す。
-# APM デプロイ成果物 (.claude/ 等) は consumer では追跡対象、aidd-template 自身では
-# post-create.sh が .git/info/exclude で無視させる。どちらでも自動実装の diff には含めない。
-git add -A
-git reset --quiet -- .agent-run .agent-input
-git reset --quiet -- .claude .codex .agents .mcp.json \
-  .github/agents .github/instructions .github/prompts .github/hooks .github/skills
-phase="collecting changed file categories"
-sensitive_files="$RUNNER_TEMP/agent-sensitive-files.txt"
-test_files="$RUNNER_TEMP/agent-test-files.txt"
-deleted_tests="$RUNNER_TEMP/agent-deleted-tests.txt"
-git diff --cached --name-only "$TRUSTED_DEFAULT_SHA" -- \
-  package.json package-lock.json npm-shrinkwrap.json .npmrc apm.yml apm.lock.yaml \
-  '.devcontainer/**' '.github/**' 'scripts/**' '.eslintrc*' 'eslint.config.*' '.prettierrc*' \
-  'jest.config.*' 'vitest.config.*' 'tsconfig*.json' 'biome.json*' '.dockerignore' 'Dockerfile*' \
-  '.claude/**' '.codex/**' '.agents/**' '.mcp.json' >"$sensitive_files" || true
-git diff --cached --name-only "$TRUSTED_DEFAULT_SHA" -- \
-  'test/**' 'tests/**' '**/__tests__/**' '*.test.*' '*.spec.*' '**/*.test.*' '**/*.spec.*' >"$test_files" || true
-git diff --cached --name-only --diff-filter=D "$TRUSTED_DEFAULT_SHA" -- \
-  'test/**' 'tests/**' '**/__tests__/**' '*.test.*' '*.spec.*' '**/*.test.*' '**/*.spec.*' >"$deleted_tests" || true
-if git diff --cached --quiet; then
-  phase="creating fallback commit"
-  if [[ "$(git rev-parse HEAD)" != "$TRUSTED_DEFAULT_SHA" ]]; then
-    git log -1 --format=%B >"$RUNNER_TEMP/agent-existing-commit-message.txt"
-    strip_gate_failure_trailer \
-      <"$RUNNER_TEMP/agent-existing-commit-message.txt" \
-      >"$RUNNER_TEMP/agent-commit-message.txt"
-    if [[ "$agent_failed" == true ]]; then
-      render_gate_failure_trailer >>"$RUNNER_TEMP/agent-commit-message.txt"
-    fi
-    if ! cmp -s "$RUNNER_TEMP/agent-existing-commit-message.txt" "$RUNNER_TEMP/agent-commit-message.txt"; then
-      phase="normalizing gate result in existing commit message"
-      git -c core.hooksPath=/dev/null commit --amend --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
-    else
-      printf 'No new changes to commit; the existing commit message already reflects the gate result.\n'
-    fi
-  else
-    printf 'No new changes to commit; updating the existing branch without an empty commit.\n'
-  fi
-else
-  phase="creating implementation commit"
-  {
-    printf '%s\n' "$pr_title"
-    if [[ "$agent_failed" == true ]]; then
-      render_gate_failure_trailer
-    fi
-  } >"$RUNNER_TEMP/agent-commit-message.txt"
-  git -c core.hooksPath=/dev/null commit --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
-fi
-phase="pushing implementation branch"
-git -c core.hooksPath=/dev/null push --no-verify --force-with-lease --set-upstream origin "HEAD:$branch"
+sensitive_files="$run_dir/changed-sensitive.txt"
+test_files="$run_dir/changed-tests.txt"
+deleted_tests="$run_dir/deleted-tests.txt"
 
 if [[ -n "$existing_pr" ]]; then
   phase="updating pull request"
