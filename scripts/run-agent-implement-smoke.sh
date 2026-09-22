@@ -2,7 +2,7 @@
 # Issue自動実装パイプラインの verdict 判定と PR 本文整形を検証する。
 # モデル呼び出しは無く、無料・決定的。
 #
-# 使い方: AGENT_RUNNER_SOURCE=path AGENT_PUBLISH_SOURCE=path AGENT_WORKFLOW_SOURCE=path scripts/run-agent-implement-smoke.sh
+# 使い方: AGENT_RUNNER_SOURCE=path AGENT_PUBLISH_SOURCE=path AGENT_PUBLISH_LIB_SOURCE=path AGENT_WORKFLOW_SOURCE=path scripts/run-agent-implement-smoke.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,6 +20,8 @@ scripts_dir="$(dirname "$agent_implement_source")"
 codex_auth_source="$scripts_dir/codex-auth.sh"
 prepare_branch_source="$scripts_dir/prepare-issue-branch.sh"
 start_devcontainer_source="$scripts_dir/start-devcontainer.sh"
+# publish-agent-results.sh の共有ライブラリは、publish_source と同じディレクトリから解決する。
+publish_lib_source="${AGENT_PUBLISH_LIB_SOURCE:-$(dirname "$publish_source")/agent-publish-lib.sh}"
 
 PASS=0
 FAIL=0
@@ -1310,10 +1312,10 @@ else
   fail "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
 fi
 
-source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
+source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^publish_lib_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
 resolve_sources() (
   eval "$source_assignments"
-  printf '%s\n' "$agent_implement_source" "$publish_source" "$workflow_source"
+  printf '%s\n' "$agent_implement_source" "$publish_source" "$publish_lib_source" "$workflow_source"
 )
 
 override_sources="$tmpdir/c"
@@ -1321,13 +1323,14 @@ default_sources="$tmpdir/t"
 if [[ "$(REPO_ROOT="$default_sources" \
   AGENT_RUNNER_SOURCE="$override_sources/runner.sh" \
   AGENT_PUBLISH_SOURCE="$override_sources/publish.sh" \
+  AGENT_PUBLISH_LIB_SOURCE="$override_sources/publish-lib.sh" \
   AGENT_WORKFLOW_SOURCE="$override_sources/wf.yml" \
-  resolve_sources)" == "$(printf '%s\n' "$override_sources/runner.sh" "$override_sources/publish.sh" "$override_sources/wf.yml")" &&
-      "$(AGENT_RUNNER_SOURCE= AGENT_PUBLISH_SOURCE= AGENT_WORKFLOW_SOURCE= \
-        REPO_ROOT="$default_sources" resolve_sources)" == "$(printf '%s\n' "$default_sources/.github/scripts/agent-implement.sh" "$default_sources/.github/scripts/publish-agent-results.sh" "$default_sources/.github/workflows/agent-implement.yml")" ]]; then
-  pass "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
+  resolve_sources)" == "$(printf '%s\n' "$override_sources/runner.sh" "$override_sources/publish.sh" "$override_sources/publish-lib.sh" "$override_sources/wf.yml")" &&
+      "$(AGENT_RUNNER_SOURCE= AGENT_PUBLISH_SOURCE= AGENT_PUBLISH_LIB_SOURCE= AGENT_WORKFLOW_SOURCE= \
+        REPO_ROOT="$default_sources" resolve_sources)" == "$(printf '%s\n' "$default_sources/.github/scripts/agent-implement.sh" "$default_sources/.github/scripts/publish-agent-results.sh" "$default_sources/.github/scripts/agent-publish-lib.sh" "$default_sources/.github/workflows/agent-implement.yml")" ]]; then
+  pass "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_PUBLISH_LIB_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
 else
-  fail "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
+  fail "smoke test は AGENT_RUNNER_SOURCE / AGENT_PUBLISH_SOURCE / AGENT_PUBLISH_LIB_SOURCE / AGENT_WORKFLOW_SOURCE で検査対象を差し替えられる"
 fi
 
 if awk '
@@ -1520,6 +1523,11 @@ publish_function_definitions=""
 publish_functions_complete=true
 for function_name in "${publish_function_names[@]}"; do
   function_definition="$(sed -n "/^${function_name}() {$/,/^}$/p" "$publish_source")"
+  if [[ -z "$function_definition" ]]; then
+    # commit-and-push.sh / publish-agent-results.sh の共有ヘルパーは
+    # agent-publish-lib.sh に定義されているため、そちらも探す。
+    function_definition="$(sed -n "/^${function_name}() {$/,/^}$/p" "$publish_lib_source")"
+  fi
   if [[ -z "$function_definition" ]]; then
     publish_functions_complete=false
   else

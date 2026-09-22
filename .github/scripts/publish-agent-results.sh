@@ -9,15 +9,12 @@ set -Eeuo pipefail
 : "${AGENT_MENTION_USER:?}"
 : "${GITHUB_RUN_ID:?}"
 
-run_dir=.agent-run
-branch="agent/issue-$ISSUE_NUMBER"
-github_server_url="${GITHUB_SERVER_URL:-https://github.com}"
-phase="initialization"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-publish-lib.sh"
+
 pr_number=""
 pr_url=""
-run_url="$github_server_url/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
-on_error() {
+publish_error() {
   local status=$?
   # The parent shell reports command-substitution failures once.
   if (( BASH_SUBSHELL > 0 )); then
@@ -41,38 +38,7 @@ on_error() {
   exit "$status"
 }
 
-trap on_error ERR
-
-comment_artifact() {
-  local description="$1" file="$2"
-  [[ -s "$file" ]] || return 0
-  {
-    printf '@%s %s\n\n' "$AGENT_MENTION_USER" "$description"
-    utf8_head "$file" 60000
-  } >"$RUNNER_TEMP/agent-comment.md"
-  if ! gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/agent-comment.md"; then
-    printf 'Warning: failed to post the issue comment.\n' >&2
-  fi
-  return 0
-}
-
-utf8_head() {
-  local file="$1" limit="$2"
-  python3 - "$file" "$limit" <<'PY'
-from pathlib import Path
-import sys
-
-path, limit = sys.argv[1], int(sys.argv[2])
-with Path(path).open("rb") as source:
-    data = source.read(limit)
-    truncated = source.read(1) != b""
-if truncated:
-    data = data[:limit].decode("utf-8", errors="ignore").encode("utf-8")
-sys.stdout.buffer.write(data)
-PY
-}
-
-have_implementation_diff() { [[ -s "$run_dir/implementation.diff" ]]; }
+trap publish_error ERR
 
 if [[ "$AGENT_RESULT" != success ]] && ! have_implementation_diff; then
   phase="reporting workflow failure"
@@ -97,103 +63,7 @@ fi
 : "${TRUSTED_DEFAULT_SHA:?}"
 
 # A completed runner summary takes precedence over failures in later workflow steps.
-agent_failed=true
-if [[ -s "$run_dir/gate-summary.txt" ]]; then
-  IFS= read -r gate_summary_header <"$run_dir/gate-summary.txt" || true
-  if [[ "$gate_summary_header" == gate_failed=false ]]; then
-    agent_failed=false
-  fi
-fi
-
-gate_line() {
-  local source="$run_dir/gate-summary.txt"
-  [[ -s "$source" ]] || source="$run_dir/gate-results.tsv"
-  [[ -s "$source" ]] || return 0
-  awk -F'\t' -v name="$1" '$1 == name { line=$2 "\t" substr($3,1,120) "\t" substr($4,1,1200) } END { if (line != "") print line }' "$source"
-}
-
-render_gate_failure_reasons() {
-  local gate line status detail reason any=false
-  for gate in checks claude-review codex-review; do
-    line="$(gate_line "$gate")"
-    [[ -n "$line" ]] || continue
-    IFS=$'\t' read -r status detail reason <<<"$line"
-    [[ "$status" == fail ]] || continue
-    printf -- '- %s: %s (%s)\n' "$gate" "${reason:-unknown}" "$detail"
-    any=true
-  done
-  if [[ "$any" == false ]]; then
-    printf -- '- unknown: runner gate summary is missing, invalid, or incomplete.\n'
-  fi
-}
-
-sanitize_closing_references() {
-  python3 -c '
-import re
-import sys
-
-reference = re.compile(
-    r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(\s*:?\s*)"
-    r"((?:(?:[\w.-]+/[\w.-]+)?#\d+)|GH-\d+|https://github\.com/[^\s/]+/(?:issues|pull)/\d+)"
-)
-parts = re.split(r"(`[^`\n]*`)", sys.stdin.read())
-for index in range(0, len(parts), 2):
-    parts[index] = reference.sub(
-        lambda match: match.group(1) + match.group(2) + "`" + match.group(3) + "`",
-        parts[index],
-    )
-sys.stdout.write("".join(parts))
-'
-}
-
-gate_failure_trailer_marker='<!-- agent-implement:gate-failure-trailer -->'
-
-strip_gate_failure_trailer() {
-  python3 -c '
-import re
-import sys
-
-marker = sys.argv[1]
-text = sys.stdin.read()
-
-# The old publisher had no marker; constrain its compatibility match to the
-# exact gate lines and Actions log URL shape that it generated.
-failure_line = r"- (?:checks|claude-review|codex-review): [^\n]* \([^\n]*\)\n"
-ordered_failure_lines = (
-    rf"(?={failure_line})"
-    rf"(?:- checks: [^\n]* \([^\n]*\)\n)?"
-    rf"(?:- claude-review: [^\n]* \([^\n]*\)\n)?"
-    rf"(?:- codex-review: [^\n]* \([^\n]*\)\n)?"
-)
-unknown_line = re.escape(
-    "- unknown: runner gate summary is missing, invalid, or incomplete.\n"
-)
-legacy_body = (
-    rf"失敗理由:\n(?:{ordered_failure_lines}|{unknown_line})"
-    r"\nログ: https?://[^\s]+/actions/runs/[0-9]+\n*"
-)
-
-marker_line = "\n" + marker + "\n"
-marker_index = text.rfind(marker_line)
-if marker_index >= 0:
-    trailer = text[marker_index:]
-    if re.fullmatch(rf"\n{re.escape(marker)}\n{legacy_body}", trailer):
-        text = text[:marker_index]
-elif marker not in text:
-    legacy_match = re.search(rf"\n{legacy_body}\Z", text)
-    if legacy_match:
-        text = text[:legacy_match.start()]
-sys.stdout.write(text)
-' "$gate_failure_trailer_marker"
-}
-
-render_gate_failure_trailer() {
-  {
-    printf '\n%s\n失敗理由:\n' "$gate_failure_trailer_marker"
-    render_gate_failure_reasons
-    printf '\nログ: %s\n' "$run_url"
-  } | sanitize_closing_references
-}
+compute_agent_failed
 
 render_gate_results_section() {
   local gate line status detail reason
@@ -424,39 +294,6 @@ notes = limit_text(sanitize(notes).strip() + "\n", notes_limit) if notes else ""
 Path(body_path).write_text(body, encoding="utf-8")
 Path(notes_path).write_text(notes, encoding="utf-8")
 PY
-}
-
-commit_type_from_head() {
-  local default_sha="$1" subject pattern
-  if [[ "$(git rev-parse HEAD)" == "$default_sha" ]]; then
-    printf 'feat\n'
-    return 0
-  fi
-  subject="$(git log -1 --format=%s)"
-  pattern='^([a-z]+)(\([^()]+\))?!?: '
-  if [[ "$subject" =~ $pattern ]]; then
-    printf '%s\n' "${BASH_REMATCH[1]}"
-  else
-    printf 'feat\n'
-  fi
-}
-
-format_pr_title() {
-  local type="$1" title="$2" number="$3"
-  title="${title//$'\r'/}"
-  title="${title//$'\n'/ }"
-  printf '%s: %s (#%s)\n' "$type" "$title" "$number"
-}
-
-render_pr_title() {
-  local output_file="$1" issue_title type
-  type="$(commit_type_from_head "$TRUSTED_DEFAULT_SHA")"
-  if issue_title="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .title)"; then
-    format_pr_title "$type" "$issue_title" "$ISSUE_NUMBER" >"$output_file"
-  else
-    printf 'Warning: failed to retrieve the issue title; using the fallback PR title.\n' >&2
-    format_pr_title "$type" "implement issue #$ISSUE_NUMBER" "$ISSUE_NUMBER" >"$output_file"
-  fi
 }
 
 render_review_comment() {
