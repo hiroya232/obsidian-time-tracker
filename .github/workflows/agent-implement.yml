@@ -260,7 +260,7 @@ jobs:
           permission-metadata: read
 
       - name: implement実行時点の信頼済みSHAをチェックアウト
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # デフォルトブランチを再解決すると、implementジョブが参照した
           # スクリプト・成果物の契約とずれる可能性があるため、同じSHAを固定で使う。
@@ -270,7 +270,7 @@ jobs:
 
       - name: エージェントの診断情報をダウンロード
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: agent-run-${{ github.run_id }}
           path: .agent-run
