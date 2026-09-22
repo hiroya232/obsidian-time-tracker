@@ -140,21 +140,6 @@ render_gate_failure_trailer() {
   } | sanitize_closing_references
 }
 
-commit_type_from_head() {
-  local default_sha="$1" subject pattern
-  if [[ "$(git rev-parse HEAD)" == "$default_sha" ]]; then
-    printf 'feat\n'
-    return 0
-  fi
-  subject="$(git log -1 --format=%s)"
-  pattern='^([a-z]+)(\([^()]+\))?!?: '
-  if [[ "$subject" =~ $pattern ]]; then
-    printf '%s\n' "${BASH_REMATCH[1]}"
-  else
-    printf 'feat\n'
-  fi
-}
-
 format_pr_title() {
   local type="$1" title="$2" number="$3"
   title="${title//$'\r'/}"
@@ -162,13 +147,22 @@ format_pr_title() {
   printf '%s: %s (#%s)\n' "$type" "$title" "$number"
 }
 
+# エージェントがcommitスキルで単一コミットとしてコミット済みなら、そのコミット件名は
+# 既にcreate-pr スキルと同じ絵文字付きConventional Commits形式になっているため、
+# そのままPRタイトルとして使う。既存の agent/issue-N ブランチが再実行でrebaseされ
+# TRUSTED_DEFAULT_SHA からのコミットが複数積み重なっている場合、直近のコミット件名は
+# ブランチ全体(=PR全体)を代表しないため、コミットがまだ無い異常系と同様Issueタイトル
+# から組み立てたフォールバックへ回す。
 render_pr_title() {
-  local output_file="$1" issue_title type
-  type="$(commit_type_from_head "$TRUSTED_DEFAULT_SHA")"
+  local output_file="$1" issue_title
+  if [[ "$(git rev-list --count "$TRUSTED_DEFAULT_SHA..HEAD")" == 1 ]]; then
+    git log -1 --format=%s >"$output_file"
+    return 0
+  fi
   if issue_title="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .title)"; then
-    format_pr_title "$type" "$issue_title" "$ISSUE_NUMBER" >"$output_file"
+    format_pr_title "feat" "$issue_title" "$ISSUE_NUMBER" >"$output_file"
   else
     printf 'Warning: failed to retrieve the issue title; using the fallback PR title.\n' >&2
-    format_pr_title "$type" "implement issue #$ISSUE_NUMBER" "$ISSUE_NUMBER" >"$output_file"
+    format_pr_title "feat" "implement issue #$ISSUE_NUMBER" "$ISSUE_NUMBER" >"$output_file"
   fi
 }

@@ -10,6 +10,11 @@ permissions:
   contents: read
   id-token: write
 
+# 個人リポジトリ運用前提の固定値。オーナー変更時は要更新。
+# repositoriesは複数リポジトリでの再利用を想定し、意図的に github.event.repository.name のまま動的にしている。
+env:
+  AGENT_OWNER: hiroya232
+
 jobs:
   preflight:
     if: github.event.label.name == 'agent'
@@ -24,7 +29,7 @@ jobs:
         with:
           client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          owner: ${{ env.AGENT_OWNER }}
           repositories: ${{ github.event.repository.name }}
           permission-issues: write
           permission-pull-requests: read
@@ -35,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.preflight-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
+          AGENT_MENTION_USER: ${{ env.AGENT_OWNER }}
         run: |
           set -uo pipefail
 
@@ -75,7 +80,7 @@ jobs:
       group: codex-auth
       cancel-in-progress: false
     env:
-      AGENT_OIDC_AUDIENCE: ${{ vars.AGENT_AWS_AUDIENCE || 'sts.amazonaws.com' }}
+      AGENT_OIDC_AUDIENCE: sts.amazonaws.com
       AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
     outputs:
       pushed: ${{ steps.push-results.outputs.pushed }}
@@ -89,7 +94,7 @@ jobs:
         with:
           client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          owner: ${{ env.AGENT_OWNER }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-issues: write
@@ -105,11 +110,6 @@ jobs:
 
       - name: 信頼済みスクリプトを退避
         run: cp .github/scripts/*.sh "$RUNNER_TEMP/"
-
-      - name: AWS OIDCの信頼クレームを表示
-        env:
-          OIDC_AUDIENCE: ${{ env.AGENT_OIDC_AUDIENCE }}
-        run: .github/scripts/print-oidc-claims.sh
 
       - name: Dev Container CLIをインストール
         run: npm install --global @devcontainers/cli
@@ -131,15 +131,13 @@ jobs:
           CODEX_AUTH_SECRET_NAME: ${{ secrets.CODEX_AUTH_SECRET_NAME }}
         run: bash "$RUNNER_TEMP/codex-auth.sh" restore
 
-      - name: DevContainer依存関係用のGitHub Appトークンを発行
+      - name: APM用のGitHub Appトークンを発行
         id: apm-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          # このテンプレートを別アカウントで利用しても、APM依存はhiroya232にある。
-          # 意図的に別の非公開依存所有者を使うフォークだけ、ownerを上書きする。
-          owner: ${{ vars.AGENT_APM_APP_OWNER || 'hiroya232' }}
+          owner: ${{ env.AGENT_OWNER }}
           permission-contents: read
           permission-metadata: read
 
@@ -189,7 +187,7 @@ jobs:
         with:
           client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          owner: ${{ env.AGENT_OWNER }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-issues: read
@@ -252,7 +250,7 @@ jobs:
         with:
           client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
+          owner: ${{ env.AGENT_OWNER }}
           repositories: ${{ github.event.repository.name }}
           # pushはimplementジョブ側で完了済みのため、contentsは読み取りで足りる。
           permission-contents: read
@@ -282,5 +280,5 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           AGENT_PUSHED: ${{ needs.implement.outputs.pushed }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
+          AGENT_MENTION_USER: ${{ env.AGENT_OWNER }}
         run: bash .github/scripts/publish-agent-results.sh

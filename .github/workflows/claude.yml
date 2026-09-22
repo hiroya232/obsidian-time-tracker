@@ -49,9 +49,7 @@ jobs:
         with:
           client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
           private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
-          # このテンプレートを別アカウントで利用しても、APM依存はhiroya232にある。
-          # 意図的に別の非公開依存所有者を使うフォークだけ、ownerを上書きする。
-          owner: ${{ vars.AGENT_APM_APP_OWNER || 'hiroya232' }}
+          owner: hiroya232
           permission-contents: read
           permission-metadata: read
 

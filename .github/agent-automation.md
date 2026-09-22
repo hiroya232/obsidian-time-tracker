@@ -2,11 +2,11 @@
 
 ## 概要  
 
-Issue に `agent` ラベルを付けると workflow が起動します。DevContainer 内で Claude と Codex が計画、実装、レビュー、チェックを行い、`agent/issue-<N>` の PR を作成または更新します。マージは自動化しません。固定ブランチ名と既存 PR の検索により再実行は冪等です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (3-5, 19, 56-67, 163-169) [.github/scripts/prepare-issue-branch.sh](scripts/prepare-issue-branch.sh) [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (52-66) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (147-159, 483-511)  
+Issue に `agent` ラベルを付けると workflow が起動します。DevContainer 内で Claude と Codex が計画、実装、レビュー、チェックを行い、`agent/issue-<N>` の PR を作成または更新します。マージは自動化しません。固定ブランチ名と既存 PR の検索により再実行は冪等です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (3-5, 19, 56-67, 156-162) [.github/scripts/prepare-issue-branch.sh](scripts/prepare-issue-branch.sh) [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (52-66) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (147-159, 483-511)  
 
 ## 全体フロー  
 
-run は次の 6 フェーズで構成されます。フェーズ名は下の図の枠名と各節の見出しに対応します。`implement` ジョブが完了してから `publish` ジョブが動くため、「Codex 認証情報の書き戻し」は「結果の公開」より先に実行されます。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (13-285)  
+run は次の 6 フェーズで構成されます。フェーズ名は下の図の枠名と各節の見出しに対応します。`implement` ジョブが完了してから `publish` ジョブが動くため、「Codex 認証情報の書き戻し」は「結果の公開」より先に実行されます。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (13-279)  
 
 | フェーズ | ジョブ | ステップ | 内容 |
 | --- | --- | --- | --- |
@@ -81,8 +81,8 @@ flowchart TD
 | `publish` | 15 分 | `implement` の push 結果と artifact を受け取り、PR を作成または更新する。 |
 
 `implement` の実行環境の準備では、token 作成、checkout、trusted scripts の staging、OIDC、Codex 認証復元、DevContainer 起動、ブランチ準備の順に実行します。  
-OIDC claim 表示、Dev Container CLI の導入、user namespace の有効化も DevContainer 起動前に行います。  
-Codex 認証復元・DevContainer 起動・ブランチ準備の本体は、それぞれ [`codex-auth.sh`](scripts/codex-auth.sh)・[`start-devcontainer.sh`](scripts/start-devcontainer.sh)・[`prepare-issue-branch.sh`](scripts/prepare-issue-branch.sh) に切り出されています。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (83-169)  
+Dev Container CLI の導入、user namespace の有効化も DevContainer 起動前に行います。  
+Codex 認証復元・DevContainer 起動・ブランチ準備の本体は、それぞれ [`codex-auth.sh`](scripts/codex-auth.sh)・[`start-devcontainer.sh`](scripts/start-devcontainer.sh)・[`prepare-issue-branch.sh`](scripts/prepare-issue-branch.sh) に切り出されています。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (83-162)  
 
 | token | ジョブ | 権限 | 用途 |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ Codex 認証復元・DevContainer 起動・ブランチ準備の本体は、そ�
 
 `workflows: write` は与えません。  
 token 作成に使う action はすべて固定 SHA を参照します。  
-`app-token`・`push-token`・`publisher-app-token` はジョブや発行タイミングが異なり必要権限も異なるため、YAML アンカーは共有せずそれぞれ独立した `with:` を定義しています。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (21-31, 85-97, 184-197, 249-261)  
+`app-token`・`push-token`・`publisher-app-token` はジョブや発行タイミングが異なり必要権限も異なるため、YAML アンカーは共有せずそれぞれ独立した `with:` を定義しています。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (21-31, 85-97, 177-190, 242-254)  
 
 ## AI 実装フェーズの詳細  
 
@@ -155,7 +155,7 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 8. checks 結果・省略フェーズ・レビュー結果・テストファイル変更・設定ファイル変更をまとめた PR コメントを投稿する。`agent_failed` のときは Draft／通常 PR のどちらで公開したかと失敗理由を先頭に追記する。Issue にはコメントしない。  
 9. `agent_failed` のときは publisher 自体も非 0 終了する（PR は公開済みのまま）。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (43-61, 64, 131-159, 474-511, 520-552, 555-556)  
 
-PR タイトルは `<type>: <Issue タイトル> (#N)` で、`commit-and-push.sh` が生成して `pr-title.txt` に書きます。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも実行結果と `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_pr_title`, 165-174) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`compose_agent_body`, 165-302; `render_pr_body`, 436-472)  
+PR タイトルは `commit-and-push.sh` が生成して `pr-title.txt` に書きます。エージェントが `commit` スキルで単一コミットとしてコミット済み（`TRUSTED_DEFAULT_SHA..HEAD` が1コミットのみ）なら、そのコミット件名（`create-pr` スキルと同じ絵文字付き Conventional Commits 形式）をそのまま使います。コミットがまだ無い異常系や、既存の `agent/issue-N` ブランチが再実行で rebase され複数コミットが積まれている場合は、直近のコミット件名がブランチ全体を代表しないため `feat: <Issue タイトル> (#N)` 形式のフォールバックへ回します。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも実行結果と `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_pr_title`, 156-168) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`compose_agent_body`, 165-302; `render_pr_body`, 436-472)  
 
 gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出力・`FAIL` 判定）は `gate-results.tsv` から決定的に通知します。PR 本文の `## 実行結果` に全 gate の結果を、PR コメントの「失敗理由」に `fail` の gate と理由を出力します。レビューのスキップ、省略フェーズ、テスト・設定ファイルの変更は PR コメントの `@AGENT_MENTION_USER 要確認項目` にまとめます。成功時は Issue にコメントしません。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_gate_failure_reasons`, 60-73) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_gate_results_section`, 66-86; `render_review_comment`, 303-434; 534-548)  
 
@@ -184,13 +184,13 @@ gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出�
 1. **trusted SHA 方式**  
    プロンプト、チェック用スクリプト、PR テンプレートは `git show <TRUSTED_DEFAULT_SHA>:` から読みます。  
    `implement` ジョブは checkout 直後に `.github/scripts/*.sh`（`agent-publish-lib.sh`・`commit-and-push.sh` を含む）を `$RUNNER_TEMP` へ退避し、それ以降の runner 側 step はこの退避版だけを実行します。エージェントが作業ツリー上のスクリプトを書き換えても、退避済みコピーには影響しません。  
-   `publish` ジョブは `implement` ジョブが解決した trusted SHA だけを checkout してエージェントのブランチを一切扱わないため、退避を行わず checkout 済みの `publish-agent-results.sh` をそのまま実行します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 177-209; 844, 912) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (106, 262-269, 278-285)  
+   `publish` ジョブは `implement` ジョブが解決した trusted SHA だけを checkout してエージェントのブランチを一切扱わないため、退避を行わず checkout 済みの `publish-agent-results.sh` をそのまま実行します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 177-209; 844, 912) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (106, 255-262, 271-278)  
 
 2. **Codex permission profile と sandbox preflight**  
    `ci-review` は `:read-only`、`ci-implement` は `:workspace` を継承し、`auth.json`、`.env`、IPC、app-server socket を deny して network を無効化します。`~/.codex` 全体を deny しないのは Codex が `packages` から自己再実行するためです。両プロファイルを実装前に probe します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`codex_permission_args`, 220-234; `probe_codex_sandbox`, 249-299)  
 
 3. **トークン分離**  
-   Claude token は開始時に unset し、Claude subprocess にだけ渡します。Claude は Codex 資格情報を読めず、commit は `core.hooksPath=/dev/null` で hook を無効化します。DevContainer に渡るのは APM の読み取り専用 token だけで、書き込み token は runner の GitHub 操作に使います。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (4-7, 211-218, 817-825) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (146-150, 163-169, 218-237)  
+   Claude token は開始時に unset し、Claude subprocess にだけ渡します。Claude は Codex 資格情報を読めず、commit は `core.hooksPath=/dev/null` で hook を無効化します。DevContainer に渡るのは APM の読み取り専用 token だけで、書き込み token は runner の GitHub 操作に使います。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (4-7, 211-218, 817-825) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (139-143, 156-162, 211-230)  
 
 4. **untrusted 入力**  
    プロンプトは Issue、計画、レビュー結果を信頼できない入力として扱います。`<untrusted-*>` を使うテンプレートでは、入力中の閉じタグをエスケープします。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`render_prompt`, 177-209)  
@@ -213,7 +213,7 @@ trusted driver は `git archive HEAD` のコピーから起動し、`AGENT_RUNNE
 
 ### GitHub 設定  
 
-`agent` ラベルを作成し、専用 GitHub App を `hiroya232` の全リポジトリへインストールします。APM が private dependency を解決できるようにし、workflow に `agent-kit` は固定しません。App に Contents、Issues、Pull requests の read/write と Metadata の read-only を与えます。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (85-97, 134-144, 184-196, 248-260)  
+`agent` ラベルを作成し、専用 GitHub App を `hiroya232` の全リポジトリへインストールします。APM が private dependency を解決できるようにし、workflow に `agent-kit` は固定しません。App に Contents、Issues、Pull requests の read/write と Metadata の read-only を与えます。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (85-97, 129-137, 177-189, 241-253)  
 
 Draft PR が使えないリポジトリで gate が失敗したときは publisher が `agent:needs-attention` ラベルを作成して付与するため、事前に用意する必要はありません。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`manage_needs_attention_label`, 119-128)  
 
@@ -228,9 +228,6 @@ Draft PR が使えないリポジトリで gate が失敗したときは publish
 | --- | --- |
 | `ISSUE_IMPLEMENTER_APP_CLIENT_ID` | GitHub App の Client ID（`Iv1.` 始まり。App 設定画面の General から取得） |
 | `AGENT_AWS_REGION` | Secrets Manager のリージョン |
-| `AGENT_AWS_AUDIENCE` | 任意の OIDC audience。未設定時は `sts.amazonaws.com`。 |
-| `AGENT_APM_APP_OWNER` | 任意の APM 所有者。未設定時は `hiroya232`。 |
-| `AGENT_MENTION_USER` | 任意の PR コメント宛先。 |
 
 AWS access key は保存しません。設定は各 non-archived repository に適用します。  
 
@@ -249,12 +246,12 @@ Codex GitHub integration の PR review を有効にし、`main` では direct pu
 
 ### AWS 設定  
 
-専用 CI Codex login の `auth.json` を Secrets Manager に保存します。refresh token は rotate するためローカル login と共有しません。IAM policy は対象 secret の `secretsmanager:GetSecretValue` と `secretsmanager:PutSecretValue` のみに制限します。customer-managed KMS key では `kms:Decrypt`、`kms:Encrypt`、`kms:GenerateDataKey` のみを許可します。OIDC trust policy は `token.actions.githubusercontent.com`、設定した audience、`repo:hiroya232/*` に制限します。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (78, 119-125)  
+専用 CI Codex login の `auth.json` を Secrets Manager に保存します。refresh token は rotate するためローカル login と共有しません。IAM policy は対象 secret の `secretsmanager:GetSecretValue` と `secretsmanager:PutSecretValue` のみに制限します。customer-managed KMS key では `kms:Decrypt`、`kms:Encrypt`、`kms:GenerateDataKey` のみを許可します。OIDC trust policy は `token.actions.githubusercontent.com`、設定した audience、`repo:hiroya232/*` に制限します。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (78, 114-120)  
 
 資格情報の書き戻しでは tokens のキー集合、`account_id`、access/id token の JWT 形式、refresh token、`last_refresh` を検証します。  
 Concurrency group はリポジトリ単位です。  
 secret を共有する複数リポジトリは直列化されないため、secret を分けるか同時実行を避けます。  
-`cancel-in-progress` は無効です。 [.github/scripts/codex-auth.sh](scripts/codex-auth.sh) (`read-updated`, 26-46) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (74-76, 218-237)  
+`cancel-in-progress` は無効です。 [.github/scripts/codex-auth.sh](scripts/codex-auth.sh) (`read-updated`, 26-46) [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (74-76, 211-230)  
 
 ### ロールアウトチェックリスト  
 

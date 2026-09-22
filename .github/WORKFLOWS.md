@@ -25,7 +25,6 @@
 | script | 呼び出し元 | 役割 |
 | --- | --- | --- |
 | `run-agent-checks.sh` | `ci.yml`、`agent-implement.sh` の checks フェーズ | lint・test・build と smoke test の入口 |
-| `print-oidc-claims.sh` | `agent-implement.yml` | OIDC JWT の非機密 claim だけを出力し IAM trust policy との照合に使う |
 | `codex-auth.sh` | `agent-implement.yml`（runner 側、サブコマンド `restore`/`install`/`read-updated`/`persist`） | Codex 認証情報の復元・DevContainer への投入・更新検証・Secrets Manager への書き戻し |
 | `prepare-issue-branch.sh` | `agent-implement.yml`（`implement` ジョブ、runner 側） | `agent/issue-<N>` ブランチの作成・rebase と Issue 本文の取得 |
 | `start-devcontainer.sh` | `agent-implement.yml`（`implement` ジョブ、runner 側） | `devcontainer up` の起動と `AGENT_CONTAINER_ID` の記録 |

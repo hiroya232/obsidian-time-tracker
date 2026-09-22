@@ -1052,7 +1052,11 @@ else
   fail "更新用 App token は実行元リポジトリに限定する"
 fi
 
-if grep -Fq 'owner: ${{ vars.AGENT_APM_APP_OWNER || '\''hiroya232'\'' }}' "$workflow_source"; then
+if grep -Fq 'AGENT_OWNER: hiroya232' "$workflow_source" &&
+   yq -e '
+    [.jobs[].steps[]? | select(.id == "apm-token")] as $steps
+    | ($steps | length) == 1 and $steps[0].with.owner == "${{ env.AGENT_OWNER }}"
+  ' "$workflow_source" >/dev/null 2>&1; then
   pass "APM App token は依存リポジトリの所有者を使う"
 else
   fail "APM App token は依存リポジトリの所有者を使う"
@@ -1318,13 +1322,12 @@ else
 fi
 
 # implement ジョブが .github/scripts/ 配下を直接参照するのは、checkout直後の
-# staging(cp)と print-oidc-claims.sh の2箇所だけであること。資格情報を扱う
+# staging(cp)の1箇所だけであること。資格情報を扱う
 # スクリプトを、エージェントが書き換え得る作業ツリーから実行しない不変条件を守る。
 if yq -e '
     [.jobs.implement.steps[].run // "" | select(test("\\.github/scripts/"))] as $runs
     | ($runs | sort) == ([
-        "cp .github/scripts/*.sh \"$RUNNER_TEMP/\"",
-        ".github/scripts/print-oidc-claims.sh"
+        "cp .github/scripts/*.sh \"$RUNNER_TEMP/\""
       ] | sort)
   ' "$workflow_source" >/dev/null 2>&1; then
   pass "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
@@ -1623,7 +1626,7 @@ else
   fi
 fi
 
-publish_function_names=(gate_line render_gate_results_section utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title commit_type_from_head)
+publish_function_names=(gate_line render_gate_results_section utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title render_pr_title)
 publish_function_definitions=""
 publish_functions_complete=true
 for function_name in "${publish_function_names[@]}"; do
@@ -1815,21 +1818,26 @@ else
     fail "PRタイトルをIssueタイトルと番号から生成する"
   fi
 
-  type_repo="$tmpdir/commit-type-repo"
-  if init_fixture_repo "$type_repo" &&
-     fixture_git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Initial commit'; then
-    default_sha="$(fixture_git -C "$type_repo" rev-parse HEAD)"
-    if [[ "$(run_in_fixture_repo "$type_repo" commit_type_from_head "$default_sha")" == feat ]] &&
-       fixture_git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix(scope): 🐛 x' &&
-       [[ "$(run_in_fixture_repo "$type_repo" commit_type_from_head "$default_sha")" == fix ]] &&
-       fixture_git -C "$type_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Implement issue #1' &&
-       [[ "$(run_in_fixture_repo "$type_repo" commit_type_from_head "$default_sha")" == feat ]]; then
-      pass "コミット件名からPRタイトルのtypeを安全に取得する"
+  title_repo="$tmpdir/render-pr-title-repo"
+  title_output="$tmpdir/render-pr-title.txt"
+  if init_fixture_repo "$title_repo" &&
+     fixture_git -C "$title_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'Initial commit'; then
+    TRUSTED_DEFAULT_SHA="$(fixture_git -C "$title_repo" rev-parse HEAD)"
+    gh() { [[ "$1 $2" == 'api '* ]] && printf 'Fixture issue\n'; }
+    if run_in_fixture_repo "$title_repo" render_pr_title "$title_output" &&
+       [[ "$(<"$title_output")" == 'feat: Fixture issue (#4242)' ]] &&
+       fixture_git -C "$title_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix(scope): 🐛 x' &&
+       run_in_fixture_repo "$title_repo" render_pr_title "$title_output" &&
+       [[ "$(<"$title_output")" == 'fix(scope): 🐛 x' ]] &&
+       fixture_git -C "$title_repo" -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'chore: 🔧 rerun follow-up' &&
+       run_in_fixture_repo "$title_repo" render_pr_title "$title_output" &&
+       [[ "$(<"$title_output")" == 'feat: Fixture issue (#4242)' ]]; then
+      pass "render_pr_title は単一コミットならその件名を、再実行で複数コミットに増えた場合や未コミットならIssueタイトルへフォールバックする"
     else
-      fail "コミット件名からPRタイトルのtypeを安全に取得する"
+      fail "render_pr_title は単一コミットならその件名を、再実行で複数コミットに増えた場合や未コミットならIssueタイトルへフォールバックする"
     fi
   else
-    fail "commit type 検証用の fixture リポジトリを作成できない"
+    fail "render_pr_title 検証用の fixture リポジトリを作成できない"
   fi
 
   fallback_root="$tmpdir/publish-fallback"
