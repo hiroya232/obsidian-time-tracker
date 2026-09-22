@@ -106,6 +106,12 @@ stop_run() {
       render_fenced_text "$report" 30000
     fi
   } >"$run_dir/stopped.md"
+  if [[ -s "$run_dir/current.err" ]]; then
+    {
+      printf '\nStandard error (last 30000 bytes):\n'
+      tail -c 30000 "$run_dir/current.err"
+    } | tr '\r' '\n' | sed 's/##\[/# #[/g; s/^/| /' >&2
+  fi
   exit 0
 }
 

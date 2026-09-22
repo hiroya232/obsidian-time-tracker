@@ -40,6 +40,13 @@ publish_error() {
 
 trap publish_error ERR
 
+if [[ -s "$run_dir/stopped.md" ]]; then
+  phase="reporting stopped workflow"
+  printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$run_dir/stopped.md"
+  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
+  exit 0
+fi
+
 if [[ "$AGENT_PUSHED" != true ]] && ! have_implementation_diff; then
   phase="reporting workflow failure"
   if [[ ! -s "$run_dir/failure.md" ]]; then
@@ -50,13 +57,6 @@ if [[ "$AGENT_PUSHED" != true ]] && ! have_implementation_diff; then
     printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
   } >>"$run_dir/failure.md"
   comment_artifact "ワークフローが失敗しました。" "$run_dir/failure.md"
-  exit 0
-fi
-
-if [[ -s "$run_dir/stopped.md" ]]; then
-  phase="reporting stopped workflow"
-  printf '\nログ: %s/%s/actions/runs/%s\n' "$github_server_url" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$run_dir/stopped.md"
-  comment_artifact "ワークフローを停止しました。" "$run_dir/stopped.md"
   exit 0
 fi
 
