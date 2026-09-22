@@ -100,7 +100,7 @@ token 作成に使う action はすべて固定 SHA を参照します。
 
 AI 実装は runner の次のサブフェーズで構成されます。  
 サブフェーズ名は図のノード名と一致します。  
-記録名は `skipped-phases.md` と `failure.md` に出力されるフェーズ名で、Actions のログでは `::group::` によりサブフェーズ単位に折りたためます。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (65-97, 114-122, 832-982)  
+記録名は `skipped-phases.md` と `failure.md` に出力されるフェーズ名で、Actions のログでは `::group::` によりサブフェーズ単位に折りたためます。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (65-97, 99-116, 120-124, 839-988)  
 
 | サブフェーズ | 記録名 | 担当 | 主な成果物 | 失敗時 |
 | --- | --- | --- | --- | --- |
@@ -145,14 +145,15 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 
 `publish-agent-results.sh`（`publish` ジョブ）:  
 
-1. `AGENT_PUSHED != true`（`implement` ジョブの job output）かつ `implementation.diff` がないとき、または `stopped.md` があるときは Issue にコメントして停止する。push 自体は成功していても artifact のダウンロードに失敗して診断ファイルが欠けているだけの場合はこの分岐に入らない。  
-2. `gate-summary.txt` を読み、`agent_failed` を決定する。  
-3. `AGENT_PUSHED != true` のときは `.agent-run/push-failure.md`（なければ生成）を Issue にコメントして終了する。  
-4. 既存 PR を再検索し、push 後にマージされていたときは Issue にコメントして停止する。  
-5. `pr-title.txt` から PR タイトルを読み、本文末尾に gate 結果（`## 実行結果`）を追記し、`## 関連` とともに温存する。  
-6. PR を作成または更新する。`agent_failed` のときは Draft PR として公開し、既存の Ready PR は Draft に戻す。Draft PR が使えないと判明したときは通常の PR を作成・更新して `agent:needs-attention` を付与する。`agent_failed` でなければ Ready 化し、`agent:needs-attention` を除去する。  
-7. checks 結果・省略フェーズ・レビュー結果・テストファイル変更・設定ファイル変更をまとめた PR コメントを投稿する。`agent_failed` のときは Draft／通常 PR のどちらで公開したかと失敗理由を先頭に追記する。Issue にはコメントしない。  
-8. `agent_failed` のときは publisher 自体も非 0 終了する（PR は公開済みのまま）。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (43-61, 64, 131-159, 474-511, 520-552, 555-556)  
+1. `stopped.md` があるときは、その内容（停止理由）をそのまま Issue にコメントして停止する。`implement` ジョブ側の `stop_run` が意図的な停止として書いたものであり、失敗判定より先に評価する。  
+2. `stopped.md` がなく、`AGENT_PUSHED != true`（`implement` ジョブの job output）かつ `implementation.diff` がないときは、原因不明の失敗として Issue にコメントして停止する。push 自体は成功していても artifact のダウンロードに失敗して診断ファイルが欠けているだけの場合はこの分岐に入らない。  
+3. `gate-summary.txt` を読み、`agent_failed` を決定する。  
+4. `AGENT_PUSHED != true` のときは `.agent-run/push-failure.md`（なければ生成）を Issue にコメントして終了する。  
+5. 既存 PR を再検索し、push 後にマージされていたときは Issue にコメントして停止する。  
+6. `pr-title.txt` から PR タイトルを読み、本文末尾に gate 結果（`## 実行結果`）を追記し、`## 関連` とともに温存する。  
+7. PR を作成または更新する。`agent_failed` のときは Draft PR として公開し、既存の Ready PR は Draft に戻す。Draft PR が使えないと判明したときは通常の PR を作成・更新して `agent:needs-attention` を付与する。`agent_failed` でなければ Ready 化し、`agent:needs-attention` を除去する。  
+8. checks 結果・省略フェーズ・レビュー結果・テストファイル変更・設定ファイル変更をまとめた PR コメントを投稿する。`agent_failed` のときは Draft／通常 PR のどちらで公開したかと失敗理由を先頭に追記する。Issue にはコメントしない。  
+9. `agent_failed` のときは publisher 自体も非 0 終了する（PR は公開済みのまま）。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (43-61, 64, 131-159, 474-511, 520-552, 555-556)  
 
 PR タイトルは `<type>: <Issue タイトル> (#N)` で、`commit-and-push.sh` が生成して `pr-title.txt` に書きます。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも実行結果と `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_pr_title`, 165-174) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`compose_agent_body`, 165-302; `render_pr_body`, 436-472)  
 
@@ -167,7 +168,7 @@ gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出�
 | Issue 状態確認の失敗 | `preflight` が Issue にコメントし、`implement` を実行しない。 |
 | 計画作成の失敗 | `計画なし。Issue から直接実装` にフォールバックして続行する。 |
 | 差分確定前の想定外エラー（サンドボックス検証の失敗など） | `on_error` が `failure.md` を書き、runner は非 0 終了する。publisher が Issue にコメントし、PR は作らない。 |
-| 実装前の時間予算不足・Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、runner は終了コード 0 で終わる。publisher が Issue にコメントし、公開しない。 |
+| 実装前の時間予算不足・Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、直近フェーズの `current.err` があれば Actions のログへ出力し、runner は終了コード 0 で終わる。publisher は失敗判定より先に `stopped.md` を確認し、その内容を Issue にコメントして公開しない。 |
 | checks | 最大 3 回まで Codex 修正を試みる。最終的に非 0 で終わると gate `checks` を `fail` のまま記録する。deadline で checks を実行できない場合だけ `SKIPPED` と記録し、既存の `fail` は維持する。 |
 | 実装レビューの判定 | checks が失敗していても Claude・Codex の両レビューを実行する。コマンド失敗・不正出力・`FAIL` 判定は gate を `fail` のまま残す。 |
 | deadline による実装レビューのスキップ | gate を `skip` と記録する。checks は再実行せず、直前の結果を維持する。 |

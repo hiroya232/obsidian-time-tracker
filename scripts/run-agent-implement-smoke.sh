@@ -903,6 +903,24 @@ else
   else
     fail "空差分は marker の有無を問わず成功扱いで停止する"
   fi
+
+  stderr_fixture="$tmpdir/stop-run-stderr"
+  mkdir -p "$stderr_fixture/.agent-run"
+  printf 'ERROR: token expired\n' >"$stderr_fixture/.agent-run/current.err"
+  stderr_output="$(bash -c '
+    set -euo pipefail
+    run_dir="$1/.agent-run"
+    phase="Codex implementation"
+    render_fenced_text() { :; }
+    source "$2"
+    stop_run "Codex implementation failed (exit 1); no pull request was created." ""
+  ' bash "$stderr_fixture" "$no_change_definition" 2>&1 1>/dev/null)"
+  if [[ "$stderr_output" == *'token expired'* ]] &&
+     ! grep -Fq 'token expired' "$stderr_fixture/.agent-run/stopped.md"; then
+    pass "stop_run は直近フェーズの stderr を Actions ログへ出し、コメントには含めない"
+  else
+    fail "stop_run は直近フェーズの stderr を Actions ログへ出し、コメントには含めない"
+  fi
 fi
 
 fix_template="$REPO_ROOT/.github/agent-prompts/codex-implementation-fix.md"
@@ -1987,6 +2005,14 @@ run_publisher_fixture() {
       cp "$tmpdir/gates-$publish_scenario/gate-summary.txt" .agent-run/gate-summary.txt ;;
     unknown) rm .agent-run/gate-summary.txt; AGENT_RESULT=success ;;
     no-diff) rm .agent-run/implementation.diff; unset TRUSTED_DEFAULT_SHA ;;
+    stopped)
+      rm .agent-run/implementation.diff
+      unset TRUSTED_DEFAULT_SHA
+      # stop_run は exit 0 するため、実際のワークフローでは run-agent ステップの
+      # outcome（AGENT_RESULT）は success になる。
+      AGENT_RESULT=success
+      printf 'The automated implementation stopped during **Codex implementation** without publishing.\n\nCodex implementation failed (exit 1); no pull request was created.\n' >.agent-run/stopped.md
+      ;;
   esac
   if [[ "$publish_scenario" == committed || "$publish_scenario" == success-existing || "$publish_scenario" == success-stale-trailer || "$publish_scenario" == success-legacy-trailer || "$publish_scenario" == success-legacy-body ]]; then
     command git add source.txt
@@ -2061,7 +2087,7 @@ assert_publisher_excludes_apm_changes() {
     ! fixture_git -C "$publisher_fixture" ls-tree -r HEAD --name-only | grep -Fxq '.claude/local.json'
 }
 
-for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff merged merged-after-push push-failure permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
+for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff stopped merged merged-after-push push-failure permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
   publisher_fixture="$tmpdir/publisher-$publish_scenario"
   init_fixture_repo "$publisher_fixture"
   fixture_git -C "$publisher_fixture" checkout -qb agent/issue-4242
@@ -2079,6 +2105,14 @@ for publish_scenario in new existing unsupported existing-unsupported success su
       [[ "$publish_status" == 0 ]] &&
         grep -q '^issue comment ' "$publisher_fixture/calls" &&
         ! grep -Eq '^(git push|pr create|pr comment)' "$publisher_fixture/calls" || publish_ok=false ;;
+    stopped)
+      # stopped.md が失敗判定より優先され、正確な停止理由がコメントに載ることを確認する。
+      [[ "$publish_status" == 0 ]] &&
+        grep -q '^issue comment ' "$publisher_fixture/calls" &&
+        ! grep -Eq '^(git push|pr create|pr comment)' "$publisher_fixture/calls" &&
+        [[ -f "$publisher_fixture/temp/agent-comment.md" ]] &&
+        head -n1 "$publisher_fixture/temp/agent-comment.md" | grep -q 'ワークフローを停止しました' &&
+        grep -Fq 'Codex implementation failed' "$publisher_fixture/temp/agent-comment.md" || publish_ok=false ;;
     push-failure)
       # commit-and-push.sh 側の git push 失敗が push_error() 経由で
       # pushed=false を記録し、publish側がAGENT_PUSHEDを見て通知することを確認する。
