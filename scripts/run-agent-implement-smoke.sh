@@ -1062,7 +1062,7 @@ else
 fi
 
 preflight_token_block="$(sed -n '/id: preflight-token/,/^[[:space:]]*permission-metadata: read/p' "$workflow_source")"
-# workflows: write は4箇所のトークン発行のどこにも与えない。行の隣接ではなく
+# workflows: write は5箇所のトークン発行のどこにも与えない。行の隣接ではなく
 # ファイル全体への不在を確認することで、切り出し・共通化後も同じ意味を保つ。
 if grep -Fq 'needs: preflight' "$workflow_source" &&
    grep -Fq "if: needs.preflight.outputs.proceed == 'true'" "$workflow_source" &&
@@ -1326,11 +1326,20 @@ fi
 if yq -e '
     [.jobs.publish.steps[] | select((.uses // "") | test("actions/checkout"))] as $checkouts
     | ($checkouts | length) == 1
-      and ($checkouts[0].with.ref == "${{ github.event.repository.default_branch }}")
+      and ($checkouts[0].with.ref == "${{ needs.implement.outputs.trusted_sha || github.event.repository.default_branch }}")
   ' "$workflow_source" >/dev/null 2>&1; then
   pass "publishジョブはデフォルトブランチだけをcheckoutし、エージェントが書き換えたブランチを実行しない"
 else
   fail "publishジョブはデフォルトブランチだけをcheckoutし、エージェントが書き換えたブランチを実行しない"
+fi
+
+if yq -e '
+    .jobs.implement.outputs.trusted_sha == "${{ steps.prepare-branch.outputs.trusted_default_sha }}"
+      and (.jobs.implement.steps[] | select(.id == "prepare-branch") | (.run // "") | test("prepare-issue-branch\\.sh"))
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publishジョブはimplementジョブが解決したtrusted SHAを再利用し、default_branchを再解決しない"
+else
+  fail "publishジョブはimplementジョブが解決したtrusted SHAを再利用し、default_branchを再解決しない"
 fi
 
 publish_job_yaml="$(yq '.jobs.publish' "$workflow_source")"
@@ -1351,6 +1360,19 @@ if yq -e '
   pass "concurrencyはimplementジョブのみに適用し、publishジョブを直列化しない"
 else
   fail "concurrencyはimplementジョブのみに適用し、publishジョブを直列化しない"
+fi
+
+if yq -e '
+    [.jobs.implement.steps[] | select(.id == "push-token")] as $steps
+    | ($steps | length) == 1
+      and ($steps[0].if == "always()")
+      and ($steps[0].with.repositories == "${{ github.event.repository.name }}")
+      and ($steps[0].with."permission-contents" == "write")
+      and (.jobs.implement.steps[] | select(.id == "push-results") | .env.GH_TOKEN == "${{ steps.push-token.outputs.token }}")
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "pushはエージェント実行後に再発行した短命トークンを使い、ジョブ開始時トークンの失効を避ける"
+else
+  fail "pushはエージェント実行後に再発行した短命トークンを使い、ジョブ開始時トークンの失効を避ける"
 fi
 
 implement_step_order="$(yq '.jobs.implement.steps[] | (.id // .name)' "$workflow_source")"
@@ -1414,8 +1436,8 @@ fi
 
 extract_failure_comment_branch() {
   awk '
-    /^if \[\[ "\$AGENT_RESULT" != success \]\] \&\& ! have_implementation_diff; then$/ { in_failure_branch = 1 }
-    in_failure_branch && /^: "\$\{TRUSTED_DEFAULT_SHA:\?\}"$/ { exit }
+    /^if \[\[ "\$AGENT_PUSHED" != true \]\] && ! have_implementation_diff; then$/ { in_failure_branch = 1 }
+    in_failure_branch && /^fi$/ { exit }
     in_failure_branch { print }
   ' "$1"
 }
@@ -1435,7 +1457,7 @@ fi
 
 failure_branch_fixture="$tmpdir/failure-comment-branch-fixture"
 printf '%s\n' \
-  'if [[ "$AGENT_RESULT" != success ]] && ! have_implementation_diff; then' \
+  'if [[ "$AGENT_PUSHED" != true ]] && ! have_implementation_diff; then' \
   '  if [[ ! -s "$run_dir/failure.md" ]]; then' \
   '    printf "diagnostic\\n" >"$run_dir/failure.md"' \
   '  fi' \
@@ -1443,7 +1465,7 @@ printf '%s\n' \
   '  exit 0' \
   'fi' \
   '' \
-  ': "${TRUSTED_DEFAULT_SHA:?}"' >"$failure_branch_fixture"
+  'unrelated_trailing_line' >"$failure_branch_fixture"
 if [[ "$(extract_failure_comment_branch "$failure_branch_fixture")" == *'agent-run-123'* ]]; then
   pass "失敗分岐抽出は内側のfi後にある旧artifact案内を検出する"
 else

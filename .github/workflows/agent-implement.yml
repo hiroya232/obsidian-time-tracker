@@ -79,6 +79,7 @@ jobs:
       AGENT_AWS_SESSION_NAME: agent-${{ github.run_id }}
     outputs:
       pushed: ${{ steps.push-results.outputs.pushed }}
+      trusted_sha: ${{ steps.prepare-branch.outputs.trusted_default_sha }}
     steps:
       # --- 環境準備: App token・checkout・AWS OIDC・DevContainer起動 ---
       - name: GitHub Appインストールトークンを発行
@@ -160,6 +161,7 @@ jobs:
 
       # --- 実装本体: Issueブランチ準備とエージェント実行 ---
       - name: 冪等なIssueブランチを準備
+        id: prepare-branch
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -179,11 +181,25 @@ jobs:
             --remote-env TRUSTED_DEFAULT_SHA="$TRUSTED_DEFAULT_SHA" \
             bash -s <"$RUNNER_TEMP/agent-implement.sh"
 
+      - name: push用のGitHub Appインストールトークンを再発行
+        if: always()
+        id: push-token
+        # エージェント実行が長時間に及ぶと開始時点のトークン(1時間で失効)が使えなくなるため、直前に再発行する。
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.ISSUE_IMPLEMENTER_APP_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: read
+          permission-metadata: read
+
       - name: 実装結果をコミットしてpush
         if: always()
         id: push-results
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.push-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           AGENT_RESULT: ${{ steps.run-agent.outcome }}
         run: bash "$RUNNER_TEMP/commit-and-push.sh"
@@ -243,10 +259,12 @@ jobs:
           permission-pull-requests: write
           permission-metadata: read
 
-      - name: デフォルトブランチをチェックアウト
+      - name: implement実行時点の信頼済みSHAをチェックアウト
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          # デフォルトブランチを再解決すると、implementジョブが参照した
+          # スクリプト・成果物の契約とずれる可能性があるため、同じSHAを固定で使う。
+          ref: ${{ needs.implement.outputs.trusted_sha || github.event.repository.default_branch }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -261,7 +279,6 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.publisher-app-token.outputs.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          AGENT_RESULT: ${{ needs.implement.result }}
           AGENT_PUSHED: ${{ needs.implement.outputs.pushed }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}

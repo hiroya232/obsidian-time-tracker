@@ -4,7 +4,7 @@ set -Eeuo pipefail
 : "${ISSUE_NUMBER:?}"
 : "${GITHUB_REPOSITORY:?}"
 : "${GH_TOKEN:?}"
-: "${AGENT_RESULT:?}"
+: "${AGENT_PUSHED:?}"
 : "${DEFAULT_BRANCH:?}"
 : "${AGENT_MENTION_USER:?}"
 : "${GITHUB_RUN_ID:?}"
@@ -40,7 +40,7 @@ publish_error() {
 
 trap publish_error ERR
 
-if [[ "$AGENT_RESULT" != success ]] && ! have_implementation_diff; then
+if [[ "$AGENT_PUSHED" != true ]] && ! have_implementation_diff; then
   phase="reporting workflow failure"
   if [[ ! -s "$run_dir/failure.md" ]]; then
     mkdir -p "$run_dir"
@@ -129,8 +129,6 @@ manage_needs_attention_label() {
 
 
 phase="checking push output"
-: "${AGENT_PUSHED:?}"
-
 if [[ "$AGENT_PUSHED" != true ]]; then
   phase="reporting push failure"
   if [[ ! -s "$run_dir/push-failure.md" ]]; then
