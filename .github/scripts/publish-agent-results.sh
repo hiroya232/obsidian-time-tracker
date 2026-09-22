@@ -128,6 +128,7 @@ manage_needs_attention_label() {
 }
 
 
+phase="checking push output"
 : "${AGENT_PUSHED:?}"
 
 if [[ "$AGENT_PUSHED" != true ]]; then

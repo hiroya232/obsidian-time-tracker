@@ -1023,7 +1023,7 @@ assert_apm_token_not_repo_scoped "APM 用の read-only App token は特定リポ
 # app-token と publisher-app-token は with: をYAMLアンカーで共通化し得るため、
 # 行の隣接ではなくstep構造(id)から値を照合する。
 if yq -e '
-    [.jobs.implement.steps[] | select(.id == "app-token" or .id == "publisher-app-token")] as $steps
+    [.jobs[].steps[]? | select(.id == "app-token" or .id == "publisher-app-token")] as $steps
     | ($steps | length) == 2
       and all($steps[];
           .uses == "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
@@ -1047,13 +1047,12 @@ else
 fi
 
 if yq -e '
-    .jobs.implement.steps[]
-    | select(.id == "publisher-app-token")
-    | .["continue-on-error"] == true
+    ([.jobs.publish.steps[]? | select(.id == "publisher-app-token")] | length) == 1
+      and ([.jobs.implement.steps[]? | select(.id == "publisher-app-token")] | length) == 0
   ' "$workflow_source" >/dev/null 2>&1; then
-  pass "publish token の一時失敗で成功結果を失わない"
+  pass "publisher-app-tokenの発行はpublishジョブに属し、implementジョブの成功結果に影響しない"
 else
-  fail "publish token の一時失敗で成功結果を失わない"
+  fail "publisher-app-tokenの発行はpublishジョブに属し、implementジョブの成功結果に影響しない"
 fi
 
 if grep -Fq 'timeout-minutes: 240' "$workflow_source"; then
@@ -1313,6 +1312,68 @@ if yq -e '
   pass "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
 else
   fail "implement ジョブは作業ツリーの .github/scripts/ を退避後にしか実行しない"
+fi
+
+if yq -e '
+    (.jobs.publish.needs | sort) == (["preflight", "implement"] | sort)
+    and (.jobs.publish.if | test("needs\\.preflight\\.outputs\\.proceed"))
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publishジョブはpreflightのproceed判定を継承し、スキップ時に誤発火しない"
+else
+  fail "publishジョブはpreflightのproceed判定を継承し、スキップ時に誤発火しない"
+fi
+
+if yq -e '
+    [.jobs.publish.steps[] | select((.uses // "") | test("actions/checkout"))] as $checkouts
+    | ($checkouts | length) == 1
+      and ($checkouts[0].with.ref == "${{ github.event.repository.default_branch }}")
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "publishジョブはデフォルトブランチだけをcheckoutし、エージェントが書き換えたブランチを実行しない"
+else
+  fail "publishジョブはデフォルトブランチだけをcheckoutし、エージェントが書き換えたブランチを実行しない"
+fi
+
+publish_job_yaml="$(yq '.jobs.publish' "$workflow_source")"
+if [[ -n "$publish_job_yaml" &&
+      "$publish_job_yaml" != *'AGENT_AUTH_AWS_ROLE_ARN'* &&
+      "$publish_job_yaml" != *'CODEX_AUTH_SECRET_NAME'* &&
+      "$publish_job_yaml" != *'CLAUDE_CODE_OAUTH_TOKEN'* &&
+      "$publish_job_yaml" != *'id-token'* ]]; then
+  pass "publishジョブはAWS/Codex/Claudeの機密情報やid-token権限を必要としない"
+else
+  fail "publishジョブはAWS/Codex/Claudeの機密情報やid-token権限を必要としない"
+fi
+
+if yq -e '
+    .jobs.implement.concurrency.group == "codex-auth"
+      and (.jobs.publish | has("concurrency") | not)
+  ' "$workflow_source" >/dev/null 2>&1; then
+  pass "concurrencyはimplementジョブのみに適用し、publishジョブを直列化しない"
+else
+  fail "concurrencyはimplementジョブのみに適用し、publishジョブを直列化しない"
+fi
+
+implement_step_order="$(yq '.jobs.implement.steps[] | (.id // .name)' "$workflow_source")"
+push_step_index="$(printf '%s\n' "$implement_step_order" | grep -n '^"push-results"$' | head -1 | cut -d: -f1)"
+upload_step_index="$(printf '%s\n' "$implement_step_order" | grep -nF 'エージェントの診断情報をアップロード' | head -1 | cut -d: -f1)"
+if [[ -n "$push_step_index" && -n "$upload_step_index" && "$push_step_index" -lt "$upload_step_index" ]]; then
+  pass "pushステップは診断情報アップロードより前に実行し、artifactにpush結果を含める"
+else
+  fail "pushステップは診断情報アップロードより前に実行し、artifactにpush結果を含める"
+fi
+
+if yq -e '.jobs.implement.outputs.pushed | test("steps\\.push-results\\.outputs\\.pushed")' "$workflow_source" >/dev/null 2>&1 &&
+   grep -Fq 'AGENT_PUSHED: ${{ needs.implement.outputs.pushed }}' "$workflow_source"; then
+  pass "implementのpushed出力とpublish側のAGENT_PUSHED参照が対応する"
+else
+  fail "implementのpushed出力とpublish側のAGENT_PUSHED参照が対応する"
+fi
+
+if grep -Fq 'source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-publish-lib.sh"' "$publish_source" &&
+   grep -Fq 'source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-publish-lib.sh"' "$commit_push_source"; then
+  pass "push/publish両エントリポイントは共有ライブラリを自身の位置基準で読み込む"
+else
+  fail "push/publish両エントリポイントは共有ライブラリを自身の位置基準で読み込む"
 fi
 
 source_assignments="$(sed -n '/^agent_implement_source=/p;/^publish_source=/p;/^publish_lib_source=/p;/^commit_push_source=/p;/^workflow_source=/p' "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")"
