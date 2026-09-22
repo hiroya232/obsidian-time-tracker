@@ -38,31 +38,33 @@ jobs:
           AGENT_MENTION_USER: ${{ vars.AGENT_MENTION_USER || github.repository_owner }}
         run: |
           set -uo pipefail
-          if ! issue_state="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq '.state')"; then
+
+          fail() {
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-              --body "@$AGENT_MENTION_USER ワークフローを停止しました。Issue の状態確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。${1}確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
             exit 0
-          fi
+          }
+
+          issue_state="$(gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq '.state')" || fail "Issue の状態"
+
           if [[ "$issue_state" != "OPEN" ]]; then
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
+
           branch="agent/issue-$ISSUE_NUMBER"
-          if ! merged_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state merged --json number --jq '.[0].number // empty')"; then
+          merged_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state merged --json number --jq '.[0].number // empty')" || fail "既存 PR の"
+
+          if [[ -n "$merged_pr" ]]; then
             echo "proceed=false" >>"$GITHUB_OUTPUT"
             gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-              --body "@$AGENT_MENTION_USER ワークフローを停止しました。既存 PR の確認中に GitHub API エラーが発生しました。ラベルを付け直すか、手動で確認してください。"
+              --body "@$AGENT_MENTION_USER ワークフローを停止しました。\`$branch\` の PR #$merged_pr は既にマージ済みです。追加作業は新しい Issue を作成してください。"
+            gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label agent || true
             exit 0
           fi
-          if [[ -z "$merged_pr" ]]; then
-            echo "proceed=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "proceed=false" >>"$GITHUB_OUTPUT"
-          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body "@$AGENT_MENTION_USER ワークフローを停止しました。\`$branch\` の PR #$merged_pr は既にマージ済みです。追加作業は新しい Issue を作成してください。"
-          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label agent || true
+
+          echo "proceed=true" >>"$GITHUB_OUTPUT"
 
   implement:
     needs: preflight
