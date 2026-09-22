@@ -1052,7 +1052,7 @@ else
   fail "更新用 App token は実行元リポジトリに限定する"
 fi
 
-if grep -Fq 'owner: ${{ vars.AGENT_APM_APP_OWNER || '\''hiroya232'\'' }}' "$workflow_source"; then
+if grep -Fq 'owner: hiroya232' "$workflow_source"; then
   pass "APM App token は依存リポジトリの所有者を使う"
 else
   fail "APM App token は依存リポジトリの所有者を使う"

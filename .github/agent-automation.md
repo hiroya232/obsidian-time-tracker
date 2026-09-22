@@ -228,9 +228,6 @@ Draft PR が使えないリポジトリで gate が失敗したときは publish
 | --- | --- |
 | `ISSUE_IMPLEMENTER_APP_CLIENT_ID` | GitHub App の Client ID（`Iv1.` 始まり。App 設定画面の General から取得） |
 | `AGENT_AWS_REGION` | Secrets Manager のリージョン |
-| `AGENT_AWS_AUDIENCE` | 任意の OIDC audience。未設定時は `sts.amazonaws.com`。 |
-| `AGENT_APM_APP_OWNER` | 任意の APM 所有者。未設定時は `hiroya232`。 |
-| `AGENT_MENTION_USER` | 任意の PR コメント宛先。 |
 
 AWS access key は保存しません。設定は各 non-archived repository に適用します。  
 
