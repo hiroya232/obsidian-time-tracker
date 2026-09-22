@@ -73,7 +73,7 @@ CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__g
 - **`CLAUDE_CODE_OAUTH_TOKEN`**: Actions secret に設定。  
   「Use this template」で作成したリポジトリには Actions secret がコピーされないため、各リポジトリで個別の設定が必要。  
   aidd-template リポジトリ自体では設定済み。 [.github/agent-automation.md](agent-automation.md) (205)  
-- **`ISSUE_IMPLEMENTER_APP_ID` / `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`**: `.claude/` の materialize に使う App token の発行に必要。  
+- **`ISSUE_IMPLEMENTER_APP_CLIENT_ID`（Variable） / `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`（Secret）**: `.claude/` の materialize に使う App token の発行に必要。  
   無い場合は該当ステップがスキップされ、プロジェクト指示が適用されない従来動作になる（`@claude` 自体は引き続き動く）。  
 - **有効化はマージ後**: `issue_comment` などのイベントが参照するのはデフォルトブランチ上の workflow 定義のみのため、`.github/workflows/claude.yml` を `main` にマージするまでは非機能。  
 
