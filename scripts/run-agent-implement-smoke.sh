@@ -280,6 +280,39 @@ else
   fi
 fi
 
+ISSUE_NUMBER=4242
+human_name='hiroya232'
+human_email='42272538+hiroya232@users.noreply.github.com'
+human_identity="$human_name|$human_email|$human_name|$human_email"
+codex_trailer='Co-Authored-By: Codex <noreply@openai.com>'
+claude_trailer='Co-Authored-By: Claude <noreply@anthropic.com>'
+generated_trailer='Generated-By: agent-implement'
+claude_commit_trailers="$(printf '%s\n' "$codex_trailer" "$claude_trailer" "$generated_trailer" 'Closes: #4242')"
+
+for identity_source in "$prepare_branch_source" "$agent_implement_source" "$commit_push_source"; do
+  if grep -Fq 'git config user.name "hiroya232"' "$identity_source" &&
+     grep -Fq 'git config user.email "42272538+hiroya232@users.noreply.github.com"' "$identity_source" &&
+     ! grep -Fq 'agent-implement[bot]' "$identity_source"; then
+    pass "固定の人間identityを設定する: $(basename "$identity_source")"
+  else
+    fail "固定の人間identityを設定する: $(basename "$identity_source")"
+  fi
+done
+
+commit_prompt_source="$EXECUTION_ROOT/.github/agent-prompts/claude-commit.md"
+if python3 - "$commit_prompt_source" "$codex_trailer" "$claude_trailer" "$generated_trailer" 'Closes: #{{ISSUE_NUMBER}}' <<'PY_PROMPT'
+import sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+positions = [text.find(trailer) for trailer in sys.argv[2:]]
+sys.exit(not (all(pos >= 0 for pos in positions) and positions == sorted(positions)))
+PY_PROMPT
+then
+  pass "Claude commitプロンプトはAI帰属・生成元・Issue trailerを順に指定する"
+else
+  fail "Claude commitプロンプトはAI帰属・生成元・Issue trailerを順に指定する"
+fi
+
 verify_commit_phase_definition="$(sed -n '/^verify_commit_phase() {$/,/^}$/p' "$agent_implement_source")"
 if [ -z "$verify_commit_phase_definition" ]; then
   fail "commit phase 検証関数を抽出できない"
@@ -294,7 +327,7 @@ else
     run_dir="$tmpdir/verify-direct-child-run"
     mkdir -p "$run_dir"
     head_before="$trusted_default_sha"
-    if run_in_fixture_repo "$verify_fixture" git -c user.name=smoke -c user.email=smoke@example.invalid commit --allow-empty -qm 'fix: direct child' &&
+    if run_in_fixture_repo "$verify_fixture" git -c user.name="$human_name" -c user.email="$human_email" commit --allow-empty -qm "$(printf 'fix: direct child\n\n%s\n' "$claude_commit_trailers")" &&
        run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
        run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
        [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" != "$head_before" ]]; then
@@ -302,6 +335,47 @@ else
     else
       fail "head_before の直接の子であるcommitを受け入れる"
     fi
+
+    run_dir="$tmpdir/verify-breaking-change-run"
+    mkdir -p "$run_dir"
+    head_before="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
+    if run_in_fixture_repo "$verify_fixture" git -c user.name="$human_name" -c user.email="$human_email" commit --allow-empty -qm "$(printf 'feat!: breaking change child\n\nBREAKING CHANGE: changes the public API\n%s\n' "$claude_commit_trailers")" &&
+       run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
+       run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
+       [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" != "$head_before" ]]; then
+      pass "BREAKING CHANGE footerを含むtrailerブロックでも必須trailerを認識する"
+    else
+      fail "BREAKING CHANGE footerを含むtrailerブロックでも必須trailerを認識する"
+    fi
+
+    for invalid_commit in author committer codex claude generated closes; do
+      head_before="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
+      run_dir="$tmpdir/verify-invalid-$invalid_commit-run"
+      mkdir -p "$run_dir"
+      invalid_trailers="$claude_commit_trailers"
+      commit_identity=(-c "user.name=$human_name" -c "user.email=$human_email")
+      commit_author=(--author="$human_name <$human_email>")
+      case "$invalid_commit" in
+        author) commit_author=(--author='incorrect <incorrect@example.invalid>') ;;
+        committer) commit_identity=(-c user.name=incorrect -c user.email=incorrect@example.invalid) ;;
+        codex) invalid_trailers="$(grep -Fxv "$codex_trailer" <<<"$invalid_trailers")" ;;
+        claude) invalid_trailers="$(grep -Fxv "$claude_trailer" <<<"$invalid_trailers")" ;;
+        generated) invalid_trailers="$(grep -Fxv "$generated_trailer" <<<"$invalid_trailers")" ;;
+        closes) invalid_trailers="$(grep -Fxv 'Closes: #4242' <<<"$invalid_trailers")" ;;
+      esac
+      printf '%s\n' "$invalid_commit" >"$verify_fixture/invalid-$invalid_commit.txt"
+      if fixture_git -C "$verify_fixture" add "invalid-$invalid_commit.txt" &&
+         fixture_git -C "$verify_fixture" "${commit_identity[@]}" commit "${commit_author[@]}" -qm "$(printf 'fix: invalid attribution\n\n%s\n' "$invalid_trailers")" &&
+         run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
+         run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
+         [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" == "$head_before" ]] &&
+         [[ "$(fixture_git -C "$verify_fixture" status --porcelain -- "invalid-$invalid_commit.txt")" == "A  invalid-$invalid_commit.txt" ]]; then
+        pass "不正な帰属をsoft resetして実装差分を保持する: $invalid_commit"
+      else
+        fail "不正な帰属をsoft resetして実装差分を保持する: $invalid_commit"
+      fi
+      fixture_git -C "$verify_fixture" reset --hard -q "$head_before"
+    done
 
     head_before="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
     run_dir="$tmpdir/verify-amend-run"
@@ -2092,11 +2166,13 @@ run_publisher_fixture() {
   if [[ "$publish_scenario" == committed || "$publish_scenario" == success-existing || "$publish_scenario" == success-stale-trailer || "$publish_scenario" == success-legacy-trailer || "$publish_scenario" == success-legacy-body ]]; then
     command git add source.txt
     if [[ "$publish_scenario" == success-stale-trailer ]]; then
-      command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.\n\n<!-- agent-implement:gate-failure-trailer -->\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n'
+      command git -c 'user.name=agent-implement[bot]' -c 'user.email=agent-implement[bot]@users.noreply.github.com' commit -qm "$(printf 'feat: original\n\nOriginal rationale.\n\n<!-- agent-implement:gate-failure-trailer -->\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n\n%s\n' "$claude_commit_trailers")"
     elif [[ "$publish_scenario" == success-legacy-trailer ]]; then
       command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.\n\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n'
     elif [[ "$publish_scenario" == success-legacy-body ]]; then
       command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.\n\n```text\n失敗理由:\n- checks: old failure (7)\n\nログ: https://github.com/fixture/repo/actions/runs/456\n```\n'
+    elif [[ "$publish_scenario" == committed ]]; then
+      command git -c user.name="$human_name" -c user.email="$human_email" commit -qm "$(printf 'feat: original\n\nOriginal rationale.\n\n%s\n' "$claude_commit_trailers")"
     else
       command git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm $'feat: original\n\nOriginal rationale.'
     fi
@@ -2253,6 +2329,22 @@ for publish_scenario in new existing closed unsupported existing-unsupported suc
         committed) fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq 'Original rationale.' || publish_ok=false ;;
         success|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error|claude-fail|codex-fail) ! grep -q -- '--draft' "$publisher_fixture/calls" || publish_ok=false ;;
         *) grep -q '^pr create .*--draft' "$publisher_fixture/calls" || publish_ok=false ;;
+      esac ;;
+  esac
+  case "$publish_scenario" in
+    no-diff|stopped|merged) ;;
+    *)
+      [[ "$(fixture_git -C "$publisher_fixture" log -1 --format='%an|%ae|%cn|%ce')" == "$human_identity" ]] || publish_ok=false
+      parsed_trailers="$(fixture_git -C "$publisher_fixture" log -1 --format=%B | fixture_git interpret-trailers --parse)"
+      grep -Fxq "$codex_trailer" <<<"$parsed_trailers" &&
+        grep -Fxq "$generated_trailer" <<<"$parsed_trailers" &&
+        ! grep -Eq '失敗理由|ログ:|checks:' <<<"$parsed_trailers" || publish_ok=false
+      case "$publish_scenario" in
+        committed|success-stale-trailer)
+          [[ "$parsed_trailers" == "$claude_commit_trailers" ]] || publish_ok=false ;;
+        *)
+          ! grep -Fq "$claude_trailer" <<<"$parsed_trailers" &&
+            ! grep -Fq 'Closes:' <<<"$parsed_trailers" || publish_ok=false ;;
       esac ;;
   esac
   assert_publisher_excludes_apm_changes || publish_ok=false

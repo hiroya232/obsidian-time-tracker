@@ -93,8 +93,51 @@ sys.stdout.write("".join(parts))
 
 gate_failure_trailer_marker='<!-- agent-implement:gate-failure-trailer -->'
 
-strip_gate_failure_trailer() {
+# Keep the complete terminal trailer paragraph, including unrelated trailers.
+split_attribution_trailer() {
   python3 -c '
+import re
+import subprocess
+import sys
+
+text = sys.stdin.read()
+parsed = subprocess.run(
+    ["git", "interpret-trailers", "--parse"], input=text,
+    text=True, capture_output=True, check=True,
+).stdout
+body, trailers = text, ""
+if parsed:
+    paragraphs = list(re.finditer(r"\n[ \t]*\n", text.rstrip()))
+    if paragraphs:
+        boundary = paragraphs[-1]
+        candidate = text[boundary.end():]
+        candidate_parsed = subprocess.run(
+            ["git", "interpret-trailers", "--parse"],
+            input="subject\n\n" + candidate,
+            text=True, capture_output=True, check=True,
+        ).stdout
+        trailer_lines = candidate.rstrip().splitlines()
+        valid_block = all(
+            re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 -]*:[ \t]*.*", line)
+            or (index > 0 and re.fullmatch(r"[ \t]+\S.*", line))
+            for index, line in enumerate(trailer_lines)
+        )
+        if valid_block and candidate_parsed == parsed:
+            body, trailers = text[:boundary.start()], candidate
+sys.stdout.write(body.rstrip() + "\n" if sys.argv[1] == "body" else trailers)
+' "$1"
+}
+
+render_attribution_trailer() {
+  printf '\nCo-Authored-By: Codex <noreply@openai.com>\nGenerated-By: agent-implement\n'
+}
+
+strip_gate_failure_trailer() {
+  local message body trailers
+  message="$(cat)"
+  body="$(printf '%s\n' "$message" | split_attribution_trailer body)"
+  trailers="$(printf '%s\n' "$message" | split_attribution_trailer trailers)"
+  body="$(printf '%s\n' "$body" | python3 -c '
 import re
 import sys
 
@@ -129,7 +172,12 @@ elif marker not in text:
     if legacy_match:
         text = text[:legacy_match.start()]
 sys.stdout.write(text)
-' "$gate_failure_trailer_marker"
+' "$gate_failure_trailer_marker")"
+  printf '%s\n' "$body"
+  if [[ -n "$trailers" ]]; then
+    printf '\n%s\n' "$trailers"
+  fi
+  printf '\n'
 }
 
 render_gate_failure_trailer() {

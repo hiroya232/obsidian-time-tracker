@@ -135,6 +135,20 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 
 コミット・push と PR 公開は別ジョブが担当します。`implement` ジョブの `実装結果をコミットしてpush`（[commit-and-push.sh](scripts/commit-and-push.sh)）がブランチ検証・コミット・push を行い、結果を job output `pushed` と `.agent-run/` artifact で `publish` ジョブへ引き継ぎます。`publish` ジョブの `GitHub Appで結果を公開`（[publish-agent-results.sh](scripts/publish-agent-results.sh)）は `implement` ジョブが解決した trusted SHA（job output `trusted_sha`）を checkout し、artifact をダウンロードして PR の作成・更新を行います。デフォルトブランチを再度解決すると、`implement` 実行中にデフォルトブランチが進んだ場合に古い artifact の内容と新しいスクリプトの契約がずれるおそれがあるため、同じ SHA を固定で使います。両スクリプトは共通ヘルパーを [agent-publish-lib.sh](scripts/agent-publish-lib.sh) から source します。`implementation.diff` が存在する限り、有効な `gate-summary.txt`（1 行目が `gate_failed=false`）を後続ステップの失敗より優先して公開可否（`agent_failed`）を決めるため、後続ステップの失敗だけで生成済みの実装が握りつぶされることはありません。`gate-summary.txt` が欠落・不正なときは失敗として扱います。 [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (35-50) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (43-64)  
 
+コミットの author・committer は、ローカルでの Claude Code 利用時と同じ帰属表示にするため、固定値 `hiroya232 <42272538+hiroya232@users.noreply.github.com>` を使います。  
+リポジトリ変数 `vars` は使いません。  
+ブランチ準備時の rebase にも同じ committer を使い、公開前の amend では `--reset-author` で author も揃えます。  
+[prepare-issue-branch.sh](scripts/prepare-issue-branch.sh) (13-14)、[commit-and-push.sh](scripts/commit-and-push.sh) (95-96, 124-151) を参照してください。  
+
+実装差分を作る Codex は常に `Co-Authored-By: Codex <noreply@openai.com>` に記録し、Claude がコミットを作成した場合は `Co-Authored-By: Claude <noreply@anthropic.com>` と `Closes: #<Issue 番号>` も付けます。  
+機械生成コミットは `Generated-By: agent-implement` trailer で識別できます。  
+これらはメッセージ末尾の連続した trailer ブロックに置き、gate 失敗理由はその手前に配置して Git から解析できる状態を保ちます。  
+[claude-commit.md](agent-prompts/claude-commit.md) (7-12)、[agent-publish-lib.sh](scripts/agent-publish-lib.sh) (97-184) を参照してください。  
+
+`verify_commit_phase` は固定 author・committer と必須 trailer を検証します。  
+不一致の場合は Claude のコミットを soft reset して差分を残し、Codex の帰属と機械生成 trailer を持つフォールバックコミットを作成します。  
+[agent-implement.sh](scripts/agent-implement.sh) (`verify_commit_phase`, 754) を参照してください。  
+
 `commit-and-push.sh`（`implement` ジョブ）:  
 
 1. `AGENT_RESULT != success`（直前の `run-agent` ステップの outcome）かつ `implementation.diff` がないとき、または `stopped.md` があるときは、コメントを投稿せず `pushed=false` で終了する（コメントは `publish` 側が担当する）。  
