@@ -752,7 +752,7 @@ compose_fix_rounds() {
 }
 
 verify_commit_phase() {
-  local head_before="$1" head_after subject commit_count parent trailers
+  local head_before="$1" head_after subject commit_count parent commit_message
   local identity="hiroya232 <42272538+hiroya232@users.noreply.github.com>"
 
   git diff --no-ext-diff --binary "$trusted_default_sha" -- \
@@ -772,17 +772,19 @@ verify_commit_phase() {
   commit_count="$(git rev-list --count "$head_before..$head_after")"
   subject="$(git log -1 --format=%s)"
   parent="$(git rev-parse "$head_after^")"
-  trailers="$(git log -1 --format=%B | git interpret-trailers --parse)"
+  # git interpret-trailers はブロック内に空白入りトークン(BREAKING CHANGE 等)が
+  # あるとブロック全体を認識しないため、コミット本文に対して直接照合する。
+  commit_message="$(git log -1 --format=%B)"
   if [[ "$commit_count" == 1 ]] &&
     [[ "$parent" == "$head_before" ]] &&
     [[ -z "$(git status --porcelain -- . ':!.agent-run' ':!.agent-input')" ]] &&
     [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]] &&
     [[ "$(git log -1 --format='%an <%ae>')" == "$identity" ]] &&
     [[ "$(git log -1 --format='%cn <%ce>')" == "$identity" ]] &&
-    grep -Fxq 'Co-Authored-By: Codex <noreply@openai.com>' <<<"$trailers" &&
-    grep -Fxq 'Co-Authored-By: Claude <noreply@anthropic.com>' <<<"$trailers" &&
-    grep -Fxq 'Generated-By: agent-implement' <<<"$trailers" &&
-    grep -Fxq "Closes: #$ISSUE_NUMBER" <<<"$trailers"; then
+    grep -Fxq 'Co-Authored-By: Codex <noreply@openai.com>' <<<"$commit_message" &&
+    grep -Fxq 'Co-Authored-By: Claude <noreply@anthropic.com>' <<<"$commit_message" &&
+    grep -Fxq 'Generated-By: agent-implement' <<<"$commit_message" &&
+    grep -Fxq "Closes: #$ISSUE_NUMBER" <<<"$commit_message"; then
     return 0
   fi
 

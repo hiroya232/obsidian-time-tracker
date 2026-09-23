@@ -299,7 +299,7 @@ for identity_source in "$prepare_branch_source" "$agent_implement_source" "$comm
   fi
 done
 
-commit_prompt_source="$REPO_ROOT/.github/agent-prompts/claude-commit.md"
+commit_prompt_source="$EXECUTION_ROOT/.github/agent-prompts/claude-commit.md"
 if python3 - "$commit_prompt_source" "$codex_trailer" "$claude_trailer" "$generated_trailer" 'Closes: #{{ISSUE_NUMBER}}' <<'PY_PROMPT'
 import sys
 from pathlib import Path
@@ -334,6 +334,18 @@ else
       pass "head_before の直接の子であるcommitを受け入れる"
     else
       fail "head_before の直接の子であるcommitを受け入れる"
+    fi
+
+    run_dir="$tmpdir/verify-breaking-change-run"
+    mkdir -p "$run_dir"
+    head_before="$(fixture_git -C "$verify_fixture" rev-parse HEAD)"
+    if run_in_fixture_repo "$verify_fixture" git -c user.name="$human_name" -c user.email="$human_email" commit --allow-empty -qm "$(printf 'feat!: breaking change child\n\nBREAKING CHANGE: changes the public API\n%s\n' "$claude_commit_trailers")" &&
+       run_in_fixture_repo "$verify_fixture" git diff --no-ext-diff --binary "$trusted_default_sha" -- . ':!.agent-run' ':!.agent-input' >"$run_dir/implementation.diff" &&
+       run_in_fixture_repo "$verify_fixture" verify_commit_phase "$head_before" &&
+       [[ "$(fixture_git -C "$verify_fixture" rev-parse HEAD)" != "$head_before" ]]; then
+      pass "BREAKING CHANGE footerを含むtrailerブロックでも必須trailerを認識する"
+    else
+      fail "BREAKING CHANGE footerを含むtrailerブロックでも必須trailerを認識する"
     fi
 
     for invalid_commit in author committer codex claude generated closes; do
