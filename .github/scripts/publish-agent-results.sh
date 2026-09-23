@@ -79,6 +79,7 @@ render_gate_results_section() {
     case "$status" in
       pass) printf -- '- %s: PASS  \n' "$gate" ;;
       fail) printf -- '- %s: FAIL (`%s`; `%s`)  \n' "$gate" "$detail" "$reason" ;;
+      findings) printf -- '- %s: 指摘あり・要確認 (`%s`)  \n' "$gate" "$reason" ;;
       skip) printf -- '- %s: skipped (`%s`; `%s`)  \n' "$gate" "$detail" "$reason" ;;
       *) printf -- '- %s: unknown  \n' "$gate" ;;
     esac
@@ -304,8 +305,10 @@ render_review_comment() {
   local notes_file="$1" checks_status_input="$2" sensitive_files="$3" test_files="$4"
   local deleted_tests="$5" skipped_phases="$6" review_files="$7" output_file="$8"
   local checks_status="$checks_status_input" checks_attempts=3 has_items=false review_file first
+  local finding_gate finding_line finding_status finding_reason
   local log_url="${run_url:-${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
   local review_heading=false
+  local findings_heading=false
   local mention_printed=false
   local -a review_paths=()
 
@@ -391,6 +394,26 @@ render_review_comment() {
         fi
         printf -- '- `%s`: %s\n' "${review_file##*/}" "$first"
         has_items=true
+      else
+        finding_gate="${review_file##*/}"
+        finding_gate="${finding_gate%.md}"
+        finding_line="$(gate_line "$finding_gate")"
+        if [[ -n "$finding_line" ]]; then
+          IFS=$'\t' read -r finding_status _ finding_reason <<<"$finding_line"
+          if [[ "$finding_status" == findings ]]; then
+            if [[ "$mention_printed" == false ]]; then
+              printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
+              mention_printed=true
+            fi
+            if [[ "$findings_heading" == false ]]; then
+              printf '\n未解消の可能性があるレビュー指摘:  \n'
+              findings_heading=true
+            fi
+            finding_reason="${finding_reason//\`/}"
+            printf -- '- `%s`: `%s`\n' "$finding_gate" "$finding_reason"
+            has_items=true
+          fi
+        fi
       fi
     done
     if [[ -s "$test_files" || -n "$test_files" && ! -f "$test_files" || -s "$deleted_tests" ]]; then

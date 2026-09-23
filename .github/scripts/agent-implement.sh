@@ -661,13 +661,20 @@ run_review() {
     elif ! findings="$(read_findings "$result")"; then
       verdict=SKIPPED
       reason="reviewer returned invalid findings"
+    elif [[ "$verdict" == FAIL && -z "${findings//[[:space:]]/}" ]]; then
+      # FAIL なのに指摘本文が空という矛盾した出力を、非ブロッキングの
+      # findings として素通りさせない。checks 失敗等と同じく fail のまま残す。
+      verdict=SKIPPED
+      reason="reviewer returned a FAIL verdict with empty findings"
     else
       printf '%s\n' "$findings" >"$review_file"
       review_verdict="$verdict"
       if [[ "$verdict" == PASS ]]; then
         record_gate_result "$reviewer-review" pass PASS -
       else
-        record_gate_result "$reviewer-review" fail FAIL "$findings"
+        # レビュー指摘そのものは gate 失敗（Draft PR）にしない。
+        # 指摘は要確認項目としてPRコメントに残し、通常PRとして公開する。
+        record_gate_result "$reviewer-review" findings FAIL "$findings"
       fi
       return 0
     fi
@@ -709,9 +716,10 @@ review_and_fix() {
   before_head="$(git rev-parse HEAD)"
   stage_implementation_changes
   before_tree="$(git write-tree)"
+  printf '%s\n' "$trusted_default_sha" >"$run_dir/$reviewer-base-sha.txt"
   render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-    "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$trusted_default_sha"
+    "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$run_dir/$reviewer-base-sha.txt"
   run_logged "$fix_report" "$run_dir/$reviewer-fix.err" \
     run_codex ci-implement - \
     <"$fix_prompt" || fix_status=$?

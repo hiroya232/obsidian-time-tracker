@@ -110,15 +110,15 @@ AI 実装は runner の次のサブフェーズで構成されます。
 | 計画修正 | `Claude final planning` | Claude | `final-plan.md` | `REVISE` のときだけ実行する。 |
 | 実装 | `Codex implementation` | Codex | `implementation.diff` | 差分確定前の失敗は停止する。 |
 | チェックと修正 | `lint, test, and build checks`、`Codex check fix (attempt N)` | checks / Codex | `checks-status.txt`、gate `checks` | check fix は run 全体で最大 3 回。使い切っても非 0 のままなら gate `checks` を `fail` のまま残す。 |
-| Claude 実装レビュー | `Claude implementation review`、`Codex fix for Claude review findings` | Claude / Codex | `claude-review.md`、gate `claude-review` | checks 失敗中でも実行する。`FAIL` なら Codex 修正を 1 回試みるが、レビューは再実行せず gate は `fail` のまま残る。 |
+| Claude 実装レビュー | `Claude implementation review`、`Codex fix for Claude review findings` | Claude / Codex | `claude-review.md`、gate `claude-review` | checks 失敗中でも実行する。`FAIL` なら Codex 修正を 1 回試みる。レビューは再実行せず、gate は `findings` として記録する（`gate_failed` には影響しない）。 |
 | Codex 実装レビュー | `Codex implementation review`、`Codex fix for Codex review findings` | Codex | `codex-review.md`、gate `codex-review` | 同上。 |
 | PR 本文生成 | `Claude pull request description` | Claude | `pr-body.md` | publisher が本文をフォールバックする。 |
 | コミット | `Claude commit` | Claude | `commit.md` | publisher がコミットをフォールバックする。 |
 | ゲート結果評価 | `evaluating gate results` | runner | `gate-summary.txt` | gate に `fail` が 1 件でもあれば runner は非 0 終了する。 |
 
-checks が失敗していても Claude、Codex の実装レビューはそれぞれ 1 回実行され、成果物は生成されます。レビュー後の checks 再実行は、Codex 修正で作業ツリーが変わったときだけ行い、再レビューはしません。deadline によるレビュースキップと、reviewer が作業ツリー・index・履歴を変更したことによるスキップは `skip` として記録します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`collect_checks_and_diff`, 403-418; `run_checks_with_fixes`, 442-510; `run_review`, 582-673; `review_and_fix`, 675-730)  
+checks が失敗していても Claude、Codex の実装レビューはそれぞれ 1 回実行され、成果物は生成されます。レビュー後の checks 再実行は、Codex 修正で作業ツリーが変わったときだけ行い、再レビューはしません。deadline によるレビュースキップと、reviewer が作業ツリー・index・履歴を変更したことによるスキップは `skip` として記録します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`collect_checks_and_diff`, 403-418; `run_checks_with_fixes`, 442-510; `run_review`, 588-681; `review_and_fix`, 683-739)  
 
-各サブフェーズの gate 結果は `gate-results.tsv`（`gate\toutcome\tdetail\treason` の TSV、gate ごとに最新の行だけを残す）に記録され、run の最後に `gate-summary.txt`（1 行目が `gate_failed=true|false`、以降に `gate-results.tsv` の内容）としてまとめられます。gate 名は `checks`、`claude-review`、`codex-review` の 3 つです。`fail` が 1 件でもあれば `gate_failed=true` となり、runner 自体が非 0 終了します。`skip` は `gate_failed` に影響しません。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`record_gate_result`, 124-137; `write_gate_summary`, 139-150; 982)  
+各サブフェーズの gate 結果は `gate-results.tsv`（`gate\toutcome\tdetail\treason` の TSV、gate ごとに最新の行だけを残す）に記録され、run の最後に `gate-summary.txt`（1 行目が `gate_failed=true|false`、以降に `gate-results.tsv` の内容）としてまとめられます。gate 名は `checks`、`claude-review`、`codex-review` の 3 つです。`fail` が 1 件でもあれば `gate_failed=true` となり、runner 自体が非 0 終了します。`skip` と、レビュー指摘（`FAIL` 判定）が残っただけの `findings` は `gate_failed` に影響しません。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`record_gate_result`, 124-137; `write_gate_summary`, 139-150; 982)  
 
 Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12600 秒が既定です。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (20-23)  
 
@@ -126,7 +126,7 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 | --- | --- |
 | `implementation.diff` | checks、レビュー、PR 本文生成。 |
 | `checks-status.txt`、`checks-fix-attempts.txt`、`skipped-phases.md` | publisher の PR コメント。 |
-| `claude-review.md`、`codex-review.md` | publisher の PR コメント（`Review skipped:` 行のみ参照）。 |
+| `claude-review.md`、`codex-review.md` | publisher の PR コメント（`Review skipped:` 行、および gate `findings` の指摘要約を参照）。 |
 | `gate-results.tsv`、`gate-summary.txt` | publisher の公開可否判定（後続ステップの失敗より優先）、PR 本文の `## 実行結果`、失敗時の PR コメントと commit トレーラー。 |
 | `pr-body.md` | publisher の PR 本文。 |
 | `stopped.md`、`failure.md` | publisher の Issue コメント。 |
@@ -157,7 +157,7 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 
 PR タイトルは `commit-and-push.sh` が生成して `pr-title.txt` に書きます。エージェントが `commit` スキルで単一コミットとしてコミット済み（`TRUSTED_DEFAULT_SHA..HEAD` が1コミットのみ）なら、そのコミット件名（`create-pr` スキルと同じ絵文字付き Conventional Commits 形式）をそのまま使います。コミットがまだ無い異常系や、既存の `agent/issue-N` ブランチが再実行で rebase され複数コミットが積まれている場合は、直近のコミット件名がブランチ全体を代表しないため `feat: <Issue タイトル> (#N)` 形式のフォールバックへ回します。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも実行結果と `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_pr_title`, 156-168) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`compose_agent_body`, 165-302; `render_pr_body`, 436-472)  
 
-gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出力・`FAIL` 判定）は `gate-results.tsv` から決定的に通知します。PR 本文の `## 実行結果` に全 gate の結果を、PR コメントの「失敗理由」に `fail` の gate と理由を出力します。レビューのスキップ、省略フェーズ、テスト・設定ファイルの変更は PR コメントの `@AGENT_MENTION_USER 要確認項目` にまとめます。成功時は Issue にコメントしません。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_gate_failure_reasons`, 60-73) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_gate_results_section`, 66-86; `render_review_comment`, 303-434; 534-548)  
+gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出力）は `gate-results.tsv` から決定的に通知します。PR 本文の `## 実行結果` に全 gate の結果を、PR コメントの「失敗理由」に `fail` の gate と理由を出力します。レビュー指摘が残っただけの `FAIL` 判定は gate `findings` として記録し、`fail` とは区別して PR 本文の `## 実行結果` と PR コメントの `@AGENT_MENTION_USER 要確認項目`（「未解消の可能性があるレビュー指摘」）に指摘の要約を出力します。レビューのスキップ、省略フェーズ、テスト・設定ファイルの変更も同じ要確認項目にまとめます。成功時は Issue にコメントしません。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_gate_failure_reasons`, 60-73) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_gate_results_section`, 66-87; `render_review_comment`, 304-457; 534-548)  
 
 `commit-and-push.sh` の `push_error` は、失敗フェーズと exit code を `.agent-run/push-failure.md` に書くだけで、コメントは投稿しません（コメントは `publish` ジョブが担当します）。`publish-agent-results.sh` の `publish_error` は、PR 番号が確定する前（既存 PR 検索・作成）は Issue に、確定した後（Draft/Ready 切り替え、ラベル操作、レビューコメント投稿）は PR にコメントし、常に元の非 0 終了コードを返します。PR コメント投稿自体の失敗は警告だけです。 [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (`push_error`, 16-31) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`publish_error`, 17-39)  
 
@@ -170,11 +170,12 @@ gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出�
 | 差分確定前の想定外エラー（サンドボックス検証の失敗など） | `on_error` が `failure.md` を書き、runner は非 0 終了する。publisher が Issue にコメントし、PR は作らない。 |
 | 実装前の時間予算不足・Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、直近フェーズの `current.err` があれば Actions のログへ出力し、runner は終了コード 0 で終わる。publisher は失敗判定より先に `stopped.md` を確認し、その内容を Issue にコメントして公開しない。 |
 | checks | 最大 3 回まで Codex 修正を試みる。最終的に非 0 で終わると gate `checks` を `fail` のまま記録する。deadline で checks を実行できない場合だけ `SKIPPED` と記録し、既存の `fail` は維持する。 |
-| 実装レビューの判定 | checks が失敗していても Claude・Codex の両レビューを実行する。コマンド失敗・不正出力・`FAIL` 判定は gate を `fail` のまま残す。 |
+| 実装レビューの判定 | checks が失敗していても Claude・Codex の両レビューを実行する。コマンド失敗・不正出力は gate を `fail` のまま残す。`FAIL` 判定（指摘）は gate `findings` として記録し、`gate_failed` には影響しない。 |
 | deadline による実装レビューのスキップ | gate を `skip` と記録する。checks は再実行せず、直前の結果を維持する。 |
 | reviewer による作業ツリー・index・履歴の変更 | レビュー前の状態に戻して gate を `skip` と記録し、checks を再実行する。checks が `SKIPPED` になるのは再実行の時間が足りないときだけ。 |
 | PR 本文・コミット | 省略やフォールバック警告を記録し、publisher が安全なフォールバックを使う。`gate-summary.txt` が欠落・不正なときは成果物を失敗として公開する。 |
 | 差分確定後の gate 失敗 | ブランチを push し、Draft PR を作成・更新する（Draft 非対応時は通常 PR + `agent:needs-attention`）。失敗理由をコミットと PR コメントに記録し、Issue ではなく PR にコメントする。publisher は非 0 終了する。 |
+| レビュー指摘のみ残る（gate `findings`、checks 成功・コマンド失敗や不正出力なし） | 通常 PR として公開する（Draft 化しない）。残った指摘は PR コメントの要確認項目にまとめる。publisher は 0 終了する。 |
 | マージ済み PR・生成された GitHub Actions workflow の変更 | 安全停止する。実装差分や gate 結果に関わらず Issue にコメントし、コミット・push を行わない。 |
 | PR 番号確定前の publisher 失敗 | ブランチ検証・コミット・push・PR 作成のエラーを Issue に報告し、非 0 終了する。 |
 | PR 番号確定後の publisher 失敗 | Draft/Ready 切り替えやラベル操作のエラーを PR に報告し、非 0 終了する。レビューコメント投稿の失敗は警告だけ記録する。 |

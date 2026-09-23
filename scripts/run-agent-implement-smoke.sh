@@ -528,7 +528,7 @@ if grep -Fq 'codex-implementation-fix.md' "$agent_implement_source" &&
    grep -Fq '"ISSUE=$run_dir/issue.md"' "$agent_implement_source" &&
    grep -Fq '"PLAN=$run_dir/final-plan.md"' "$agent_implement_source" &&
    grep -Fq '"REVIEW=$run_dir/$reviewer-review.md"' "$agent_implement_source" &&
-   grep -Fq '"BASE_SHA=$trusted_default_sha"' "$agent_implement_source"; then
+   grep -Fq '"BASE_SHA=$run_dir/$reviewer-base-sha.txt"' "$agent_implement_source"; then
   pass "Codex 実装修正に ISSUE / PLAN / REVIEW / BASE_SHA を渡す"
 else
   fail "Codex 実装修正に ISSUE / PLAN / REVIEW / BASE_SHA を渡す"
@@ -1225,6 +1225,63 @@ else
   fi
 fi
 
+# review_and_fix が BASE_SHA を render_prompt にファイルパスとして渡すことを
+# 実際に実行して確かめる。値をそのまま渡すと render_prompt 内の
+# read_text() が SHA 文字列をファイルパスとして開こうとして FileNotFoundError
+# で落ちる回帰を検出するため、grep による文字列一致だけに頼らない。
+review_and_fix_fixture="$tmpdir/review-and-fix-repo"
+if init_fixture_repo "$review_and_fix_fixture" &&
+   mkdir -p "$review_and_fix_fixture/.github/agent-prompts" &&
+   cp "$REPO_ROOT/.github/agent-prompts/codex-implementation-fix.md" \
+     "$review_and_fix_fixture/.github/agent-prompts/codex-implementation-fix.md" &&
+   fixture_git -C "$review_and_fix_fixture" add -A &&
+   fixture_git -C "$review_and_fix_fixture" -c user.name=smoke -c user.email=smoke@example.invalid commit -qm 'chore: base'; then
+  review_and_fix_trusted_sha="$(fixture_git -C "$review_and_fix_fixture" rev-parse HEAD)"
+
+  run_review_and_fix_fixture() {
+    set -Eeuo pipefail
+    local definition="$1" trusted_default_sha="$2"
+    run_dir=.agent-run
+    phase=fixture
+    codex_timeout=1800
+    mkdir -p "$run_dir"
+    printf 'issue\n' >"$run_dir/issue.md"
+    printf 'plan\n' >"$run_dir/final-plan.md"
+    printf 'claude-review\n' >"$run_dir/claude-review.md"
+    begin_phase() { phase="$1"; }
+    deadline_allows() { :; }
+    record_skip() { :; }
+    record_fix_round() { :; }
+    run_review() { review_verdict=FAIL; }
+    run_logged() {
+      local out="$1" err="$2"
+      : >"$out"
+      : >"$err"
+      return 0
+    }
+    eval "$definition"
+    review_and_fix claude
+  }
+
+  review_and_fix_output="$tmpdir/review-and-fix-output"
+  review_and_fix_status=0
+  run_in_fixture_repo "$review_and_fix_fixture" run_review_and_fix_fixture \
+    "$review_and_fix_definition" "$review_and_fix_trusted_sha" \
+    >"$review_and_fix_output" 2>&1 || review_and_fix_status=$?
+
+  if [[ "$review_and_fix_status" -eq 0 ]] &&
+     grep -Fq "$review_and_fix_trusted_sha" "$review_and_fix_fixture/.agent-run/claude-fix-prompt.md" 2>/dev/null &&
+     { [[ ! -s "$review_and_fix_fixture/.agent-run/skipped-phases.md" ]] ||
+       ! grep -Fq 'failed (exit' "$review_and_fix_fixture/.agent-run/skipped-phases.md"; }; then
+    pass "review_and_fix はクラッシュせず BASE_SHA をファイル経由で修正プロンプトに埋め込む"
+  else
+    fail "review_and_fix はクラッシュせず BASE_SHA をファイル経由で修正プロンプトに埋め込む"
+    cat "$review_and_fix_output" >&2
+  fi
+else
+  fail "review_and_fix 検証用の fixture リポジトリを作成できない"
+fi
+
 if grep -Fq 'id-token: write' "$workflow_source" && \
   grep -Fq 'secrets.AGENT_AUTH_AWS_ROLE_ARN' "$workflow_source"; then
   pass "Codex subscription 認証用に GitHub OIDC を有効にする"
@@ -1910,7 +1967,7 @@ else
 fi
 
 # Execute the runner's actual checks/review functions with deterministic external tools.
-for gate_scenario in pass checks-fail claude-fail codex-fail claude-command codex-command invalid-output deadline modified-state; do
+for gate_scenario in pass checks-fail claude-fail codex-fail claude-command codex-command claude-empty-findings invalid-output deadline modified-state; do
   gate_fixture="$tmpdir/gates-$gate_scenario"
   mkdir -p "$gate_fixture"
   (
@@ -1939,6 +1996,8 @@ for gate_scenario in pass checks-fail claude-fail codex-fail claude-command code
         printf 'invalid\n' >"$5"
       elif [[ "$gate_scenario" == "$1-fail" ]]; then
         printf '{"verdict":"FAIL","findings":"fixture finding"}\n' >"$5"
+      elif [[ "$gate_scenario" == "$1-empty-findings" ]]; then
+        printf '{"verdict":"FAIL","findings":"   "}\n' >"$5"
       else
         printf '{"verdict":"PASS","findings":"clear"}\n' >"$5"
       fi
@@ -1954,12 +2013,15 @@ for gate_scenario in pass checks-fail claude-fail codex-fail claude-command code
   ) >"$gate_fixture/output" 2>&1
   gate_status=$?
   expected_status=1
-  case "$gate_scenario" in pass|deadline|modified-state) expected_status=0 ;; esac
+  case "$gate_scenario" in pass|deadline|modified-state|claude-fail|codex-fail) expected_status=0 ;; esac
   if [[ "$gate_status" -eq "$expected_status" ]] &&
      grep -Fxq pr-body "$gate_fixture/phases" &&
      [[ "$(wc -l <"$gate_fixture/gate-results.tsv")" -eq 3 ]] &&
      { [[ "$gate_scenario" == deadline ]] ||
-       { grep -Fxq claude "$gate_fixture/phases" && grep -Fxq codex "$gate_fixture/phases"; }; }; then
+       { grep -Fxq claude "$gate_fixture/phases" && grep -Fxq codex "$gate_fixture/phases"; }; } &&
+     { [[ "$gate_scenario" != claude-fail ]] || grep -Fq $'claude-review\tfindings\t' "$gate_fixture/gate-results.tsv"; } &&
+     { [[ "$gate_scenario" != codex-fail ]] || grep -Fq $'codex-review\tfindings\t' "$gate_fixture/gate-results.tsv"; } &&
+     { [[ "$gate_scenario" != claude-empty-findings ]] || grep -Fq $'claude-review\tfail\t' "$gate_fixture/gate-results.tsv"; }; then
     pass "runner gate fixture: $gate_scenario は後続レビュー・本文生成を完了して正しい終了コードを返す"
   else
     fail "runner gate fixture: $gate_scenario"
@@ -2010,7 +2072,12 @@ run_publisher_fixture() {
         $'claude-review\tfail\tcommand-failed\tCloses #999 and Fixes fixture/repo#100' \
         $'codex-review\tpass\t0\t-' >.agent-run/gate-summary.txt ;;
     claude-fail|codex-fail|claude-command|codex-command)
-      cp "$tmpdir/gates-$publish_scenario/gate-summary.txt" .agent-run/gate-summary.txt ;;
+      cp "$tmpdir/gates-$publish_scenario/gate-summary.txt" .agent-run/gate-summary.txt
+      # findings ゲートを要確認項目コメントへ載せる検証のため、レビュー本文の実体も揃える。
+      for review_name in claude-review codex-review; do
+        [[ -f "$tmpdir/gates-$publish_scenario/$review_name.md" ]] &&
+          cp "$tmpdir/gates-$publish_scenario/$review_name.md" ".agent-run/$review_name.md"
+      done ;;
     unknown) rm .agent-run/gate-summary.txt; AGENT_RESULT=success ;;
     no-diff) rm .agent-run/implementation.diff; unset TRUSTED_DEFAULT_SHA ;;
     stopped)
@@ -2140,12 +2207,15 @@ for publish_scenario in new existing unsupported existing-unsupported success su
         ! grep -q '^issue comment ' "$publisher_fixture/calls" || publish_ok=false ;;
     *)
       expected_status=1
-      case "$publish_scenario" in success|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error) expected_status=0 ;; esac
+      case "$publish_scenario" in success|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error|claude-fail|codex-fail) expected_status=0 ;; esac
       [[ "$publish_status" == "$expected_status" ]] &&
         grep -Fxq 'git push' "$publisher_fixture/calls" &&
         grep -q '^pr comment 42 ' "$publisher_fixture/calls" &&
         ! grep -q '^issue comment ' "$publisher_fixture/calls" &&
         grep -q '^## 実行結果' "$publisher_fixture/temp/agent-pr.md" || publish_ok=false
+      if [[ "$publish_scenario" == claude-fail || "$publish_scenario" == codex-fail ]]; then
+        grep -Fq 'fixture finding' "$publisher_fixture/temp/agent-pr-comment.md" || publish_ok=false
+      fi
       if [[ "$expected_status" == 1 ]]; then
         fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '<!-- agent-implement:gate-failure-trailer -->' || publish_ok=false
         fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq '失敗理由:' || publish_ok=false
@@ -2177,7 +2247,7 @@ for publish_scenario in new existing unsupported existing-unsupported success su
           [[ "$commit_message" == *'Closes `#999`'* && "$commit_message" == *'Fixes `fixture/repo#100`'* ]] &&
             ! grep -Eq 'Closes[[:space:]]+#999|Fixes[[:space:]]+fixture/repo#100' <<<"$commit_message" || publish_ok=false ;;
         committed) fixture_git -C "$publisher_fixture" log -1 --format=%B | grep -Fq 'Original rationale.' || publish_ok=false ;;
-        success|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error) ! grep -q -- '--draft' "$publisher_fixture/calls" || publish_ok=false ;;
+        success|success-stale-trailer|success-legacy-trailer|success-legacy-body|later-failure|remove-label-error|claude-fail|codex-fail) ! grep -q -- '--draft' "$publisher_fixture/calls" || publish_ok=false ;;
         *) grep -q '^pr create .*--draft' "$publisher_fixture/calls" || publish_ok=false ;;
       esac ;;
   esac
@@ -2204,7 +2274,7 @@ for body_scenario in normal fallback truncated; do
   pr_body_limit=60000
   if render_pr_body "$run_dir/body.md" "$run_dir/notes.md" &&
      [[ "$(wc -c <"$run_dir/body.md")" -le 60000 ]] &&
-     grep -Fq 'claude-review: FAIL' "$run_dir/body.md" &&
+     grep -Fq 'claude-review: 指摘あり・要確認' "$run_dir/body.md" &&
      grep -Fq 'codex-review: PASS' "$run_dir/body.md" &&
      grep -Fq 'checks: PASS' "$run_dir/body.md" &&
      grep -Fq 'Closes #4242' "$run_dir/body.md" &&
