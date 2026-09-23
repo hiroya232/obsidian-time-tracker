@@ -1,8 +1,10 @@
-# AI駆動開発 DevContainer テンプレート
+# AI駆動開発コンテナテンプレート
 
-GitHub Codespaces / Dev Container 上で Claude Code・Codex CLI をセキュアに実行するためのテンプレート。  
-このファイルは aidd-template が管理する。  
-利用側のプロジェクトでは編集・削除しない。
+GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対話的なコーディングと、GitHub Actions による AI 自動実装を、セキュアに実行するためのテンプレート。
+
+> [!IMPORTANT]
+> このファイルは aidd-template が管理する。  
+> 利用側のプロジェクトでは編集・削除しない。
 
 ## 使い方
 
