@@ -661,6 +661,11 @@ run_review() {
     elif ! findings="$(read_findings "$result")"; then
       verdict=SKIPPED
       reason="reviewer returned invalid findings"
+    elif [[ "$verdict" == FAIL && -z "${findings//[[:space:]]/}" ]]; then
+      # FAIL なのに指摘本文が空という矛盾した出力を、非ブロッキングの
+      # findings として素通りさせない。checks 失敗等と同じく fail のまま残す。
+      verdict=SKIPPED
+      reason="reviewer returned a FAIL verdict with empty findings"
     else
       printf '%s\n' "$findings" >"$review_file"
       review_verdict="$verdict"

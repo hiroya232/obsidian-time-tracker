@@ -1967,7 +1967,7 @@ else
 fi
 
 # Execute the runner's actual checks/review functions with deterministic external tools.
-for gate_scenario in pass checks-fail claude-fail codex-fail claude-command codex-command invalid-output deadline modified-state; do
+for gate_scenario in pass checks-fail claude-fail codex-fail claude-command codex-command claude-empty-findings invalid-output deadline modified-state; do
   gate_fixture="$tmpdir/gates-$gate_scenario"
   mkdir -p "$gate_fixture"
   (
@@ -1996,6 +1996,8 @@ for gate_scenario in pass checks-fail claude-fail codex-fail claude-command code
         printf 'invalid\n' >"$5"
       elif [[ "$gate_scenario" == "$1-fail" ]]; then
         printf '{"verdict":"FAIL","findings":"fixture finding"}\n' >"$5"
+      elif [[ "$gate_scenario" == "$1-empty-findings" ]]; then
+        printf '{"verdict":"FAIL","findings":"   "}\n' >"$5"
       else
         printf '{"verdict":"PASS","findings":"clear"}\n' >"$5"
       fi
@@ -2018,7 +2020,8 @@ for gate_scenario in pass checks-fail claude-fail codex-fail claude-command code
      { [[ "$gate_scenario" == deadline ]] ||
        { grep -Fxq claude "$gate_fixture/phases" && grep -Fxq codex "$gate_fixture/phases"; }; } &&
      { [[ "$gate_scenario" != claude-fail ]] || grep -Fq $'claude-review\tfindings\t' "$gate_fixture/gate-results.tsv"; } &&
-     { [[ "$gate_scenario" != codex-fail ]] || grep -Fq $'codex-review\tfindings\t' "$gate_fixture/gate-results.tsv"; }; then
+     { [[ "$gate_scenario" != codex-fail ]] || grep -Fq $'codex-review\tfindings\t' "$gate_fixture/gate-results.tsv"; } &&
+     { [[ "$gate_scenario" != claude-empty-findings ]] || grep -Fq $'claude-review\tfail\t' "$gate_fixture/gate-results.tsv"; }; then
     pass "runner gate fixture: $gate_scenario は後続レビュー・本文生成を完了して正しい終了コードを返す"
   else
     fail "runner gate fixture: $gate_scenario"
