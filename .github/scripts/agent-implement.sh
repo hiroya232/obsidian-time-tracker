@@ -667,7 +667,9 @@ run_review() {
       if [[ "$verdict" == PASS ]]; then
         record_gate_result "$reviewer-review" pass PASS -
       else
-        record_gate_result "$reviewer-review" fail FAIL "$findings"
+        # レビュー指摘そのものは gate 失敗（Draft PR）にしない。
+        # 指摘は要確認項目としてPRコメントに残し、通常PRとして公開する。
+        record_gate_result "$reviewer-review" findings FAIL "$findings"
       fi
       return 0
     fi
@@ -709,9 +711,10 @@ review_and_fix() {
   before_head="$(git rev-parse HEAD)"
   stage_implementation_changes
   before_tree="$(git write-tree)"
+  printf '%s\n' "$trusted_default_sha" >"$run_dir/$reviewer-base-sha.txt"
   render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-    "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$trusted_default_sha"
+    "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$run_dir/$reviewer-base-sha.txt"
   run_logged "$fix_report" "$run_dir/$reviewer-fix.err" \
     run_codex ci-implement - \
     <"$fix_prompt" || fix_status=$?
