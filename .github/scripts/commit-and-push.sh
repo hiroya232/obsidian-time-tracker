@@ -92,8 +92,8 @@ reject_generated_workflows() {
 }
 
 phase="preparing branch changes"
-git config user.name "agent-implement[bot]"
-git config user.email "agent-implement[bot]@users.noreply.github.com"
+git config user.name "hiroya232"
+git config user.email "42272538+hiroya232@users.noreply.github.com"
 phase="configuring Git authentication"
 gh auth setup-git
 git reset --quiet -- .
@@ -127,13 +127,28 @@ if git diff --cached --quiet; then
     git log -1 --format=%B >"$RUNNER_TEMP/agent-existing-commit-message.txt"
     strip_gate_failure_trailer \
       <"$RUNNER_TEMP/agent-existing-commit-message.txt" \
+      >"$RUNNER_TEMP/agent-stripped-commit-message.txt"
+    split_attribution_trailer body \
+      <"$RUNNER_TEMP/agent-stripped-commit-message.txt" \
       >"$RUNNER_TEMP/agent-commit-message.txt"
+    trailers="$(split_attribution_trailer trailers <"$RUNNER_TEMP/agent-stripped-commit-message.txt")"
     if [[ "$agent_failed" == true ]]; then
       render_gate_failure_trailer >>"$RUNNER_TEMP/agent-commit-message.txt"
     fi
-    if ! cmp -s "$RUNNER_TEMP/agent-existing-commit-message.txt" "$RUNNER_TEMP/agent-commit-message.txt"; then
-      phase="normalizing gate result in existing commit message"
-      git -c core.hooksPath=/dev/null commit --amend --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
+    # Preserve attribution from Claude and all unrelated terminal trailers.
+    trailers="$(printf 'subject\n\n%s\n' "$trailers" | git interpret-trailers --parse)"
+    for required in 'Co-Authored-By: Codex <noreply@openai.com>' 'Generated-By: agent-implement'; do
+      if ! grep -Fxq "$required" <<<"$trailers"; then
+        trailers="${trailers:+$trailers$'\n'}$required"
+      fi
+    done
+    printf '\n%s\n\n' "$trailers" >>"$RUNNER_TEMP/agent-commit-message.txt"
+    identity='hiroya232 <42272538+hiroya232@users.noreply.github.com>'
+    if ! cmp -s "$RUNNER_TEMP/agent-existing-commit-message.txt" "$RUNNER_TEMP/agent-commit-message.txt" ||
+      [[ "$(git log -1 --format='%an <%ae>')" != "$identity" ]] ||
+      [[ "$(git log -1 --format='%cn <%ce>')" != "$identity" ]]; then
+      phase="normalizing attribution and gate result in existing commit message"
+      git -c core.hooksPath=/dev/null commit --amend --reset-author --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
     else
       printf 'No new changes to commit; the existing commit message already reflects the gate result.\n'
     fi
@@ -147,6 +162,7 @@ else
     if [[ "$agent_failed" == true ]]; then
       render_gate_failure_trailer
     fi
+    render_attribution_trailer
   } >"$RUNNER_TEMP/agent-commit-message.txt"
   git -c core.hooksPath=/dev/null commit --no-verify -F "$RUNNER_TEMP/agent-commit-message.txt"
 fi

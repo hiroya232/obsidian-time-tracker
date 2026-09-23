@@ -752,7 +752,8 @@ compose_fix_rounds() {
 }
 
 verify_commit_phase() {
-  local head_before="$1" head_after subject commit_count parent
+  local head_before="$1" head_after subject commit_count parent trailers
+  local identity="hiroya232 <42272538+hiroya232@users.noreply.github.com>"
 
   git diff --no-ext-diff --binary "$trusted_default_sha" -- \
     . ':!.agent-run' ':!.agent-input' >"$run_dir/commit-phase.diff"
@@ -771,10 +772,17 @@ verify_commit_phase() {
   commit_count="$(git rev-list --count "$head_before..$head_after")"
   subject="$(git log -1 --format=%s)"
   parent="$(git rev-parse "$head_after^")"
+  trailers="$(git log -1 --format=%B | git interpret-trailers --parse)"
   if [[ "$commit_count" == 1 ]] &&
     [[ "$parent" == "$head_before" ]] &&
     [[ -z "$(git status --porcelain -- . ':!.agent-run' ':!.agent-input')" ]] &&
-    [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]]; then
+    [[ "$subject" =~ ^[a-z]+(\([^\(\)]+\))?!?:\ .+ ]] &&
+    [[ "$(git log -1 --format='%an <%ae>')" == "$identity" ]] &&
+    [[ "$(git log -1 --format='%cn <%ce>')" == "$identity" ]] &&
+    grep -Fxq 'Co-Authored-By: Codex <noreply@openai.com>' <<<"$trailers" &&
+    grep -Fxq 'Co-Authored-By: Claude <noreply@anthropic.com>' <<<"$trailers" &&
+    grep -Fxq 'Generated-By: agent-implement' <<<"$trailers" &&
+    grep -Fxq "Closes: #$ISSUE_NUMBER" <<<"$trailers"; then
     return 0
   fi
 
@@ -963,8 +971,8 @@ fi
 phase="Claude commit"
 begin_phase "$phase"
 if deadline_allows "$claude_timeout"; then
-  git config user.name "agent-implement[bot]"
-  git config user.email "agent-implement[bot]@users.noreply.github.com"
+  git config user.name "hiroya232"
+  git config user.email "42272538+hiroya232@users.noreply.github.com"
   printf '%s\n' "$ISSUE_NUMBER" >"$run_dir/issue-number.txt"
   render_prompt .github/agent-prompts/claude-commit.md "$run_dir/commit-prompt.md" \
     "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"

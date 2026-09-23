@@ -10,8 +10,8 @@ set -euo pipefail
 
 branch="agent/issue-$ISSUE_NUMBER"
 gh auth setup-git
-git config user.name "agent-implement[bot]"
-git config user.email "agent-implement[bot]@users.noreply.github.com"
+git config user.name "hiroya232"
+git config user.email "42272538+hiroya232@users.noreply.github.com"
 git restore --source=HEAD --staged --worktree -- .
 git fetch origin "$DEFAULT_BRANCH"
 trusted_default_sha="$(git rev-parse "origin/$DEFAULT_BRANCH")"
