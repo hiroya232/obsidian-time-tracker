@@ -2115,7 +2115,8 @@ run_publisher_fixture() {
           case "$SMOKE_PUBLISH_SCENARIO" in
             existing|existing-unsupported|permission|label-error) printf '42\tOPEN\tfalse\n' ;;
             existing-draft-labeled|success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body) printf '42\tOPEN\ttrue\n' ;;
-            merged|merged-after-push) printf '42\tMERGED\tfalse\n' ;;
+            merged|merged-after-push) printf '[{"number":42,"state":"MERGED","isDraft":false}]\n' | jq -r "${!#}" ;;
+            closed) printf '[{"number":41,"state":"CLOSED","isDraft":false}]\n' | jq -r "${!#}" ;;
           esac
         fi ;;
       'pr create'|'pr ready')
@@ -2162,7 +2163,7 @@ assert_publisher_excludes_apm_changes() {
     ! fixture_git -C "$publisher_fixture" ls-tree -r HEAD --name-only | grep -Fxq '.claude/local.json'
 }
 
-for publish_scenario in new existing unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff stopped merged merged-after-push push-failure permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
+for publish_scenario in new existing closed unsupported existing-unsupported success success-existing success-stale-trailer success-legacy-trailer success-legacy-body existing-draft-labeled later-failure committed unknown no-diff stopped merged merged-after-push push-failure permission label-error remove-label-error closing-keywords claude-fail codex-fail claude-command codex-command; do
   publisher_fixture="$tmpdir/publisher-$publish_scenario"
   init_fixture_repo "$publisher_fixture"
   fixture_git -C "$publisher_fixture" checkout -qb agent/issue-4242
@@ -2236,6 +2237,9 @@ for publish_scenario in new existing unsupported existing-unsupported success su
             grep -q -- '--add-label agent:needs-attention' "$publisher_fixture/calls" &&
             grep -Fq '通常の PR' "$publisher_fixture/temp/agent-pr-comment.md" || publish_ok=false ;;
         existing) grep -q '^pr ready .*--undo' "$publisher_fixture/calls" || publish_ok=false ;;
+        closed)
+          grep -q '^pr create .*--draft' "$publisher_fixture/calls" &&
+            ! grep -Eq '^pr (reopen|edit 41)' "$publisher_fixture/calls" || publish_ok=false ;;
         success-existing|success-stale-trailer|success-legacy-trailer|success-legacy-body)
           grep -q '^pr ready ' "$publisher_fixture/calls" &&
             ! grep -q -- '--undo' "$publisher_fixture/calls" &&

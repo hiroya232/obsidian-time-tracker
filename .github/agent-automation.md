@@ -2,7 +2,7 @@
 
 ## 概要  
 
-Issue に `agent` ラベルを付けると workflow が起動します。DevContainer 内で Claude と Codex が計画、実装、レビュー、チェックを行い、`agent/issue-<N>` の PR を作成または更新します。マージは自動化しません。固定ブランチ名と既存 PR の検索により再実行は冪等です。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (3-5, 19, 56-67, 156-162) [.github/scripts/prepare-issue-branch.sh](scripts/prepare-issue-branch.sh) [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (52-66) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (147-159, 483-511)  
+Issue に `agent` ラベルを付けると workflow が起動します。DevContainer 内で Claude と Codex が計画、実装、レビュー、チェックを行い、`agent/issue-<N>` の PR を作成または更新します。マージは自動化しません。固定ブランチ名と既存 PR の検索により再実行は冪等です。クローズ済み（未マージ）の PR は再利用せず新規作成します。 [.github/workflows/agent-implement.yml](workflows/agent-implement.yml) (3-5, 19, 56-67, 156-162) [.github/scripts/prepare-issue-branch.sh](scripts/prepare-issue-branch.sh) [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (52-66) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (146-160, 497-533)  
 
 ## 全体フロー  
 
@@ -151,13 +151,13 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 4. `AGENT_PUSHED != true` のときは `.agent-run/push-failure.md`（なければ生成）を Issue にコメントして終了する。  
 5. 既存 PR を再検索し、push 後にマージされていたときは Issue にコメントして停止する。  
 6. `pr-title.txt` から PR タイトルを読み、本文末尾に gate 結果（`## 実行結果`）を追記し、`## 関連` とともに温存する。  
-7. PR を作成または更新する。`agent_failed` のときは Draft PR として公開し、既存の Ready PR は Draft に戻す。Draft PR が使えないと判明したときは通常の PR を作成・更新して `agent:needs-attention` を付与する。`agent_failed` でなければ Ready 化し、`agent:needs-attention` を除去する。  
+7. PR を作成または更新する。既存 PR がクローズ済み（未マージ）のときは再利用せず新規作成する。ブランチが残っていると `prepare-issue-branch.sh` がそのコミットを引き継ぐため、実装を破棄する場合は PR のクローズに加えてブランチも削除する。`agent_failed` のときは Draft PR として公開し、既存の Ready PR は Draft に戻す。Draft PR が使えないと判明したときは通常の PR を作成・更新して `agent:needs-attention` を付与する。`agent_failed` でなければ Ready 化し、`agent:needs-attention` を除去する。  
 8. checks 結果・省略フェーズ・レビュー結果・テストファイル変更・設定ファイル変更をまとめた PR コメントを投稿する。`agent_failed` のときは Draft／通常 PR のどちらで公開したかと失敗理由を先頭に追記する。Issue にはコメントしない。  
-9. `agent_failed` のときは publisher 自体も非 0 終了する（PR は公開済みのまま）。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (43-61, 64, 131-159, 474-511, 520-552, 555-556)  
+9. `agent_failed` のときは publisher 自体も非 0 終了する（PR は公開済みのまま）。 [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (43-61, 64, 132-160, 497-533, 542-574, 577-578)  
 
 PR タイトルは `commit-and-push.sh` が生成して `pr-title.txt` に書きます。エージェントが `commit` スキルで単一コミットとしてコミット済み（`TRUSTED_DEFAULT_SHA..HEAD` が1コミットのみ）なら、そのコミット件名（`create-pr` スキルと同じ絵文字付き Conventional Commits 形式）をそのまま使います。コミットがまだ無い異常系や、既存の `agent/issue-N` ブランチが再実行で rebase され複数コミットが積まれている場合は、直近のコミット件名がブランチ全体を代表しないため `feat: <Issue タイトル> (#N)` 形式のフォールバックへ回します。本文の `## 要確認項目` は PR コメントへ移し、closing keyword を無効化して `## 関連` に `Closes #N` を追加します。生成本文が上限を超えたときも実行結果と `## 関連` は温存されます。診断文字列のバッククォートは剥がし、inline code 化して他の Issue を閉じないようにします。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_pr_title`, 156-168) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`compose_agent_body`, 165-302; `render_pr_body`, 436-472)  
 
-gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出力）は `gate-results.tsv` から決定的に通知します。PR 本文の `## 実行結果` に全 gate の結果を、PR コメントの「失敗理由」に `fail` の gate と理由を出力します。レビュー指摘が残っただけの `FAIL` 判定は gate `findings` として記録し、`fail` とは区別して PR 本文の `## 実行結果` と PR コメントの `@AGENT_MENTION_USER 要確認項目`（「未解消の可能性があるレビュー指摘」）に指摘の要約を出力します。レビューのスキップ、省略フェーズ、テスト・設定ファイルの変更も同じ要確認項目にまとめます。成功時は Issue にコメントしません。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_gate_failure_reasons`, 60-73) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_gate_results_section`, 66-87; `render_review_comment`, 304-457; 534-548)  
+gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出力）は `gate-results.tsv` から決定的に通知します。PR 本文の `## 実行結果` に全 gate の結果を、PR コメントの「失敗理由」に `fail` の gate と理由を出力します。レビュー指摘が残っただけの `FAIL` 判定は gate `findings` として記録し、`fail` とは区別して PR 本文の `## 実行結果` と PR コメントの `@AGENT_MENTION_USER 要確認項目`（「未解消の可能性があるレビュー指摘」）に指摘の要約を出力します。レビューのスキップ、省略フェーズ、テスト・設定ファイルの変更も同じ要確認項目にまとめます。成功時は Issue にコメントしません。 [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`render_gate_failure_reasons`, 60-73) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`render_gate_results_section`, 66-87; `render_review_comment`, 304-457; 556-570)  
 
 `commit-and-push.sh` の `push_error` は、失敗フェーズと exit code を `.agent-run/push-failure.md` に書くだけで、コメントは投稿しません（コメントは `publish` ジョブが担当します）。`publish-agent-results.sh` の `publish_error` は、PR 番号が確定する前（既存 PR 検索・作成）は Issue に、確定した後（Draft/Ready 切り替え、ラベル操作、レビューコメント投稿）は PR にコメントし、常に元の非 0 終了コードを返します。PR コメント投稿自体の失敗は警告だけです。 [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (`push_error`, 16-31) [.github/scripts/publish-agent-results.sh](scripts/publish-agent-results.sh) (`publish_error`, 17-39)  
 
