@@ -146,8 +146,9 @@ fi
 existing_pr=""
 pr_state=""
 phase="existing pull request lookup"
+# CLOSED は候補から除くが、後続のマージ競合検知に MERGED が必要なため --state all のまま取得する。
 pr_list_line="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all \
-  --json number,state,isDraft --jq '.[0] | select(.) | [.number, .state, .isDraft] | @tsv')"
+  --json number,state,isDraft --jq 'map(select(.state != "CLOSED")) | .[0] | select(.) | [.number, .state, .isDraft] | @tsv')"
 if [[ -n "$pr_list_line" ]]; then
   IFS=$'\t' read -r existing_pr pr_state pr_is_draft <<<"$pr_list_line"
 fi
@@ -507,7 +508,6 @@ if [[ -n "$existing_pr" ]]; then
   phase="updating pull request"
   pr_number="$existing_pr"
   pr_url="$github_server_url/$GITHUB_REPOSITORY/pull/$existing_pr"
-  [[ "$pr_state" == OPEN ]] || gh pr reopen "$existing_pr" --repo "$GITHUB_REPOSITORY"
   gh pr edit "$existing_pr" --repo "$GITHUB_REPOSITORY" \
     --title "$pr_title" \
     --body-file "$RUNNER_TEMP/agent-pr.md"
