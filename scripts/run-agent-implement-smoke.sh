@@ -912,7 +912,9 @@ else
 
   sandbox_fixture="$tmpdir/codex-sandbox-probe"
   # HOME is replaced here, so this cannot test denying the actual Codex binary path.
-  sandbox_home="$(mktemp -d "$tmpdir/codex-sandbox-home.XXXXXXXX")" || {
+  # codex sandbox は bwrap で /tmp を隔離用の空 tmpfs に置き換えるため、
+  # HOME を /tmp 配下に置くとサンドボックス内から見えなくなり失敗する。
+  sandbox_home="$(mktemp -d /var/tmp/codex-sandbox-home.XXXXXXXX)" || {
     fail "Codex sandbox probe 用の一時 HOME を作成できる"
     sandbox_home=""
   }
