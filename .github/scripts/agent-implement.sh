@@ -26,6 +26,20 @@ fix_attempts=0
 checks_status=0
 checks_skipped=false
 
+# Model and effort settings for every phase; selection rationale is in .github/agent-automation.md.
+claude_plan_model="claude-opus-5-5"
+claude_plan_effort="high"
+claude_review_model="claude-opus-5-5"
+claude_review_effort="high"
+claude_pr_model="claude-sonnet-5"
+claude_pr_effort="medium"
+codex_plan_review_model="gpt-5.6-terra"
+codex_plan_review_effort="high"
+codex_implement_model="gpt-5.6-terra"
+codex_implement_effort="high"
+codex_review_model="gpt-5.6-terra"
+codex_review_effort="high"
+
 render_fenced_text() {
   local input_file="$1" max_bytes="$2"
   python3 - "$input_file" "$max_bytes" <<'PY'
@@ -115,6 +129,42 @@ stop_run() {
   exit 0
 }
 
+is_codex_model_error() {
+  local log_file
+  # Codex echoes the full (untrusted) Issue/plan/review prompt into stderr on unrelated
+  # failures too. A genuine API rejection is a short, self-contained diagnostic, so ignore
+  # logs too large to be one; this keeps prompt text that happens to mention model support
+  # from being misread as a rejection of the configured model.
+  local -i max_model_error_bytes=4096
+  for log_file in "$@"; do
+    [[ -s "$log_file" ]] || continue
+    (( $(wc -c <"$log_file") <= max_model_error_bytes )) || continue
+    if grep -qiE 'model_not_found|unsupported_model|unsupported[[:space:]]+model([^[:alnum:]_]|$)|model[[:space:]:]+([^[:space:]]+[[:space:]]+)?(is[[:space:]]+)?(currently[[:space:]]+)?(not supported|unsupported|does not exist|not found|not available|unavailable)([^[:alnum:]_]|$)|does not support[[:space:]]+(the[[:space:]]+)?model([^[:alnum:]_]|$)' "$log_file"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+fail_run_for_model_error() {
+  local phase_label="$1" model="$2"
+  shift 2
+  {
+    printf 'The automated implementation failed during **%s**: Codex model "%s" was rejected by the API.\n' \
+      "$phase_label" "$model"
+    printf 'No fallback model was attempted.\n'
+    local log_file
+    for log_file in "$@"; do
+      [[ -s "$log_file" ]] || continue
+      printf '\n%s:\n\n' "$log_file"
+      render_fenced_text "$log_file" 30000
+    done
+  } >"$run_dir/failure.md"
+  record_gate_result "$phase_label" fail model-unsupported "Codex model $model was rejected as unsupported"
+  printf 'FATAL: Codex model "%s" was rejected as unsupported during %s\n' "$model" "$phase_label" >&2
+  exit 1
+}
+
 trap on_error ERR
 
 begin_phase() {
@@ -125,6 +175,11 @@ begin_phase() {
 
 record_skip() {
   printf -- '- %s: %s\n' "$phase" "$1" >>"$run_dir/skipped-phases.md"
+}
+
+record_model_usage() {
+  local phase_label="$1" cli="$2" model="$3" effort="$4"
+  printf '%s\t%s\t%s\t%s\n' "$phase_label" "$cli" "$model" "$effort" >>"$run_dir/model-usage.tsv"
 }
 
 record_gate_result() {
@@ -239,6 +294,13 @@ codex_permission_args() {
     -c "permissions.$profile.network={enabled=false}"
 }
 
+codex_model_args() {
+  local model="$1" effort="$2"
+  printf '%s\n' \
+    -c "model=\"$model\"" \
+    -c "model_reasoning_effort=\"$effort\""
+}
+
 run_codex() {
   local profile="$1"
   shift
@@ -310,13 +372,17 @@ run_reviewer() {
   : >"$result"
   case "$reviewer" in
     claude)
+      record_model_usage "$reviewer-review" claude "$claude_review_model" "$claude_review_effort"
       run_logged "$raw" "${raw}.err" \
-        run_claude_readonly --output-format json --json-schema "$(<"$schema")" <"$prompt" || status=$?
+        run_claude_readonly --output-format json --model "$claude_review_model" --effort "$claude_review_effort" --json-schema "$(<"$schema")" <"$prompt" || status=$?
       jq '.structured_output // empty' "$raw" >"$result" || true
       ;;
     codex)
+      local -a model_args
+      mapfile -t model_args < <(codex_model_args "$codex_review_model" "$codex_review_effort")
+      record_model_usage "$reviewer-review" codex "$codex_review_model" "$codex_review_effort"
       run_logged "$raw" "${raw}.err" \
-        run_codex ci-review --output-schema "$schema" -o "$result" - <"$prompt" || status=$?
+        run_codex ci-review "${model_args[@]}" --output-schema "$schema" -o "$result" - <"$prompt" || status=$?
       ;;
     *)
       printf 'Unsupported reviewer: %s\n' "$reviewer" >&2
@@ -485,9 +551,15 @@ run_checks_with_fixes() {
     before_tree="$(git write-tree)"
     render_prompt .github/agent-prompts/codex-check-fix.md "$fix_prompt" \
       "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" "CHECKS=$run_dir/checks.md"
+    local -a model_args
+    mapfile -t model_args < <(codex_model_args "$codex_implement_model" "$codex_implement_effort")
+    record_model_usage "check-fix-$fix_attempts" codex "$codex_implement_model" "$codex_implement_effort"
     run_logged "$fix_report" "$run_dir/check-fix-$fix_attempts.err" \
-      run_codex ci-implement - \
+      run_codex ci-implement "${model_args[@]}" - \
       <"$fix_prompt" || fix_status=$?
+    if [[ "$fix_status" -ne 0 ]] && is_codex_model_error "$run_dir/check-fix-$fix_attempts.err"; then
+      fail_run_for_model_error checks "$codex_implement_model" "$run_dir/check-fix-$fix_attempts.err"
+    fi
     after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
     after_head="$(git rev-parse HEAD)"
     if [[ "$before_head" != "$after_head" ]]; then
@@ -643,6 +715,11 @@ run_review() {
   fi
   if [[ "$reviewer_changed" == true ]]; then
     restore_review_state "$review_snapshot" "$before_head"
+  fi
+  if [[ "$reviewer" == codex && "$status" -ne 0 ]] && is_codex_model_error "${raw}.err"; then
+    fail_run_for_model_error "$reviewer-review" "$codex_review_model" "${raw}.err"
+  fi
+  if [[ "$reviewer_changed" == true ]]; then
     reason="reviewer modified tracked files, the index, untracked files, or commit history; the pre-review state was restored"
     printf 'Review skipped: %s\n' "$reason" >"$review_file"
     record_skip "$reason"
@@ -720,9 +797,15 @@ review_and_fix() {
   render_prompt .github/agent-prompts/codex-implementation-fix.md "$fix_prompt" \
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
     "REVIEW=$run_dir/$reviewer-review.md" "BASE_SHA=$run_dir/$reviewer-base-sha.txt"
+  local -a model_args
+  mapfile -t model_args < <(codex_model_args "$codex_implement_model" "$codex_implement_effort")
+  record_model_usage "$reviewer-review-fix" codex "$codex_implement_model" "$codex_implement_effort"
   run_logged "$fix_report" "$run_dir/$reviewer-fix.err" \
-    run_codex ci-implement - \
+    run_codex ci-implement "${model_args[@]}" - \
     <"$fix_prompt" || fix_status=$?
+  if [[ "$fix_status" -ne 0 ]] && is_codex_model_error "$run_dir/$reviewer-fix.err"; then
+    fail_run_for_model_error "$reviewer-review" "$codex_implement_model" "$run_dir/$reviewer-fix.err"
+  fi
   after_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   after_head="$(git rev-parse HEAD)"
   if [[ "$before_head" != "$after_head" ]]; then
@@ -867,8 +950,9 @@ if ! deadline_allows "$claude_timeout"; then
 fi
 render_prompt .github/agent-prompts/claude-plan.md "$run_dir/plan-prompt.md" "ISSUE=$run_dir/issue.md"
 plan_status=0
+record_model_usage "claude-plan" claude "$claude_plan_model" "$claude_plan_effort"
 if ! run_logged "$run_dir/plan.md" "$run_dir/plan.err" \
-  run_claude_readonly --output-format text <"$run_dir/plan-prompt.md"; then
+  run_claude_readonly --model "$claude_plan_model" --effort "$claude_plan_effort" --output-format text <"$run_dir/plan-prompt.md"; then
   plan_status=1
 fi
 if [[ "$plan_status" -ne 0 || ! -s "$run_dir/plan.md" ]]; then
@@ -885,9 +969,14 @@ if deadline_allows "$codex_timeout"; then
     "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md"
   plan_review_status=0
   : >"$run_dir/plan-review.json"
+  mapfile -t model_args < <(codex_model_args "$codex_plan_review_model" "$codex_plan_review_effort")
+  record_model_usage "codex-plan-review" codex "$codex_plan_review_model" "$codex_plan_review_effort"
   run_logged "$run_dir/plan-review.raw.json" "$run_dir/plan-review.raw.json.err" \
-    run_codex ci-review --output-schema "$run_dir/plan-review-schema.json" -o "$run_dir/plan-review.json" - \
+    run_codex ci-review "${model_args[@]}" --output-schema "$run_dir/plan-review-schema.json" -o "$run_dir/plan-review.json" - \
       <"$run_dir/plan-review-prompt.md" || plan_review_status=$?
+  if [[ "$plan_review_status" -ne 0 ]] && is_codex_model_error "$run_dir/plan-review.raw.json.err"; then
+    fail_run_for_model_error "plan review" "$codex_plan_review_model" "$run_dir/plan-review.raw.json.err"
+  fi
   if [[ "$plan_review_status" -ne 0 ]]; then
     plan_review_reason="reviewer command failed (exit $plan_review_status)"
   elif ! plan_review_candidate="$(read_verdict "$run_dir/plan-review.json" 'PASS|REVISE')"; then
@@ -914,8 +1003,9 @@ if [[ "$plan_review_verdict" == REVISE ]]; then
     render_prompt .github/agent-prompts/claude-final-plan.md "$run_dir/final-plan-prompt.md" \
       "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/plan.md" "REVIEW=$run_dir/plan-review.md"
     final_plan_status=0
+    record_model_usage "claude-final-plan" claude "$claude_plan_model" "$claude_plan_effort"
     run_logged "$run_dir/final-plan.md" "$run_dir/final-plan.err" \
-      run_claude_readonly --output-format text <"$run_dir/final-plan-prompt.md" || final_plan_status=$?
+      run_claude_readonly --model "$claude_plan_model" --effort "$claude_plan_effort" --output-format text <"$run_dir/final-plan-prompt.md" || final_plan_status=$?
     if [[ "$final_plan_status" -ne 0 || ! -s "$run_dir/final-plan.md" ]]; then
       cp "$run_dir/plan.md" "$run_dir/final-plan.md"
     fi
@@ -935,9 +1025,14 @@ fi
 implementation_status=0
 render_prompt .github/agent-prompts/codex-implement.md "$run_dir/implementation-prompt.md" \
   "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md"
+mapfile -t model_args < <(codex_model_args "$codex_implement_model" "$codex_implement_effort")
+record_model_usage "codex-implementation" codex "$codex_implement_model" "$codex_implement_effort"
 run_logged "$run_dir/implementation.md" "$run_dir/implementation.err" \
-  run_codex ci-implement - \
+  run_codex ci-implement "${model_args[@]}" - \
   <"$run_dir/implementation-prompt.md" || implementation_status=$?
+if [[ "$implementation_status" -ne 0 ]] && is_codex_model_error "$run_dir/implementation.err"; then
+  fail_run_for_model_error "implementation" "$codex_implement_model" "$run_dir/implementation.err"
+fi
 if [[ "$implementation_status" -ne 0 ]]; then
   stop_run "Codex implementation failed (exit $implementation_status); no pull request was created." "$run_dir/implementation.md"
 fi
@@ -961,8 +1056,9 @@ if deadline_allows "$claude_timeout"; then
     "CHECKS=$run_dir/checks.md" "CLAUDE_REVIEW=$run_dir/claude-review.md" \
     "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds-prompt.md"
   pr_body_status=0
+  record_model_usage "claude-pr-body" claude "$claude_pr_model" "$claude_pr_effort"
   run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \
-    run_claude_readonly --output-format text <"$run_dir/pr-body-prompt.md" || pr_body_status=$?
+    run_claude_readonly --model "$claude_pr_model" --effort "$claude_pr_effort" --output-format text <"$run_dir/pr-body-prompt.md" || pr_body_status=$?
   if [[ "$pr_body_status" -ne 0 ]] || ! is_usable_pr_body "$run_dir/pr-body.md"; then
     printf 'Warning: the pull request description phase did not produce a usable body; the publisher will use the fallback.\n' >&2
   fi
@@ -980,8 +1076,9 @@ if deadline_allows "$claude_timeout"; then
     "ISSUE_NUMBER=$run_dir/issue-number.txt" "ISSUE=$run_dir/issue.md"
   head_before="$(git rev-parse HEAD)"
   commit_status=0
+  record_model_usage "claude-commit" claude "$claude_pr_model" "$claude_pr_effort"
   run_logged "$run_dir/commit.md" "$run_dir/commit.err" \
-    run_claude_commit -p --output-format text \
+    run_claude_commit -p --output-format text --model "$claude_pr_model" --effort "$claude_pr_effort" \
       --allowedTools 'Skill,Read,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(rtk git status:*),Bash(rtk git diff:*),Bash(rtk git log:*),Bash(rtk git add:*),Bash(rtk git commit:*)' \
       --disallowedTools 'Edit,Write,NotebookEdit,Agent,WebFetch,WebSearch,Bash(git diff --no-index:*),Bash(rtk git diff --no-index:*)' \
       --settings '{"permissions":{"deny":["Read(//home/node/.codex/**)"]}}' \

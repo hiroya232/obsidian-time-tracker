@@ -106,7 +106,7 @@ AI 実装は runner の次のサブフェーズで構成されます。
 | --- | --- | --- | --- | --- |
 | サンドボックス検証 | `Codex sandbox preflight` | Codex | sandbox 検証ログ | 実装を開始しない。 |
 | 計画作成 | `Claude implementation planning` | Claude | `plan.md` | Issue から直接実装する計画へフォールバックする。 |
-| 計画レビュー | `Codex plan review` | Codex | `plan-review.json` | 利用不能なら初期計画を使う。 |
+| 計画レビュー | `Codex plan review` | Codex | `plan-review.json` | モデル非対応なら run を失敗させ、それ以外の利用不能時は初期計画を使う。 |
 | 計画修正 | `Claude final planning` | Claude | `final-plan.md` | `REVISE` のときだけ実行する。 |
 | 実装 | `Codex implementation` | Codex | `implementation.diff` | 差分確定前の失敗は停止する。 |
 | チェックと修正 | `lint, test, and build checks`、`Codex check fix (attempt N)` | checks / Codex | `checks-status.txt`、gate `checks` | check fix は run 全体で最大 3 回。使い切っても非 0 のままなら gate `checks` を `fail` のまま残す。 |
@@ -128,8 +128,39 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 | `checks-status.txt`、`checks-fix-attempts.txt`、`skipped-phases.md` | publisher の PR コメント。 |
 | `claude-review.md`、`codex-review.md` | publisher の PR コメント（`Review skipped:` 行、および gate `findings` の指摘要約を参照）。 |
 | `gate-results.tsv`、`gate-summary.txt` | publisher の公開可否判定（後続ステップの失敗より優先）、PR 本文の `## 実行結果`、失敗時の PR コメントと commit トレーラー。 |
+| `model-usage.tsv` | 診断用の工程・CLI・モデル・effort の記録（呼び出し前に追記し、失敗した呼び出しも含む）。 |
 | `pr-body.md` | publisher の PR 本文。 |
 | `stopped.md`、`failure.md` | publisher の Issue コメント。 |
+
+## モデルと reasoning effort  
+
+全工程のモデルと effort は [agent-implement.sh](scripts/agent-implement.sh) (29-41) 冒頭の変数ブロックに集約します。  
+工程ごとの設定変更は、このブロックの該当変数だけで行います。  
+Claude はフルモデル名を `--model`、effort を `--effort` で指定し、Codex は `-c` で `model` と `model_reasoning_effort` を指定します。  
+
+| 工程 | CLI | モデル | effort |
+| --- | --- | --- | --- |
+| 計画・最終計画 | `claude` | `claude-opus-5-5` | `high` |
+| 実装後レビュー | `claude` | `claude-opus-5-5` | `high` |
+| PR 本文・コミット | `claude` | `claude-sonnet-5` | `medium` |
+| プランレビュー | `codex exec` | `gpt-5.6-terra` | `high` |
+| 実装・check fix・レビュー指摘の修正 | `codex exec` | `gpt-5.6-terra` | `high` |
+| 実装後レビュー | `codex exec` | `gpt-5.6-terra` | `high` |
+
+- CLI の既定値に依存せず、工程ごとの選択と Codex 起動ヘッダーの effort を明確にするため、両方を明示します。  
+- 計画の詳細化と Claude レビューには Opus / `high`、利用枠と作業品質のバランスを取る Codex 工程には `gpt-5.6-terra` / `high` を使います。  
+- PR 本文・コミットは Issue、計画、diff、レビュー、修正内容の要約を担うため、Sonnet / `medium` を使います。  
+- Claude 1200 秒・Codex 1800 秒のフェーズ上限内で実行する設計とし、`xhigh`・`max` は既定にしません。  
+- モデルの廃止・移行時にも呼び出し箇所を個別修正せずに済むよう、設定を一元化します。  
+
+Codex のモデル非対応エラーを検出した場合は、別モデルへのフォールバックや修正の再試行をせず、モデル名を失敗理由に含めて run を非 0 終了させます。  
+判定と失敗記録は [agent-implement.sh](scripts/agent-implement.sh) (`is_codex_model_error`、`fail_run_for_model_error`, 132-166) が行い、理由を `failure.md` に残します。  
+`is_codex_model_error` は 4096 バイトを超えるログを判定対象から除外します。Codex は失敗時に Issue・計画・レビューなど信頼できないプロンプト全文を stderr に書き出すことがあり、そこに偶然「unsupported model」等の語句が含まれていても誤検出しないようにするためです。  
+各呼び出し前に `.agent-run/model-usage.tsv` へ `phase\tcli\tmodel\teffort` の順で追記し、試行した設定を artifact に残します。  
+この記録は成功を意味せず、結果は既存のログと gate 記録で確認します。 [agent-implement.sh](scripts/agent-implement.sh) (`record_model_usage`, 180-183)  
+
+#44 の再レビュー・`/simplify`・Codex 最終レビューは未実装です。  
+追加する際は、再レビューに同じレビュアーの設定、`/simplify` に `claude-opus-5-5` / `high`、Codex 最終レビューに `gpt-5.6-terra` / `high` を使い、設定は同じ変数ブロックにまとめます。  
 
 ## 結果の公開  
 
@@ -182,7 +213,8 @@ gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出�
 | Issue 状態確認の失敗 | `preflight` が Issue にコメントし、`implement` を実行しない。 |
 | 計画作成の失敗 | `計画なし。Issue から直接実装` にフォールバックして続行する。 |
 | 差分確定前の想定外エラー（サンドボックス検証の失敗など） | `on_error` が `failure.md` を書き、runner は非 0 終了する。publisher が Issue にコメントし、PR は作らない。 |
-| 実装前の時間予算不足・Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、直近フェーズの `current.err` があれば Actions のログへ出力し、runner は終了コード 0 で終わる。publisher は失敗判定より先に `stopped.md` を確認し、その内容を Issue にコメントして公開しない。 |
+| Codex のモデル非対応 | 別モデルに切り替えず、拒否されたモデル名を失敗理由に含めて runner を非 0 終了させる。 |
+| 実装前の時間予算不足・モデル非対応以外の Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、直近フェーズの `current.err` があれば Actions のログへ出力し、runner は終了コード 0 で終わる。publisher は失敗判定より先に `stopped.md` を確認し、その内容を Issue にコメントして公開しない。 |
 | checks | 最大 3 回まで Codex 修正を試みる。最終的に非 0 で終わると gate `checks` を `fail` のまま記録する。deadline で checks を実行できない場合だけ `SKIPPED` と記録し、既存の `fail` は維持する。 |
 | 実装レビューの判定 | checks が失敗していても Claude・Codex の両レビューを実行する。コマンド失敗・不正出力は gate を `fail` のまま残す。`FAIL` 判定（指摘）は gate `findings` として記録し、`gate_failed` には影響しない。 |
 | deadline による実装レビューのスキップ | gate を `skip` と記録する。checks は再実行せず、直前の結果を維持する。 |

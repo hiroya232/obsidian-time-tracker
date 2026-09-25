@@ -39,6 +39,22 @@ cleanup() {
 trap cleanup EXIT
 tmpdir="$(mktemp -d)" || { echo "mktemp に失敗しました" >&2; exit 1; }
 
+# 抽出した本番関数が参照するモデル設定も同じソースから読み込む。
+model_settings_definition="$(sed -n '/^claude_plan_model=/,/^codex_review_effort=/p' "$agent_implement_source")"
+if [[ -z "$model_settings_definition" ]]; then
+  fail "工程ごとのモデル設定を抽出できない"
+else
+  eval "$model_settings_definition"
+fi
+for model_helper in codex_model_args record_model_usage is_codex_model_error fail_run_for_model_error; do
+  model_helper_definition="$(sed -n "/^${model_helper}() {$/,/^}$/p" "$agent_implement_source")"
+  if [[ -z "$model_helper_definition" ]]; then
+    fail "$model_helper を抽出できない"
+  else
+    eval "$model_helper_definition"
+  fi
+done
+
 # pre-push hook では Git が呼び出し元リポジトリを指す環境変数を継承する。
 # fixture の Git 操作は環境を初期化し、呼び出し元の index や object database に触れない。
 fixture_git_home="$tmpdir/git-home"
@@ -1757,7 +1773,7 @@ else
   fi
 fi
 
-publish_function_names=(gate_line render_gate_results_section utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title render_pr_title)
+publish_function_names=(gate_line render_gate_failure_reasons render_gate_results_section utf8_head compose_agent_body render_review_comment render_pr_body format_pr_title render_pr_title)
 publish_function_definitions=""
 publish_functions_complete=true
 for function_name in "${publish_function_names[@]}"; do
@@ -2380,6 +2396,258 @@ for body_scenario in normal fallback truncated; do
     fail "PR本文の $body_scenario 経路はレビュー結果を保持する"
   fi
 done
+
+# モデル非対応は通常のレビュー失敗や修正予算の処理より先に停止する。
+if declare -F codex_model_args >/dev/null && declare -F is_codex_model_error >/dev/null; then
+  model_settings_ok=true
+  model_keys=(
+    claude_plan_model claude_plan_effort
+    claude_review_model claude_review_effort
+    claude_pr_model claude_pr_effort
+    codex_plan_review_model codex_plan_review_effort
+    codex_implement_model codex_implement_effort
+    codex_review_model codex_review_effort
+  )
+  for model_key in "${model_keys[@]}"; do
+    [[ -n "${!model_key}" &&
+       "$(grep -c "^${model_key}=" "$agent_implement_source")" -eq 1 ]] || model_settings_ok=false
+  done
+  if [[ "$model_settings_ok" == true ]]; then
+    pass "全工程のモデルと effort は単一定義ブロックの指定値を使う"
+  else
+    fail "全工程のモデルと effort は単一定義ブロックの指定値を使う"
+  fi
+  if python3 - "$agent_implement_source" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1]).read_text()
+calls = re.findall(r'^\s+(run_claude_(?:readonly|commit) .*)$', source, re.M)
+expected = ['review', 'plan', 'plan', 'pr', 'pr']
+assert len(calls) == len(expected), calls
+for call, role in zip(calls, expected):
+    assert f'--model "$claude_{role}_model"' in call, call
+    assert f'--effort "$claude_{role}_effort"' in call, call
+for value in set(re.findall(r'^(?:claude|codex)_\w+_model="([^"]+)"$', source, re.M)):
+    for line in source.splitlines():
+        if value in line:
+            assert re.match(r'^(claude|codex)_\w+_model=', line), line
+PY
+  then
+    pass "Claude全5工程は対応するモデル・effort変数を渡しモデル名を定義外に直書きしない"
+  else
+    fail "Claude全5工程は対応するモデル・effort変数を渡しモデル名を定義外に直書きしない"
+  fi
+  # CLI はスタブなので、工程ごとに異なるテスト値で変数の取り違えも検出する。
+  for model_key in "${model_keys[@]}"; do
+    printf -v "$model_key" 'fixture-%s' "$model_key"
+  done
+  (
+    run_dir="$tmpdir/claude-model-argv"
+    mkdir -p "$run_dir"
+    printf 'prompt\n' >"$run_dir/prompt"
+    printf '{}\n' >"$run_dir/schema"
+    run_claude_readonly() {
+      printf '%s\n' "$@" >"$run_dir/argv"
+      printf '{"structured_output":{"verdict":"PASS","findings":"clear"}}\n'
+    }
+    run_logged() {
+      local out="$1" err="$2"
+      shift 2
+      "$@" >"$out" 2>"$err"
+    }
+    eval "$run_reviewer_definition"
+    run_reviewer claude "$run_dir/prompt" "$run_dir/schema" "$run_dir/raw" "$run_dir/result"
+  )
+  if grep -Fxq -- '--model' "$tmpdir/claude-model-argv/argv" &&
+     grep -Fxq "$claude_review_model" "$tmpdir/claude-model-argv/argv" &&
+     grep -Fxq -- '--effort' "$tmpdir/claude-model-argv/argv" &&
+     grep -Fxq "$claude_review_effort" "$tmpdir/claude-model-argv/argv" &&
+     grep -Fxq "$(printf 'claude-review\tclaude\t%s\t%s' "$claude_review_model" "$claude_review_effort")" "$tmpdir/claude-model-argv/model-usage.tsv"; then
+    pass "Claude レビューの実 argv と artifact はレビュー設定を指定する"
+  else
+    fail "Claude レビューの実 argv と artifact はレビュー設定を指定する"
+  fi
+
+  mapfile -t model_args < <(codex_model_args example-model high)
+  if [[ "${#model_args[@]}" -eq 4 && "${model_args[0]}" == -c &&
+        "${model_args[1]}" == 'model="example-model"' && "${model_args[2]}" == -c &&
+        "${model_args[3]}" == 'model_reasoning_effort="high"' ]]; then
+    pass "Codex のモデルと effort は TOML 文字列の argv として渡す"
+  else
+    fail "Codex のモデルと effort は TOML 文字列の argv として渡す"
+  fi
+  (
+    repo_root="$tmpdir"
+    codex_timeout=1
+    timeout() { shift 2; "$@"; }
+    codex() { printf '%s\n' "$@"; }
+    eval "$run_codex_definition"
+    run_codex ci-implement "${model_args[@]}" -
+  ) >"$tmpdir/codex-model-argv"
+  if grep -Fxq -- '--strict-config' "$tmpdir/codex-model-argv" &&
+     grep -Fxq 'model="example-model"' "$tmpdir/codex-model-argv" &&
+     grep -Fxq 'model_reasoning_effort="high"' "$tmpdir/codex-model-argv"; then
+    pass "Codexラッパーはモデル・effortを実CLIの argv に転送する"
+  else
+    fail "Codexラッパーはモデル・effortを実CLIの argv に転送する"
+  fi
+  (
+    run_dir="$tmpdir/model-usage"
+    mkdir -p "$run_dir"
+    record_model_usage plan claude example-plan high
+    record_model_usage commit claude example-commit medium
+  )
+  printf 'plan\tclaude\texample-plan\thigh\ncommit\tclaude\texample-commit\tmedium\n' >"$tmpdir/expected-model-usage"
+  if cmp -s "$tmpdir/expected-model-usage" "$tmpdir/model-usage/model-usage.tsv"; then
+    pass "モデル使用記録は工程・CLI・モデル・effort を追記する"
+  else
+    fail "モデル使用記録は工程・CLI・モデル・effort を追記する"
+  fi
+
+  model_error_log="$tmpdir/model-error.log"
+  for model_error_message in \
+    'ERROR: unsupported model: example-unsupported-model' \
+    '{"error":{"code":"model_not_found","message":"missing"}}' \
+    "The 'example-unsupported-model' model is not supported when using Codex with a ChatGPT account." \
+    'The model example-unsupported-model does not exist or you do not have access to it.'; do
+    printf '%s\n' "$model_error_message" >"$model_error_log"
+    if is_codex_model_error "$model_error_log"; then
+      pass "モデル非対応ログを検出する: $model_error_message"
+    else
+      fail "モデル非対応ログを検出する: $model_error_message"
+    fi
+  done
+  for unrelated_error in '' '{"status":400,"error":"invalid JSON schema"}' \
+    'invalid_request_error: model request contains an unsupported tool' \
+    'Unsupported value for model_reasoning_effort: high' \
+    'connection timeout'; do
+    printf '%s' "$unrelated_error" >"$model_error_log"
+    if is_codex_model_error "$tmpdir/nonexistent-error.log" "$model_error_log"; then
+      fail "無関係な400・空ログ・欠落ログをモデル非対応にしない: $unrelated_error"
+    else
+      pass "無関係な400・空ログ・欠落ログをモデル非対応にしない: $unrelated_error"
+    fi
+  done
+
+  # Codexは無関係な失敗でも、信頼できないIssue・計画・レビュー本文をプロンプトとして
+  # stderrに書き出すことがある。そこに偶然「unsupported model」等の語句が含まれていても
+  # 誤検出しないことを、実際のAPIエラーより十分大きいログで確認する。
+  { printf 'Unrelated Codex failure while processing the prompt below.\n\n'
+    printf 'unsupported model discussion echoed from an untrusted Issue body: '
+    head -c 4096 /dev/zero | tr '\0' 'x'
+  } >"$model_error_log"
+  if is_codex_model_error "$model_error_log"; then
+    fail "巨大なログ（信頼できないプロンプトのエコー相当）をモデル非対応にしない"
+  else
+    pass "巨大なログ（信頼できないプロンプトのエコー相当）をモデル非対応にしない"
+  fi
+
+  for model_error_phase in plan-review implementation check-fix claude-review-fix codex-review-fix review; do
+    case "$model_error_phase" in
+      plan-review) model_role=codex_plan_review ;;
+      review) model_role=codex_review ;;
+      *) model_role=codex_implement ;;
+    esac
+    model_key="${model_role}_model"
+    effort_key="${model_role}_effort"
+    expected_model="${!model_key}"
+    expected_effort="${!effort_key}"
+    model_fixture="$tmpdir/model-failure-$model_error_phase"
+    mkdir -p "$model_fixture"
+    (
+      set -euo pipefail
+      run_dir="$model_fixture"
+      repo_root="$model_fixture"
+      trusted_default_sha=fixture-head
+      claude_timeout=1
+      codex_timeout=1
+      checks_timeout=1
+      fix_budget=3
+      fix_attempts=0
+      checks_status=1
+      phase=fixture
+      gate_failed=false
+      begin_phase() { phase="$1"; }
+      deadline_allows() { return 0; }
+      record_skip() { :; }
+      check_deadline() { :; }
+      stage_implementation_changes() { :; }
+      snapshot_review_state() { :; }
+      review_state_changed() { return 1; }
+      restore_review_state() { :; }
+      render_prompt() { printf 'fixture prompt\n' >"$2"; }
+      render_fenced_text() { cat "$1"; }
+      record_gate_result() { printf '%s\t%s\t%s\t%s\n' "$@" >>"$run_dir/gate-results.tsv"; }
+      collect_checks_and_diff() { checks_status=1; }
+      git() { case "$1" in rev-parse|write-tree) printf 'fixture-head\n' ;; esac; }
+      stop_run() { printf 'unexpected normal stop\n' >&2; exit 0; }
+      run_codex() {
+        printf 'called\n' >>"$run_dir/calls"
+        printf '%s\n' "$@" >"$run_dir/argv"
+        printf '%s\n' "Error: The 'example-unsupported-model' model is not supported when using Codex with a ChatGPT account." >&2
+        return 1
+      }
+      run_logged() {
+        local out="$1" err="$2"
+        shift 2
+        "$@" >"$out" 2>"$err"
+      }
+      eval "$run_reviewer_definition"
+      eval "$run_review_definition"
+      eval "$run_checks_with_fixes_definition"
+      eval "$review_and_fix_definition"
+      case "$model_error_phase" in
+        plan-review)
+          eval "$(sed -n '/^phase="Codex plan review"$/,/^if \[\[ "$plan_review_verdict" == REVISE \]\]; then$/p' "$agent_implement_source" | sed '$d')"
+          ;;
+        implementation)
+          eval "$(sed -n '/^phase="Codex implementation"$/,/^implementation_changes=/p' "$agent_implement_source" | sed '$d')"
+          ;;
+        check-fix) run_checks_with_fixes fixture ;;
+        claude-review-fix|codex-review-fix)
+          run_review() { review_verdict=FAIL; }
+          review_and_fix "${model_error_phase%%-*}"
+          ;;
+        review) run_review codex ;;
+      esac
+      printf 'unexpected continuation\n' >"$run_dir/continued"
+    ) >"$model_fixture/output" 2>&1
+    model_failure_status=$?
+    if [[ "$model_failure_status" -eq 1 && ! -e "$model_fixture/continued" &&
+          -s "$model_fixture/calls" && "$(wc -l <"$model_fixture/calls")" -eq 1 ]] &&
+       grep -Fq "$expected_model" "$model_fixture/failure.md" &&
+       grep -Fq 'model-unsupported' "$model_fixture/gate-results.tsv" &&
+       grep -Fxq "model=\"$expected_model\"" "$model_fixture/argv" &&
+       grep -Fxq "model_reasoning_effort=\"$expected_effort\"" "$model_fixture/argv" &&
+       grep -Fq "$(printf '\tcodex\t%s\t%s' "$expected_model" "$expected_effort")" "$model_fixture/model-usage.tsv"; then
+      pass "$model_error_phase はモデル・effort を指定・記録しモデル非対応で1回目に非ゼロ終了する"
+    else
+      fail "$model_error_phase はモデル・effort を指定・記録しモデル非対応で1回目に非ゼロ終了する"
+      cat "$model_fixture/output" >&2
+    fi
+    case "$model_error_phase" in
+      check-fix) model_failure_gate=checks ;;
+      claude-review-fix) model_failure_gate=claude-review ;;
+      codex-review-fix|review) model_failure_gate=codex-review ;;
+      *) continue ;;
+    esac
+    if (
+      run_dir="$model_fixture"
+      render_gate_failure_reasons >"$run_dir/published-failure-reasons.md" &&
+        render_gate_results_section >"$run_dir/published-gate-results.md"
+    ) &&
+       grep -Fq -- "- $model_failure_gate: Codex model $expected_model was rejected as unsupported (model-unsupported)" "$model_fixture/published-failure-reasons.md" &&
+       grep -Fq -- "- $model_failure_gate: FAIL (\`model-unsupported\`; \`Codex model $expected_model was rejected as unsupported\`)" "$model_fixture/published-gate-results.md" &&
+       ! grep -Fq -- '- unknown:' "$model_fixture/published-failure-reasons.md"; then
+      pass "$model_error_phase の公開する失敗理由とgate結果は非対応モデル名を保持する"
+    else
+      fail "$model_error_phase の公開する失敗理由とgate結果は非対応モデル名を保持する"
+    fi
+  done
+  eval "$model_settings_definition"
+fi
 
 echo
 echo "PASS: $PASS / FAIL: $FAIL"
