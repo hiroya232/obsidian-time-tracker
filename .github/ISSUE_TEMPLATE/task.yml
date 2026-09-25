@@ -1,0 +1,31 @@
+name: タスク
+description: manage-issues と agent-implement の規約に沿った Issue
+body:
+  - type: textarea
+    id: overview
+    attributes:
+      label: 概要
+      description: 何を達成するかを簡潔に記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: なぜこの変更が必要かを記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: requirements
+    attributes:
+      label: 要件
+      description: 実装担当 AI が判定できる条件を、1項目1条件の箇条書きで記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: resources
+    attributes:
+      label: 関連リソース
+      description: 関連するファイル、Issue、PR、資料があれば記載してください。
+    validations:
+      required: false

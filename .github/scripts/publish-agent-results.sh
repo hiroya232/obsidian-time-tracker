@@ -77,9 +77,21 @@ render_gate_results_section() {
     detail="${detail//\`/}"
     reason="${reason//\`/}"
     case "$status" in
-      pass) printf -- '- %s: PASS  \n' "$gate" ;;
+      pass)
+        if [[ "$detail" == REREVIEW-PASS ]]; then
+          printf -- '- %s: PASS（再レビュー後）  \n' "$gate"
+        else
+          printf -- '- %s: PASS  \n' "$gate"
+        fi
+        ;;
       fail) printf -- '- %s: FAIL (`%s`; `%s`)  \n' "$gate" "$detail" "$reason" ;;
-      findings) printf -- '- %s: 指摘あり・要確認 (`%s`)  \n' "$gate" "$reason" ;;
+      findings)
+        if [[ "$detail" == REREVIEW-FAIL ]]; then
+          printf -- '- %s: 指摘あり・要確認（再レビュー後） (`%s`)  \n' "$gate" "$reason"
+        else
+          printf -- '- %s: 指摘あり・要確認 (`%s`)  \n' "$gate" "$reason"
+        fi
+        ;;
       skip) printf -- '- %s: skipped (`%s`; `%s`)  \n' "$gate" "$detail" "$reason" ;;
       *) printf -- '- %s: unknown  \n' "$gate" ;;
     esac
@@ -417,6 +429,45 @@ render_review_comment() {
         fi
       fi
     done
+    local rereview_file rereview_label initial_file rereview_first initial_summary rereview_summary simplify_outcome simplify_reason
+    local rereview_heading=false
+    for rereview_file in "$run_dir/claude-rereview.md" "$run_dir/codex-rereview.md"; do
+      [[ -f "$rereview_file" ]] || continue
+      initial_file="${rereview_file/-rereview.md/-review.md}"
+      initial_summary="$(tr '\n' ' ' <"$initial_file" 2>/dev/null | tr -d '\`' | tr -s '[:space:]' ' ' | cut -c1-1000 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+      IFS= read -r rereview_first <"$rereview_file" || true
+      [[ "$rereview_first" == 'Re-review not run.' ]] && continue
+      rereview_label="${rereview_file##*/}"
+      rereview_label="${rereview_label%-rereview.md}-review"
+      if [[ "$rereview_heading" == false ]]; then
+        printf '\nレビュー修正の再レビュー:  \n'
+        rereview_heading=true
+      fi
+      rereview_summary="$(tail -n +2 "$rereview_file" | tr '\n' ' ' | tr -d '\`' | tr -s '[:space:]' ' ' | cut -c1-1000 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+      if [[ "$rereview_first" == 'Verdict: PASS' ]]; then
+        printf -- '- `%s`: 初回の指摘 `%s` → 再レビュー PASS  \n' "$rereview_label" "$initial_summary"
+      elif [[ "$rereview_first" == 'Verdict: FAIL' ]]; then
+        printf -- '- `%s`: 初回の指摘 `%s` → 再レビュー FAIL: `%s`  \n' "$rereview_label" "$initial_summary" "$rereview_summary"
+      else
+        rereview_first="${rereview_first//\`/}"
+        printf -- '- `%s`: 初回の指摘 `%s` → 再レビュー skip（`%s`）  \n' "$rereview_label" "$initial_summary" "$rereview_first"
+      fi
+    done
+    if [[ -s "$run_dir/simplify-status.tsv" ]]; then
+      IFS=$'\t' read -r simplify_outcome simplify_reason <"$run_dir/simplify-status.tsv" || true
+      simplify_reason="${simplify_reason//\`/}"
+      printf '\n/simplify による整理:  \n'
+      case "$simplify_outcome" in
+        applied) printf '%s\n' '- 適用  '
+          ;;
+        unchanged) printf '%s\n' '- 変更なし  '
+          ;;
+        discarded) printf -- '- 破棄（理由: `%s`）  \n' "$simplify_reason"
+          ;;
+        *) printf -- '- 未実行（理由: `%s`）  \n' "$simplify_reason"
+          ;;
+      esac
+    fi
     if [[ -s "$test_files" || -n "$test_files" && ! -f "$test_files" || -s "$deleted_tests" ]]; then
       if [[ "$mention_printed" == false ]]; then
         printf '@%s 要確認項目:  \n' "$AGENT_MENTION_USER"
