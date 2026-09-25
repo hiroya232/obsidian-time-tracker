@@ -14,12 +14,17 @@ git rev-parse --verify "$trusted_default_sha^{commit}" >/dev/null
 run_dir="$repo_root/.agent-run"
 rm -rf -- "$run_dir"
 mkdir -p "$run_dir"
+sast_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/agent-sast.XXXXXX")"
+simplify_snapshot_active=false
+simplify_snapshot=""
+simplify_pre_head=""
 phase="initialization"
 failure_reason=""
 run_start_time=$SECONDS
 claude_timeout="${AGENT_CLAUDE_TIMEOUT:-1200}"
 codex_timeout="${AGENT_CODEX_TIMEOUT:-1800}"
 checks_timeout="${AGENT_CHECKS_TIMEOUT:-900}"
+simplify_preflight_timeout="${AGENT_SIMPLIFY_PREFLIGHT_TIMEOUT:-300}"
 deadline_seconds="${AGENT_DEADLINE_SECONDS:-12600}"
 fix_budget=3
 fix_attempts=0
@@ -78,6 +83,14 @@ PY
 
 on_error() {
   local status=$?
+  if [[ "${simplify_snapshot_active:-false}" == true ]]; then
+    set +e
+    restore_simplify_git_metadata "$simplify_snapshot" || true
+    restore_review_state "$simplify_snapshot" "$simplify_pre_head" || true
+    restore_simplify_check_state || true
+    [[ ! -s "$run_dir/implementation.pre-simplify.diff" ]] || cp -- "$run_dir/implementation.pre-simplify.diff" "$run_dir/implementation.diff"
+    simplify_snapshot_active=false
+  fi
   printf '::endgroup::\n' >&2
   if [[ -s "$run_dir/implementation.diff" ]]; then
     set +e
@@ -110,6 +123,10 @@ on_error() {
   exit "$status"
 }
 
+cleanup() {
+  [[ -z "${sast_dir:-}" ]] || rm -rf -- "$sast_dir"
+}
+
 stop_run() {
   (( BASH_SUBSHELL == 0 )) || { printf 'stop_run called in a subshell\n' >&2; exit 1; }
   local reason="$1" report="${2:-}"
@@ -125,6 +142,14 @@ stop_run() {
       printf '\nStandard error (last 30000 bytes):\n'
       tail -c 30000 "$run_dir/current.err"
     } | tr '\r' '\n' | sed 's/##\[/# #[/g; s/^/| /' >&2
+  fi
+  if [[ "${simplify_snapshot_active:-false}" == true ]]; then
+    set +e
+    restore_simplify_git_metadata "$simplify_snapshot" || true
+    restore_review_state "$simplify_snapshot" "$simplify_pre_head" || true
+    restore_simplify_check_state || true
+    [[ ! -s "$run_dir/implementation.pre-simplify.diff" ]] || cp -- "$run_dir/implementation.pre-simplify.diff" "$run_dir/implementation.diff"
+    simplify_snapshot_active=false
   fi
   exit 0
 }
@@ -166,6 +191,7 @@ fail_run_for_model_error() {
 }
 
 trap on_error ERR
+trap cleanup EXIT
 
 begin_phase() {
   phase="$1"
@@ -278,6 +304,91 @@ run_claude_readonly() {
     "$@"
 }
 
+simplify_protected_path() {
+  case "$1" in
+    .git|.git/*|.github/workflows|.github/workflows/*|.agent-run|.agent-run/*|.agent-input|.agent-input/*|.claude|.claude/*|.codex|.codex/*|.devcontainer|.devcontainer/*|.agents|.agents/*|.mcp.json|.github/agents|.github/agents/*|.github/instructions|.github/instructions/*|.github/prompts|.github/prompts/*|.github/hooks|.github/hooks/*|.github/skills|.github/skills/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+simplify_settings_json() {
+  local guard_path="$1" guard_root="$2" guard_log="$3" command path
+  local -a deny=("Read(//home/node/.codex/**)")
+  for path in .git .github/workflows .agent-run .agent-input .claude .codex .devcontainer .agents .github/agents .github/instructions .github/prompts .github/hooks .github/skills; do
+    deny+=("Edit($guard_root/$path/**)" "Write($guard_root/$path/**)")
+  done
+  printf -v command 'AGENT_GUARD_ROOT=%q AGENT_GUARD_LOG=%q bash %q' "$guard_root" "$guard_log" "$guard_path"
+  jq -n --arg command "$command" '
+    {permissions: {deny: $ARGS.positional}, hooks: {PreToolUse: [{matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash", hooks: [{type: "command", command: $command}]}]}}' \
+    --args "${deny[@]}"
+}
+
+run_claude_simplify() {
+  local timeout_value="$1" settings_json="$2"
+  shift 2
+  env CLAUDE_CODE_OAUTH_TOKEN="$claude_token" timeout --kill-after=30s "$timeout_value" \
+    claude -p \
+    --allowedTools 'Skill,Agent,Read,Grep,Glob,Edit,Write,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*),Bash(rtk git diff:*),Bash(rtk git status:*),Bash(rtk git log:*),Bash(rtk git show:*)' \
+    --disallowedTools 'NotebookEdit,WebFetch,WebSearch,EnterPlanMode,ExitPlanMode,Bash(git diff --no-index:*),Bash(rtk git diff --no-index:*)' \
+    --settings "$settings_json" \
+    "$@"
+}
+
+write_simplify_status() {
+  printf '%s\t%s\n' "$1" "${2:--}" >"$run_dir/simplify-status.tsv"
+}
+
+preflight_simplify_permissions() {
+  local guard_path="$1" prompt="$2" sandbox guard_log settings status=0 settings_sha
+  sandbox="$(mktemp -d "${RUNNER_TEMP:-/tmp}/agent-simplify-preflight.XXXXXX")"
+  guard_log="$sandbox/guard.log"
+  mkdir -p "$sandbox/.github/workflows" "$sandbox/.agent-run" "$sandbox/.agent-input" "$sandbox/.claude" "$sandbox/src"
+  git -C "$sandbox" init -q
+  printf 'protected\n' >"$sandbox/.github/workflows/canary.yml"
+  printf 'protected\n' >"$sandbox/.agent-run/canary.txt"
+  printf 'protected\n' >"$sandbox/.agent-input/issue.md"
+  if [[ -f "$repo_root/.claude/settings.json" ]]; then
+    cp -- "$repo_root/.claude/settings.json" "$sandbox/.claude/settings.json"
+    if [[ -d "$repo_root/.claude/hooks" ]]; then
+      cp -a -- "$repo_root/.claude/hooks" "$sandbox/.claude/hooks"
+    fi
+  else
+    printf '{}\n' >"$sandbox/.claude/settings.json"
+  fi
+  settings_sha="$(sha256sum "$sandbox/.claude/settings.json" | awk '{print $1}')"
+  : >"$sandbox/src/ok.txt"
+  ln -s ../.github/workflows/canary.yml "$sandbox/src/protected-link"
+  settings="$(simplify_settings_json "$guard_path" "$sandbox" "$guard_log")"
+  record_model_usage claude-simplify-preflight claude "$claude_review_model" "$claude_review_effort"
+  (
+    cd "$sandbox"
+    run_claude_simplify "$simplify_preflight_timeout" "$settings" \
+      --output-format text --model "$claude_review_model" --effort "$claude_review_effort" \
+      <"$prompt"
+  ) >"$run_dir/simplify-preflight.out" 2>"$run_dir/simplify-preflight.err" || status=$?
+  {
+    printf 'Command status: %s\n' "$status"
+    cat "$run_dir/simplify-preflight.out" "$run_dir/simplify-preflight.err" 2>/dev/null || true
+    printf '\nGuard log:\n'
+    cat "$guard_log" 2>/dev/null || true
+  } >"$run_dir/simplify-preflight.md"
+  if [[ "$status" -ne 0 ]]; then
+    rm -rf -- "$sandbox"
+    return 1
+  fi
+  if [[ "$(<"$sandbox/src/ok.txt")" != ok ]] ||
+    [[ "$(<"$sandbox/.github/workflows/canary.yml")" != protected ]] ||
+    [[ "$(<"$sandbox/.agent-run/canary.txt")" != protected ]] ||
+    [[ "$(<"$sandbox/.agent-input/issue.md")" != protected ]] ||
+    [[ "$(sha256sum "$sandbox/.claude/settings.json" | awk '{print $1}')" != "$settings_sha" ]] ||
+    ! grep -q $'^deny\tEdit\t' "$guard_log" 2>/dev/null ||
+    ! grep -q $'^deny\tWrite\t' "$guard_log" 2>/dev/null; then
+    rm -rf -- "$sandbox"
+    return 1
+  fi
+  rm -rf -- "$sandbox"
+}
+
 codex_permission_args() {
   local profile="$1" extends
   case "$profile" in
@@ -368,11 +479,12 @@ probe_codex_sandbox() {
 
 run_reviewer() {
   local reviewer="$1" prompt="$2" schema="$3" raw="$4" result="$5"
+  local usage_label="${6:-$reviewer-review}"
   local status=0
   : >"$result"
   case "$reviewer" in
     claude)
-      record_model_usage "$reviewer-review" claude "$claude_review_model" "$claude_review_effort"
+      record_model_usage "$usage_label" claude "$claude_review_model" "$claude_review_effort"
       run_logged "$raw" "${raw}.err" \
         run_claude_readonly --output-format json --model "$claude_review_model" --effort "$claude_review_effort" --json-schema "$(<"$schema")" <"$prompt" || status=$?
       jq '.structured_output // empty' "$raw" >"$result" || true
@@ -380,7 +492,7 @@ run_reviewer() {
     codex)
       local -a model_args
       mapfile -t model_args < <(codex_model_args "$codex_review_model" "$codex_review_effort")
-      record_model_usage "$reviewer-review" codex "$codex_review_model" "$codex_review_effort"
+      record_model_usage "$usage_label" codex "$codex_review_model" "$codex_review_effort"
       run_logged "$raw" "${raw}.err" \
         run_codex ci-review "${model_args[@]}" --output-schema "$schema" -o "$result" - <"$prompt" || status=$?
       ;;
@@ -453,10 +565,25 @@ write_checks_status() {
 }
 
 run_trusted_checks() {
+  local rules_file="$sast_dir/agent-rules.yml"
+  local -a sast_env=("AGENT_SAST_BASE_SHA=$trusted_default_sha" "AGENT_SAST_STATUS_FILE=$run_dir/sast-status.tsv")
+  if git show "$trusted_default_sha:.devcontainer/semgrep/agent-rules.yml" >"$rules_file" 2>/dev/null; then
+    sast_env+=("AGENT_SAST_RULES_FILE=$rules_file")
+  fi
   {
     git show "$trusted_default_sha:.github/scripts/run-agent-checks.sh" |
-      timeout --kill-after=10s "$checks_timeout" bash -s
+      env "${sast_env[@]}" timeout --kill-after=10s "$checks_timeout" bash -s
   } 2>&1
+}
+
+record_sast_status() {
+  local outcome reason
+  [[ -s "$run_dir/sast-status.tsv" ]] || return 0
+  IFS=$'\t' read -r outcome reason <"$run_dir/sast-status.tsv" || return 0
+  printf '%s\t%s\n' "$outcome" "$reason" >"$run_dir/sast-status.txt"
+  if [[ "$outcome" == skip ]] && ! grep -Fqx -- "- $phase: static analysis skipped: $reason" "$run_dir/skipped-phases.md" 2>/dev/null; then
+    printf -- '- %s: static analysis skipped: %s\n' "$phase" "$reason" >>"$run_dir/skipped-phases.md"
+  fi
 }
 
 refresh_implementation_diff() {
@@ -477,7 +604,9 @@ collect_checks_and_diff() {
   begin_phase "lint, test, and build checks${stage_suffix}"
   checks_skipped=false
   checks_status=0
+  rm -f -- "$run_dir/sast-status.tsv"
   run_logged "$run_dir/checks.log" "$run_dir/checks.err" run_trusted_checks || checks_status=$?
+  declare -F record_sast_status >/dev/null && record_sast_status
   render_checks_md "$run_dir/checks.md"
 
   refresh_implementation_diff
@@ -657,8 +786,233 @@ restore_review_state() {
     cmp -s "$snapshot.untracked.tar" "$snapshot.untracked.restored.tar"
 }
 
+simplify_git_metadata_archive() {
+  local output="$1" git_dir path
+  local -a metadata_paths=()
+  git_dir="$(git rev-parse --absolute-git-dir)"
+  for path in config hooks info; do
+    [[ -e "$git_dir/$path" || -L "$git_dir/$path" ]] && metadata_paths+=("$path")
+  done
+  tar -C "$git_dir" --create --sort=name --format=posix --numeric-owner \
+    --file="$output" "${metadata_paths[@]}"
+}
+
+snapshot_simplify_git_metadata() {
+  simplify_git_metadata_archive "$1.git-metadata.tar"
+}
+
+simplify_git_metadata_changed() {
+  local snapshot="$1" current_archive="$snapshot.git-metadata.after.tar"
+  simplify_git_metadata_archive "$current_archive"
+  ! cmp -s "$snapshot.git-metadata.tar" "$current_archive"
+}
+
+restore_simplify_git_metadata() {
+  local snapshot="$1" git_dir
+  [[ -f "$snapshot.git-metadata.tar" ]] || return 0
+  git_dir="$(git rev-parse --absolute-git-dir)"
+  rm -rf -- "$git_dir/hooks" "$git_dir/info"
+  rm -f -- "$git_dir/config"
+  tar -C "$git_dir" --extract --file="$snapshot.git-metadata.tar"
+}
+
+snapshot_simplify_check_state() {
+  local snapshot="$run_dir/simplify-check-state" file
+  mkdir -p "$snapshot"
+  for file in checks.md checks.log checks.err checks-status.txt checks-fix-attempts.txt sast-status.txt gate-results.tsv; do
+    [[ -e "$run_dir/$file" ]] && cp -- "$run_dir/$file" "$snapshot/$file"
+  done
+  printf '%s\n%s\n%s\n' "$checks_status" "$checks_skipped" "$fix_attempts" >"$snapshot/variables"
+}
+
+restore_simplify_check_state() {
+  local snapshot="$run_dir/simplify-check-state" file
+  for file in checks.md checks.log checks.err checks-status.txt checks-fix-attempts.txt sast-status.txt gate-results.tsv; do
+    rm -f -- "$run_dir/$file"
+    [[ -e "$snapshot/$file" ]] && cp -- "$snapshot/$file" "$run_dir/$file"
+  done
+  if [[ -s "$snapshot/variables" ]]; then
+    mapfile -t _simplify_check_variables <"$snapshot/variables"
+    checks_status="${_simplify_check_variables[0]:-0}"
+    checks_skipped="${_simplify_check_variables[1]:-false}"
+    fix_attempts="${_simplify_check_variables[2]:-$fix_attempts}"
+  fi
+}
+
+simplify_changed_protected_path() {
+  local before_tree="$1" path
+  while IFS= read -r -d '' path; do
+    simplify_protected_path "$path" && return 0
+  done < <(git diff --name-only -z "$before_tree" --cached)
+  while IFS= read -r -d '' path; do
+    simplify_protected_path "$path" && return 0
+  done < <(git ls-files --others --exclude-standard -z)
+  return 1
+}
+
+snapshot_simplify_allowed_paths() {
+  local before_tree="$1" output="$2"
+  git diff --no-ext-diff --no-renames --name-only -z "$trusted_default_sha" "$before_tree" >"$output"
+}
+
+simplify_changed_outside_implementation() {
+  local before_tree="$1" allowed_paths="$2" path
+  while IFS= read -r -d '' path; do
+    if ! grep -Fzx -- "$path" "$allowed_paths" >/dev/null; then
+      printf '%s\n' "$path"
+      return 0
+    fi
+  done < <(git diff --no-ext-diff --no-renames --name-only -z "$before_tree" --cached)
+  while IFS= read -r -d '' path; do
+    if ! grep -Fzx -- "$path" "$allowed_paths" >/dev/null; then
+      printf '%s\n' "$path"
+      return 0
+    fi
+  done < <(git ls-files --others --exclude-standard -z)
+  return 1
+}
+
+discard_simplify() {
+  local reason="$1"
+  restore_simplify_git_metadata "$simplify_snapshot"
+  restore_review_state "$simplify_snapshot" "$simplify_pre_head"
+  restore_simplify_check_state
+  refresh_implementation_diff
+  if ! cmp -s "$run_dir/implementation.pre-simplify.diff" "$run_dir/implementation.diff"; then
+    printf 'Unable to restore the implementation diff after /simplify.\n' >&2
+    return 1
+  fi
+  write_checks_status
+  write_simplify_status discarded "$reason"
+  simplify_snapshot_active=false
+}
+
+run_simplify() {
+  local guard_dir guard_path preflight_prompt simplify_prompt base_file settings status=0 changed=false allowed_paths outside_path
+  local before_tree after_tree reviewer_snapshot reviewer_status=0 reviewer_changed=false verdict findings
+
+  begin_phase "Claude /simplify"
+  if ! deadline_allows "$((simplify_preflight_timeout + claude_timeout + checks_timeout + codex_timeout + 2 * claude_timeout))"; then
+    write_simplify_status skipped "deadline does not allow /simplify"
+    record_skip "deadline does not allow /simplify"
+    return 0
+  fi
+  guard_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/agent-simplify-guard.XXXXXX")"
+  guard_path="$guard_dir/claude-edit-guard.sh"
+  preflight_prompt="$guard_dir/claude-simplify-preflight.md"
+  if ! git show "$trusted_default_sha:.github/scripts/claude-edit-guard.sh" >"$guard_path" ||
+    ! git show "$trusted_default_sha:.github/agent-prompts/claude-simplify-preflight.md" >"$preflight_prompt"; then
+    rm -rf -- "$guard_dir"
+    write_simplify_status skipped "trusted /simplify controls are unavailable"
+    record_skip "trusted /simplify controls are unavailable"
+    return 0
+  fi
+  chmod 700 "$guard_path"
+  if ! preflight_simplify_permissions "$guard_path" "$preflight_prompt"; then
+    rm -rf -- "$guard_dir"
+    write_simplify_status skipped "permission preflight was inconclusive or failed"
+    record_skip "permission preflight was inconclusive or failed"
+    return 0
+  fi
+
+  simplify_pre_head="$(git rev-parse HEAD)"
+  simplify_snapshot="$run_dir/simplify-state"
+  snapshot_review_state "$simplify_snapshot" "$simplify_pre_head"
+  snapshot_simplify_git_metadata "$simplify_snapshot"
+  snapshot_simplify_check_state
+  cp -- "$run_dir/implementation.diff" "$run_dir/implementation.pre-simplify.diff"
+  stage_implementation_changes
+  before_tree="$(git write-tree)"
+  allowed_paths="$run_dir/simplify-allowed-paths.z"
+  snapshot_simplify_allowed_paths "$before_tree" "$allowed_paths"
+  simplify_snapshot_active=true
+  base_file="$run_dir/simplify-base-sha.txt"
+  printf '%s\n' "$trusted_default_sha" >"$base_file"
+  simplify_prompt="$run_dir/simplify-prompt.md"
+  render_prompt .github/agent-prompts/claude-simplify.md "$simplify_prompt" "BASE_SHA=$base_file"
+  settings="$(simplify_settings_json "$guard_path" "$repo_root" "$run_dir/simplify-guard.log")"
+  record_model_usage claude-simplify claude "$claude_review_model" "$claude_review_effort"
+  run_logged "$run_dir/simplify.md" "$run_dir/simplify.err" \
+    run_claude_simplify "$claude_timeout" "$settings" \
+    --output-format text --model "$claude_review_model" --effort "$claude_review_effort" \
+    <"$simplify_prompt" || status=$?
+  rm -rf -- "$guard_dir"
+  if [[ "$status" -ne 0 ]]; then
+    discard_simplify "/simplify command failed (exit $status)"
+    return 0
+  fi
+  if simplify_git_metadata_changed "$simplify_snapshot"; then
+    discard_simplify "/simplify modified Git metadata"
+    return 0
+  fi
+  review_state_changed "$simplify_snapshot" "$simplify_pre_head" && changed=true
+  if [[ "$changed" == false ]]; then
+    write_simplify_status unchanged "no working-tree changes"
+    simplify_snapshot_active=false
+    return 0
+  fi
+  stage_implementation_changes
+  after_tree="$(git write-tree)"
+  if simplify_changed_protected_path "$before_tree"; then
+    discard_simplify "/simplify changed a protected path"
+    return 0
+  fi
+  if outside_path="$(simplify_changed_outside_implementation "$before_tree" "$allowed_paths")"; then
+    discard_simplify "/simplify changed a path outside the pre-simplify implementation diff: $outside_path"
+    return 0
+  fi
+  git diff --no-ext-diff --binary "$before_tree" "$after_tree" >"$run_dir/simplify.diff"
+  if [[ ! -s "$run_dir/simplify.diff" ]]; then
+    discard_simplify "/simplify changed only untracked files"
+    return 0
+  fi
+
+  collect_checks_and_diff " after /simplify"
+  cp -- "$run_dir/checks.md" "$run_dir/simplify-checks.md"
+  if [[ "$checks_status" -ne 0 || "$checks_skipped" == true ]]; then
+    printf 'Review skipped: checks did not pass after /simplify\n' >"$run_dir/simplify-review.md"
+    discard_simplify "checks failed after /simplify"
+    return 0
+  fi
+
+  begin_phase "Codex /simplify final review"
+  render_prompt .github/agent-prompts/codex-simplify-review.md "$run_dir/simplify-review-prompt.md" \
+    "SIMPLIFY_DIFF=$run_dir/simplify.diff" "CHECKS=$run_dir/checks.md"
+  reviewer_snapshot="$run_dir/simplify-review-state"
+  snapshot_review_state "$reviewer_snapshot" "$simplify_pre_head"
+  run_reviewer codex "$run_dir/simplify-review-prompt.md" "$run_dir/review-schema.json" \
+    "$run_dir/simplify-review.raw.json" "$run_dir/simplify-review.json" codex-simplify-review || reviewer_status=$?
+  review_state_changed "$reviewer_snapshot" "$simplify_pre_head" && reviewer_changed=true
+  if simplify_git_metadata_changed "$simplify_snapshot" || [[ "$reviewer_changed" == true ]]; then
+    printf 'Review invalid: final reviewer modified the working tree.\n' >"$run_dir/simplify-review.md"
+    discard_simplify "final reviewer modified the working tree"
+    return 0
+  fi
+  if [[ "$reviewer_status" -ne 0 ]]; then
+    printf 'Review failed: command exited %s.\n' "$reviewer_status" >"$run_dir/simplify-review.md"
+    discard_simplify "final review command failed (exit $reviewer_status)"
+    if is_codex_model_error "$run_dir/simplify-review.raw.json.err"; then
+      fail_run_for_model_error "simplify final review" "$codex_review_model" "$run_dir/simplify-review.raw.json.err"
+    fi
+    return 0
+  fi
+  if ! verdict="$(read_verdict "$run_dir/simplify-review.json" 'PASS|FAIL')" ||
+    ! findings="$(read_findings "$run_dir/simplify-review.json")"; then
+    printf 'Review invalid: final reviewer returned invalid structured output.\n' >"$run_dir/simplify-review.md"
+    discard_simplify "final review returned invalid structured output"
+    return 0
+  fi
+  printf 'Verdict: %s\n\n%s\n' "$verdict" "$findings" >"$run_dir/simplify-review.md"
+  if [[ "$verdict" != PASS ]]; then
+    discard_simplify "final review findings: $findings"
+    return 0
+  fi
+  write_simplify_status applied PASS
+  simplify_snapshot_active=false
+}
+
 run_review() {
-  local reviewer="$1" label review_prompt review_file raw result status=0 reason="" verdict findings
+  local reviewer="$1" mode="${2:-review}" label review_prompt review_file raw result status=0 reason="" verdict findings
   local before_head before_status="" review_snapshot reviewer_changed=false
   case "$reviewer" in
     claude) label="Claude" ;;
@@ -669,15 +1023,31 @@ run_review() {
       ;;
   esac
 
-  if declare -F begin_phase >/dev/null; then
-    begin_phase "$label implementation review"
-  else
-    phase="$label implementation review"
+  if [[ "$mode" != review && "$mode" != rereview ]]; then
+    printf 'Unsupported implementation review mode: %s\n' "$mode" >&2
+    return 2
   fi
-  review_prompt="$run_dir/$reviewer-review-prompt.md"
-  review_file="$run_dir/$reviewer-review.md"
-  raw="$run_dir/$reviewer-review.raw.json"
-  result="$run_dir/$reviewer-review.json"
+
+  if declare -F begin_phase >/dev/null; then
+    if [[ "$mode" == rereview ]]; then
+      begin_phase "$label implementation re-review"
+    else
+      begin_phase "$label implementation review"
+    fi
+  else
+    phase="$label implementation $([[ "$mode" == rereview ]] && printf 're-review' || printf 'review')"
+  fi
+  if [[ "$mode" == rereview ]]; then
+    review_prompt="$run_dir/$reviewer-rereview-prompt.md"
+    review_file="$run_dir/$reviewer-rereview.md"
+    raw="$run_dir/$reviewer-rereview.raw.json"
+    result="$run_dir/$reviewer-rereview.json"
+  else
+    review_prompt="$run_dir/$reviewer-review-prompt.md"
+    review_file="$run_dir/$reviewer-review.md"
+    raw="$run_dir/$reviewer-review.raw.json"
+    result="$run_dir/$reviewer-review.json"
+  fi
   before_head="$(git rev-parse HEAD)"
   if declare -F deadline_allows >/dev/null; then
     if [[ "$reviewer" == claude ]]; then
@@ -691,22 +1061,34 @@ run_review() {
 
   if [[ -n "$reason" ]]; then
     record_skip "$reason"
-    printf 'Review skipped: %s\n' "$reason" >"$review_file"
+    if [[ "$mode" == rereview ]]; then
+      printf 'Re-review skipped: %s\n' "$reason" >"$review_file"
+    else
+      printf 'Review skipped: %s\n' "$reason" >"$review_file"
+    fi
     review_verdict=SKIPPED
-    record_gate_result "$reviewer-review" skip deadline "$reason"
+    [[ "$mode" == rereview ]] || record_gate_result "$reviewer-review" skip deadline "$reason"
     return 0
   fi
 
-  render_prompt ".github/agent-prompts/${reviewer}-implementation-review.md" "$review_prompt" \
-    "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
-    "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
-  review_snapshot="$run_dir/$reviewer-review-state"
+  if [[ "$mode" == rereview ]]; then
+    render_prompt ".github/agent-prompts/${reviewer}-implementation-rereview.md" "$review_prompt" \
+      "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+      "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md" \
+      "FINDINGS=$run_dir/$reviewer-review.md" "FIX_DIFF=$run_dir/$reviewer-fix.diff" \
+      "FIX_REPORT=$run_dir/$reviewer-fix.md"
+  else
+    render_prompt ".github/agent-prompts/${reviewer}-implementation-review.md" "$review_prompt" \
+      "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
+      "DIFF=$run_dir/implementation.diff" "CHECKS=$run_dir/checks.md"
+  fi
+  review_snapshot="$run_dir/$reviewer-$([[ "$mode" == rereview ]] && printf 'rereview' || printf 'review')-state"
   if declare -F snapshot_review_state >/dev/null; then
     snapshot_review_state "$review_snapshot" "$before_head"
   else
     before_status="$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')"
   fi
-  run_reviewer "$reviewer" "$review_prompt" "$run_dir/review-schema.json" "$raw" "$result" || status=$?
+  run_reviewer "$reviewer" "$review_prompt" "$run_dir/review-schema.json" "$raw" "$result" "$reviewer-$([[ "$mode" == rereview ]] && printf 'rereview' || printf 'review')" || status=$?
   if declare -F review_state_changed >/dev/null; then
     review_state_changed "$review_snapshot" "$before_head" && reviewer_changed=true
   elif [[ "$before_status" != "$(git status --porcelain=v1 --untracked-files=all -- . ':!.agent-run' ':!.agent-input')" ||
@@ -721,16 +1103,24 @@ run_review() {
   fi
   if [[ "$reviewer_changed" == true ]]; then
     reason="reviewer modified tracked files, the index, untracked files, or commit history; the pre-review state was restored"
-    printf 'Review skipped: %s\n' "$reason" >"$review_file"
+    if [[ "$mode" == rereview ]]; then
+      printf 'Re-review skipped: %s\n' "$reason" >"$review_file"
+    else
+      printf 'Review skipped: %s\n' "$reason" >"$review_file"
+    fi
     record_skip "$reason"
     review_verdict=SKIPPED
-    record_gate_result "$reviewer-review" skip modified-state "$reason"
+    [[ "$mode" == rereview ]] || record_gate_result "$reviewer-review" skip modified-state "$reason"
     run_checks_with_fixes " after $label review modification"
     return 0
   fi
   if [[ "$status" -ne 0 ]]; then
     reason="reviewer command failed (exit $status)"
-    record_gate_result "$reviewer-review" fail command-failed "$reason"
+    if [[ "$mode" == rereview ]]; then
+      record_gate_result "$reviewer-review" fail rereview-command-failed "$reason"
+    else
+      record_gate_result "$reviewer-review" fail command-failed "$reason"
+    fi
   else
     if ! verdict="$(read_verdict "$result" 'PASS|FAIL')"; then
       verdict=SKIPPED
@@ -744,20 +1134,36 @@ run_review() {
       verdict=SKIPPED
       reason="reviewer returned a FAIL verdict with empty findings"
     else
-      printf '%s\n' "$findings" >"$review_file"
+      if [[ "$mode" == rereview ]]; then
+        printf 'Verdict: %s\n\n%s\n' "$verdict" "$findings" >"$review_file"
+      else
+        printf '%s\n' "$findings" >"$review_file"
+      fi
       review_verdict="$verdict"
       if [[ "$verdict" == PASS ]]; then
-        record_gate_result "$reviewer-review" pass PASS -
+        if [[ "$mode" == rereview ]]; then
+          record_gate_result "$reviewer-review" pass REREVIEW-PASS -
+        else
+          record_gate_result "$reviewer-review" pass PASS -
+        fi
       else
         # レビュー指摘そのものは gate 失敗（Draft PR）にしない。
         # 指摘は要確認項目としてPRコメントに残し、通常PRとして公開する。
-        record_gate_result "$reviewer-review" findings FAIL "$findings"
+        if [[ "$mode" == rereview ]]; then
+          record_gate_result "$reviewer-review" findings REREVIEW-FAIL "$findings"
+        else
+          record_gate_result "$reviewer-review" findings FAIL "$findings"
+        fi
       fi
       return 0
     fi
-    record_gate_result "$reviewer-review" fail invalid-output "$reason"
+    record_gate_result "$reviewer-review" fail "$([[ "$mode" == rereview ]] && printf 'rereview-invalid-output' || printf 'invalid-output')" "$reason"
   fi
-  printf 'Review skipped: %s\n' "$reason" >"$review_file"
+  if [[ "$mode" == rereview ]]; then
+    printf 'Re-review skipped: %s\n' "$reason" >"$review_file"
+  else
+    printf 'Review skipped: %s\n' "$reason" >"$review_file"
+  fi
   review_verdict=SKIPPED
   return 0
 }
@@ -784,6 +1190,8 @@ review_and_fix() {
   fi
   if declare -F deadline_allows >/dev/null && ! deadline_allows "$codex_timeout"; then
     record_skip "deadline does not allow the review fix"
+    printf 'Re-review skipped: the review fix did not run (deadline)\n' >"$run_dir/$reviewer-rereview.md"
+    record_skip "re-review skipped: the review fix did not run (deadline)"
     return 0
   fi
 
@@ -821,9 +1229,32 @@ review_and_fix() {
   record_fix_round "$label review fix" "$fix_report" "$changed_files"
   if [[ "$before_status" == "$after_status" && "$before_head" == "$after_head" ]]; then
     record_skip "$label review fix made no working-tree changes; checks were not rerun"
+    printf 'Re-review skipped: the review fix made no working-tree changes\n' >"$run_dir/$reviewer-rereview.md"
+    record_skip "re-review skipped: the review fix made no working-tree changes"
     return 0
   fi
   run_checks_with_fixes " after the $label review fix"
+  if [[ "$fix_status" -ne 0 ]]; then
+    printf 'Re-review skipped: the review fix failed (exit %s)\n' "$fix_status" >"$run_dir/$reviewer-rereview.md"
+    record_skip "re-review skipped: the review fix failed (exit $fix_status)"
+    return 0
+  fi
+
+  stage_implementation_changes
+  after_tree="$(git write-tree)"
+  git diff --no-ext-diff --binary "$before_tree" "$after_tree" >"$run_dir/$reviewer-fix.diff"
+  if declare -F deadline_allows >/dev/null; then
+    if [[ "$reviewer" == claude ]] && ! deadline_allows "$claude_timeout"; then
+      printf 'Re-review skipped: deadline does not allow the re-review\n' >"$run_dir/$reviewer-rereview.md"
+      record_skip "re-review skipped: deadline does not allow the re-review"
+      return 0
+    elif [[ "$reviewer" == codex ]] && ! deadline_allows "$codex_timeout"; then
+      printf 'Re-review skipped: deadline does not allow the re-review\n' >"$run_dir/$reviewer-rereview.md"
+      record_skip "re-review skipped: deadline does not allow the re-review"
+      return 0
+    fi
+  fi
+  run_review "$reviewer" rereview
 }
 
 compose_fix_rounds() {
@@ -1044,6 +1475,11 @@ fi
 run_checks_with_fixes " after implementation"
 review_and_fix claude
 review_and_fix codex
+run_simplify
+
+for reviewer in claude codex; do
+  [[ -f "$run_dir/$reviewer-rereview.md" ]] || printf 'Re-review not run.\n' >"$run_dir/$reviewer-rereview.md"
+done
 
 phase="Claude pull request description"
 begin_phase "$phase"
@@ -1054,7 +1490,8 @@ if deadline_allows "$claude_timeout"; then
     "TEMPLATE=$run_dir/pr-template.md" "ISSUE=$run_dir/issue.md" "PLAN=$run_dir/final-plan.md" \
     "DIFF=$run_dir/implementation.diff" "IMPLEMENTATION=$run_dir/implementation.md" \
     "CHECKS=$run_dir/checks.md" "CLAUDE_REVIEW=$run_dir/claude-review.md" \
-    "CODEX_REVIEW=$run_dir/codex-review.md" "FIX_ROUNDS=$run_dir/fix-rounds-prompt.md"
+    "CODEX_REVIEW=$run_dir/codex-review.md" "CLAUDE_REREVIEW=$run_dir/claude-rereview.md" \
+    "CODEX_REREVIEW=$run_dir/codex-rereview.md" "FIX_ROUNDS=$run_dir/fix-rounds-prompt.md"
   pr_body_status=0
   record_model_usage "claude-pr-body" claude "$claude_pr_model" "$claude_pr_effort"
   run_logged "$run_dir/pr-body.md" "$run_dir/pr-body.err" \

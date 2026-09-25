@@ -82,6 +82,9 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) に置く。  
 GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
 
+Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。  
+`概要`・`背景`・`要件` を必須とし、`関連リソース` は必要な場合に記載する。  
+
 ### プロジェクト固有のテンプレート
 
 共通テンプレートを残したまま、用途別のテンプレートを追加できる。  

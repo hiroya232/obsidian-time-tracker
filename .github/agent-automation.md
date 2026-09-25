@@ -41,8 +41,20 @@ flowchart TD
     finalplan --> impl
     impl -->|差分あり| checks[チェックと修正]
     checks --> claudereview[Claude 実装レビュー]
-    claudereview --> codexreview[Codex 実装レビュー]
-    codexreview --> prbody[PR 本文生成]
+    claudereview -->|指摘を修正| clauderereview[Claude 再レビュー]
+    claudereview -->|PASS・skip| codexreview[Codex 実装レビュー]
+    clauderereview --> codexreview
+    codexreview -->|指摘を修正| codexrereview[Codex 再レビュー]
+    codexreview -->|PASS・skip| simplifypreflight[/simplify 権限 preflight]
+    codexrereview --> simplifypreflight
+    simplifypreflight -->|skip| prbody[PR 本文生成]
+    simplifypreflight -->|pass| simplify[Claude /simplify]
+    simplify -->|変更なし・破棄| prbody
+    simplify -->|変更あり| simplifychecks[checks]
+    simplifychecks -->|失敗| prbody
+    simplifychecks -->|成功| finalreview[Codex 最終レビュー]
+    finalreview -->|PASS| prbody
+    finalreview -->|指摘・検証不能| prbody
     prbody --> commit[コミット]
     commit --> gateeval[ゲート結果評価]
   end
@@ -109,14 +121,21 @@ AI 実装は runner の次のサブフェーズで構成されます。
 | 計画レビュー | `Codex plan review` | Codex | `plan-review.json` | モデル非対応なら run を失敗させ、それ以外の利用不能時は初期計画を使う。 |
 | 計画修正 | `Claude final planning` | Claude | `final-plan.md` | `REVISE` のときだけ実行する。 |
 | 実装 | `Codex implementation` | Codex | `implementation.diff` | 差分確定前の失敗は停止する。 |
-| チェックと修正 | `lint, test, and build checks`、`Codex check fix (attempt N)` | checks / Codex | `checks-status.txt`、gate `checks` | check fix は run 全体で最大 3 回。使い切っても非 0 のままなら gate `checks` を `fail` のまま残す。 |
-| Claude 実装レビュー | `Claude implementation review`、`Codex fix for Claude review findings` | Claude / Codex | `claude-review.md`、gate `claude-review` | checks 失敗中でも実行する。`FAIL` なら Codex 修正を 1 回試みる。レビューは再実行せず、gate は `findings` として記録する（`gate_failed` には影響しない）。 |
-| Codex 実装レビュー | `Codex implementation review`、`Codex fix for Codex review findings` | Codex | `codex-review.md`、gate `codex-review` | 同上。 |
+| チェックと修正 | `lint, test, and build checks`、`Codex check fix (attempt N)` | checks / Codex | `checks-status.txt`、`sast-status.txt`、gate `checks` | check fix は run 全体で最大 3 回。使い切っても非 0 のままなら gate `checks` を `fail` のまま残す。 |
+| Claude 実装レビュー | `Claude implementation review`、`Codex fix for Claude review findings`、`Claude implementation re-review` | Claude / Codex | `claude-review.md`、`claude-rereview.md`、`claude-fix.diff`、gate `claude-review` | `FAIL` なら Codex 修正後の checks を実行し、同じレビュアーが 1 回だけ再レビューする。 |
+| Codex 実装レビュー | `Codex implementation review`、`Codex fix for Codex review findings`、`Codex implementation re-review` | Codex | `codex-review.md`、`codex-rereview.md`、`codex-fix.diff`、gate `codex-review` | `FAIL` なら Codex 修正後の checks を実行し、同じレビュアーが 1 回だけ再レビューする。 |
+| 整理の権限検証と適用 | `Claude /simplify` | Claude | `simplify-preflight.md`、`simplify.md`、`simplify.diff`、`simplify-status.tsv` | preflight が成功した場合だけ `/simplify` を 1 回実行する。 |
+| 整理後 checks と最終レビュー | `Codex /simplify final review` | checks / Codex | `simplify-checks.md`、`simplify-review.md` | checks または最終レビューが失敗した場合は整理差分を破棄する。 |
 | PR 本文生成 | `Claude pull request description` | Claude | `pr-body.md` | publisher が本文をフォールバックする。 |
 | コミット | `Claude commit` | Claude | `commit.md` | publisher がコミットをフォールバックする。 |
 | ゲート結果評価 | `evaluating gate results` | runner | `gate-summary.txt` | gate に `fail` が 1 件でもあれば runner は非 0 終了する。 |
 
-checks が失敗していても Claude、Codex の実装レビューはそれぞれ 1 回実行され、成果物は生成されます。レビュー後の checks 再実行は、Codex 修正で作業ツリーが変わったときだけ行い、再レビューはしません。deadline によるレビュースキップと、reviewer が作業ツリー・index・履歴を変更したことによるスキップは `skip` として記録します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`collect_checks_and_diff`, 403-418; `run_checks_with_fixes`, 442-510; `run_review`, 588-681; `review_and_fix`, 683-739)  
+checks が失敗していても Claude、Codex の実装レビューはそれぞれ 1 回実行され、成果物は生成されます。  
+レビュー指摘を Codex が修正して作業ツリーが変わった場合は、checks の後に同じレビュアーが 1 回だけ再レビューします。  
+再レビューは初回指摘の解消と修正による退行だけを判定し、結果を同じ review gate に反映します。  
+deadline、修正失敗、または変更なしの場合は再レビューを `skip` として別成果物に記録します。  
+`/simplify` は再レビューまで完了した後に 1 回だけ実行し、変更がある場合だけ checks と Codex 最終レビューを実行します。  
+整理後の checks または最終レビューが失敗した場合は整理差分を破棄し、整理前の実装と checks 状態を維持します。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`review_and_fix`, `run_simplify`, `discard_simplify`)  
 
 各サブフェーズの gate 結果は `gate-results.tsv`（`gate\toutcome\tdetail\treason` の TSV、gate ごとに最新の行だけを残す）に記録され、run の最後に `gate-summary.txt`（1 行目が `gate_failed=true|false`、以降に `gate-results.tsv` の内容）としてまとめられます。gate 名は `checks`、`claude-review`、`codex-review` の 3 つです。`fail` が 1 件でもあれば `gate_failed=true` となり、runner 自体が非 0 終了します。`skip` と、レビュー指摘（`FAIL` 判定）が残っただけの `findings` は `gate_failed` に影響しません。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`record_gate_result`, 124-137; `write_gate_summary`, 139-150; 982)  
 
@@ -125,8 +144,9 @@ Claude は 1200 秒、Codex は 1800 秒、checks は 900 秒、run 全体は 12
 | 成果物 | 消費者 |
 | --- | --- |
 | `implementation.diff` | checks、レビュー、PR 本文生成。 |
-| `checks-status.txt`、`checks-fix-attempts.txt`、`skipped-phases.md` | publisher の PR コメント。 |
-| `claude-review.md`、`codex-review.md` | publisher の PR コメント（`Review skipped:` 行、および gate `findings` の指摘要約を参照）。 |
+| `checks-status.txt`、`checks-fix-attempts.txt`、`sast-status.txt`、`skipped-phases.md` | publisher の PR コメントと SAST 実行結果。 |
+| `claude-review.md`、`codex-review.md`、`*-rereview.md`、`*-fix.diff` | publisher の PR コメントとレビュー指摘の再検証。 |
+| `simplify-preflight.md`、`simplify-guard.log`、`simplify.md`、`simplify.diff`、`simplify-review.md`、`simplify-checks.md`、`simplify-status.tsv`、`implementation.pre-simplify.diff` | `/simplify` の適用・破棄を追跡し、publisher の PR コメントに結果を出す。 |
 | `gate-results.tsv`、`gate-summary.txt` | publisher の公開可否判定（後続ステップの失敗より優先）、PR 本文の `## 実行結果`、失敗時の PR コメントと commit トレーラー。 |
 | `model-usage.tsv` | 診断用の工程・CLI・モデル・effort の記録（呼び出し前に追記し、失敗した呼び出しも含む）。 |
 | `pr-body.md` | publisher の PR 本文。 |
@@ -159,8 +179,7 @@ Codex のモデル非対応エラーを検出した場合は、別モデルへ�
 各呼び出し前に `.agent-run/model-usage.tsv` へ `phase\tcli\tmodel\teffort` の順で追記し、試行した設定を artifact に残します。  
 この記録は成功を意味せず、結果は既存のログと gate 記録で確認します。 [agent-implement.sh](scripts/agent-implement.sh) (`record_model_usage`, 180-183)  
 
-#44 の再レビュー・`/simplify`・Codex 最終レビューは未実装です。  
-追加する際は、再レビューに同じレビュアーの設定、`/simplify` に `claude-opus-5-5` / `high`、Codex 最終レビューに `gpt-5.6-terra` / `high` を使い、設定は同じ変数ブロックにまとめます。  
+再レビュー、`/simplify`、権限 preflight、Codex 最終レビューは、同じレビュアーの実装後レビュー設定（`claude_review_*` / `codex_review_*`）を使います。  
 
 ## 結果の公開  
 
@@ -217,8 +236,12 @@ gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出�
 | 実装前の時間予算不足・モデル非対応以外の Codex 実装コマンドの失敗・実装差分が空 | `stop_run` が `stopped.md` を書き、直近フェーズの `current.err` があれば Actions のログへ出力し、runner は終了コード 0 で終わる。publisher は失敗判定より先に `stopped.md` を確認し、その内容を Issue にコメントして公開しない。 |
 | checks | 最大 3 回まで Codex 修正を試みる。最終的に非 0 で終わると gate `checks` を `fail` のまま記録する。deadline で checks を実行できない場合だけ `SKIPPED` と記録し、既存の `fail` は維持する。 |
 | 実装レビューの判定 | checks が失敗していても Claude・Codex の両レビューを実行する。コマンド失敗・不正出力は gate を `fail` のまま残す。`FAIL` 判定（指摘）は gate `findings` として記録し、`gate_failed` には影響しない。 |
+| レビュー修正後の再レビュー | 修正後の checks が成功し時間も足りる場合だけ 1 回実行し、変更なし・修正失敗・deadline では `*-rereview.md` と `skipped-phases.md` に `skip` を記録する。 |
 | deadline による実装レビューのスキップ | gate を `skip` と記録する。checks は再実行せず、直前の結果を維持する。 |
 | reviewer による作業ツリー・index・履歴の変更 | レビュー前の状態に戻して gate を `skip` と記録し、checks を再実行する。checks が `SKIPPED` になるのは再実行の時間が足りないときだけ。 |
+| SAST を実行できない | Semgrep、trusted rules、または base revision が利用不能なら `sast-status.txt` と `skipped-phases.md` に `skip` を記録し、checks gate を失敗させない。 |
+| `/simplify` 権限 preflight の不合格 | `/simplify` を適用せず `simplify-status.tsv` に `skipped` を記録する。 |
+| `/simplify` 後の checks または最終レビューの失敗 | 整理前の作業ツリーと checks 状態へ復元し、`simplify-status.tsv` に `discarded` と理由を記録する。 |
 | PR 本文・コミット | 省略やフォールバック警告を記録し、publisher が安全なフォールバックを使う。`gate-summary.txt` が欠落・不正なときは成果物を失敗として公開する。 |
 | 差分確定後の gate 失敗 | ブランチを push し、Draft PR を作成・更新する（Draft 非対応時は通常 PR + `agent:needs-attention`）。失敗理由をコミットと PR コメントに記録し、Issue ではなく PR にコメントする。publisher は非 0 終了する。 |
 | レビュー指摘のみ残る（gate `findings`、checks 成功・コマンド失敗や不正出力なし） | 通常 PR として公開する（Draft 化しない）。残った指摘は PR コメントの要確認項目にまとめる。publisher は 0 終了する。 |
@@ -244,6 +267,10 @@ gate の `fail`（checks 失敗、レビューのコマンド失敗・不正出�
 
 5. **公開側の防御**  
    生成 workflow は push 前に拒否し（`implement` ジョブの commit-and-push.sh）、publisher token に `workflows: write` を与えず、PR 本文と gate 失敗トレーラーの closing keyword を無効化します（agent-publish-lib.sh）。firewall と bwrap 向け `security_opt` は [SECURITY.md](../SECURITY.md) を参照してください。 [.github/scripts/commit-and-push.sh](scripts/commit-and-push.sh) (`reject_generated_workflows`, 72-92) [.github/scripts/agent-publish-lib.sh](scripts/agent-publish-lib.sh) (`sanitize_closing_references`, 75-92)  
+
+6. **`/simplify` の書き込み制限**  
+   `/simplify` は permissions deny、PreToolUse guard、適用後の作業ツリー検査の 3 層で保護対象への変更を防ぎます。  
+   実物の CLI による canary preflight が書き込み制限を確認できない場合は整理を実行しません。 [.github/scripts/agent-implement.sh](scripts/agent-implement.sh) (`simplify_settings_json`, `preflight_simplify_permissions`, `run_simplify`)  
 
 ## テスト構成  
 

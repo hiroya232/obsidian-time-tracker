@@ -40,6 +40,11 @@ DevContainer に渡す env は次のとおり。
 [.github/workflows/ci.yml](workflows/ci.yml) (28-34)  
 
 `run-agent-checks.sh` はルート `package.json` に該当スクリプトがある場合のみ `npm run lint` / `test` / `build` を実行する。  
+その後、agent 実行では trusted SHA から取得して SHA-256 を照合したルールで Semgrep 静的解析を実行する。  
+Semgrep、ルール、または base revision を利用できない場合は、SAST を `skip` として記録し checks を失敗させない。  
+CI は `AGENT_SAST_BASE_SHA` を渡さないため、この静的解析は `skip` となり、変更範囲の解析は agent 実行時に行う。  
+ルールは `.devcontainer/semgrep/agent-rules.yml` に置く。  
+ルールを変更するときは `sha256sum .devcontainer/semgrep/agent-rules.yml` の値で `run-agent-checks.sh` の `semgrep_rules_sha256` を同じ変更で更新する。  
 次に `scripts/run-fast-checks.sh`（存在すれば）、次に `scripts/run-agent-implement-smoke.sh`（存在すれば）を実行する。  
 aidd-template 自体には `package.json` も `run-fast-checks.sh` も無いため smoke test だけが走る。  
 [.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (6-41)  
