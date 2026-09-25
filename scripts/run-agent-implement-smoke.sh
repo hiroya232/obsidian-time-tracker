@@ -2531,6 +2531,19 @@ PY
     fi
   done
 
+  # Codexは無関係な失敗でも、信頼できないIssue・計画・レビュー本文をプロンプトとして
+  # stderrに書き出すことがある。そこに偶然「unsupported model」等の語句が含まれていても
+  # 誤検出しないことを、実際のAPIエラーより十分大きいログで確認する。
+  { printf 'Unrelated Codex failure while processing the prompt below.\n\n'
+    printf 'unsupported model discussion echoed from an untrusted Issue body: '
+    head -c 4096 /dev/zero | tr '\0' 'x'
+  } >"$model_error_log"
+  if is_codex_model_error "$model_error_log"; then
+    fail "巨大なログ（信頼できないプロンプトのエコー相当）をモデル非対応にしない"
+  else
+    pass "巨大なログ（信頼できないプロンプトのエコー相当）をモデル非対応にしない"
+  fi
+
   for model_error_phase in plan-review implementation check-fix claude-review-fix codex-review-fix review; do
     case "$model_error_phase" in
       plan-review) model_role=codex_plan_review ;;

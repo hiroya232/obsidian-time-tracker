@@ -154,9 +154,10 @@ Claude はフルモデル名を `--model`、effort を `--effort` で指定し�
 - モデルの廃止・移行時にも呼び出し箇所を個別修正せずに済むよう、設定を一元化します。  
 
 Codex のモデル非対応エラーを検出した場合は、別モデルへのフォールバックや修正の再試行をせず、モデル名を失敗理由に含めて run を非 0 終了させます。  
-判定と失敗記録は [agent-implement.sh](scripts/agent-implement.sh) (`is_codex_model_error`、`fail_run_for_model_error`, 132-160) が行い、理由を `failure.md` に残します。  
+判定と失敗記録は [agent-implement.sh](scripts/agent-implement.sh) (`is_codex_model_error`、`fail_run_for_model_error`, 132-166) が行い、理由を `failure.md` に残します。  
+`is_codex_model_error` は 4096 バイトを超えるログを判定対象から除外します。Codex は失敗時に Issue・計画・レビューなど信頼できないプロンプト全文を stderr に書き出すことがあり、そこに偶然「unsupported model」等の語句が含まれていても誤検出しないようにするためです。  
 各呼び出し前に `.agent-run/model-usage.tsv` へ `phase\tcli\tmodel\teffort` の順で追記し、試行した設定を artifact に残します。  
-この記録は成功を意味せず、結果は既存のログと gate 記録で確認します。 [agent-implement.sh](scripts/agent-implement.sh) (`record_model_usage`, 174-177)  
+この記録は成功を意味せず、結果は既存のログと gate 記録で確認します。 [agent-implement.sh](scripts/agent-implement.sh) (`record_model_usage`, 180-183)  
 
 #44 の再レビュー・`/simplify`・Codex 最終レビューは未実装です。  
 追加する際は、再レビューに同じレビュアーの設定、`/simplify` に `claude-opus-5-5` / `high`、Codex 最終レビューに `gpt-5.6-terra` / `high` を使い、設定は同じ変数ブロックにまとめます。  

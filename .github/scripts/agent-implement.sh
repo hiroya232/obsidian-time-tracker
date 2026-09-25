@@ -131,8 +131,14 @@ stop_run() {
 
 is_codex_model_error() {
   local log_file
+  # Codex echoes the full (untrusted) Issue/plan/review prompt into stderr on unrelated
+  # failures too. A genuine API rejection is a short, self-contained diagnostic, so ignore
+  # logs too large to be one; this keeps prompt text that happens to mention model support
+  # from being misread as a rejection of the configured model.
+  local -i max_model_error_bytes=4096
   for log_file in "$@"; do
     [[ -s "$log_file" ]] || continue
+    (( $(wc -c <"$log_file") <= max_model_error_bytes )) || continue
     if grep -qiE 'model_not_found|unsupported_model|unsupported[[:space:]]+model([^[:alnum:]_]|$)|model[[:space:]:]+([^[:space:]]+[[:space:]]+)?(is[[:space:]]+)?(currently[[:space:]]+)?(not supported|unsupported|does not exist|not found|not available|unavailable)([^[:alnum:]_]|$)|does not support[[:space:]]+(the[[:space:]]+)?model([^[:alnum:]_]|$)' "$log_file"; then
       return 0
     fi
