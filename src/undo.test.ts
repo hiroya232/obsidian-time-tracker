@@ -66,29 +66,29 @@ function pushUndo(
 describe('frontmatterUpdatesForSnapshot', () => {
   it('値があるプロパティは更新指示になる', () => {
     const result = frontmatterUpdatesForSnapshot(
-      snapshot({ status: 'Doing', startDate: '2026-08-01', completeDate: '2026-08-10' }),
+      snapshot({ status: '10_Doing', startDate: '2026-08-01', completeDate: '2026-08-10' }),
       KEYS,
     );
     expect(result).toEqual({
-      updates: { status: 'Doing', start_date: '2026-08-01', completion_date: '2026-08-10' },
+      updates: { status: '10_Doing', start_date: '2026-08-01', completion_date: '2026-08-10' },
       removeKeys: [],
     });
   });
 
   it('undefined のプロパティは削除指示になる', () => {
     const result = frontmatterUpdatesForSnapshot(
-      snapshot({ status: 'Doing', startDate: undefined, completeDate: undefined }),
+      snapshot({ status: '10_Doing', startDate: undefined, completeDate: undefined }),
       KEYS,
     );
     expect(result).toEqual({
-      updates: { status: 'Doing' },
+      updates: { status: '10_Doing' },
       removeKeys: ['start_date', 'completion_date'],
     });
   });
 
   it('リスト型（要素数1の配列）の値もそのまま更新指示になる', () => {
-    const result = frontmatterUpdatesForSnapshot(snapshot({ status: ['Doing'] }), KEYS);
-    expect(result.updates.status).toEqual(['Doing']);
+    const result = frontmatterUpdatesForSnapshot(snapshot({ status: ['10_Doing'] }), KEYS);
+    expect(result.updates.status).toEqual(['10_Doing']);
   });
 });
 
@@ -173,8 +173,8 @@ describe('操作スタック', () => {
 
 describe('Undo履歴', () => {
   it('連続undoをredoで新しい順に1段ずつ復元する', () => {
-    const doneSnapshot = snapshot({ status: 'Done', completeDate: '2026-08-14' });
-    const doingSnapshot = snapshot({ status: 'Doing' });
+    const doneSnapshot = snapshot({ status: '50_Done', completeDate: '2026-08-14' });
+    const doingSnapshot = snapshot({ status: '10_Doing' });
 
     let history = createUndoHistory();
     history = recordUndo(history, log('state-3'), log('state-3'), log('state-2'), [doneSnapshot], 1);
@@ -293,9 +293,9 @@ describe('Undo履歴', () => {
   });
 
   it('操作つきで記録したエントリは、redo取り出し時に操作をそのまま返す', () => {
-    const beforeFrontmatter = snapshot({ status: 'Doing', actualHours: 1.5 });
+    const beforeFrontmatter = snapshot({ status: '10_Doing', actualHours: 1.5 });
     const afterFrontmatter = snapshot({
-      status: 'Done',
+      status: '50_Done',
       completeDate: '2026-08-14',
       actualHours: 2,
     });
