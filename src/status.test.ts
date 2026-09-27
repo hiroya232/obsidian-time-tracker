@@ -11,7 +11,7 @@ describe('pausedStatusFor', () => {
   });
 
   it('Backlogなら上書きしない', () => {
-    expect(pausedStatusFor('Backlog')).toBeNull();
+    expect(pausedStatusFor('40_Backlog')).toBeNull();
   });
 
   it('既に保留なら上書きしない', () => {
