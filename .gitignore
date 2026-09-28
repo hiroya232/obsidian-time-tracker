@@ -8,15 +8,12 @@ node_modules/
 # APM dependencies
 apm_modules/
 
-# APM-generated project artifacts
-/.agents/
-/.claude/
-/.codex/
-/.github/agents/
-/.github/instructions/
-/.github/prompts/
-/.github/hooks/
-/.github/skills/
+# APM-generated project artifacts はプロジェクト側で git 追跡する
+# ローカル専用ファイルのみ除外
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.lock
+.claude/state/
 
 # obsidian-time-tracker build artifacts
 dist/
