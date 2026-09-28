@@ -19,7 +19,7 @@ import {
 import { aggregateByNote, aggregateByNoteAndDate } from './aggregate';
 import { formatDate, formatDateTime, formatElapsed, parseDateTime } from './duration';
 import { DEFAULT_SETTINGS, TimeTrackerSettings, TimeTrackerSettingTab } from './settings';
-import { pausedStatusFor, STATUS_COMPLETED, STATUS_IN_PROGRESS } from './status';
+import { pausedStatusFor, wrapLikeCurrent } from './status';
 import {
   createOperationHistory,
   createUndoHistory,
@@ -480,12 +480,8 @@ export default class TimeTrackerPlugin extends Plugin {
       for (const [key, value] of Object.entries(updates)) {
         // ステータスプロパティがリスト型（配列）の場合、文字列定数を書く箇所でも要素数1の配列という形を保つ。
         // undo/redoの復元のように既にスナップショットの形（配列を含む）で渡された値はそのまま書く。
-        if (
-          key === this.settings.statusProperty &&
-          Array.isArray(frontmatter[key]) &&
-          typeof value === typeof ''
-        ) {
-          frontmatter[key] = [value];
+        if (key === this.settings.statusProperty && typeof value === 'string') {
+          frontmatter[key] = wrapLikeCurrent(frontmatter[key], value);
         } else {
           frontmatter[key] = value;
         }
@@ -517,12 +513,13 @@ export default class TimeTrackerPlugin extends Plugin {
         frontmatter[this.settings.dailyMinutesProperty] = daily;
       }
       const currentStatus = frontmatter[this.settings.statusProperty];
-      const paused = pausedStatusFor(currentStatus);
+      const paused = pausedStatusFor(
+        currentStatus,
+        this.settings.statusInProgress,
+        this.settings.statusPaused,
+      );
       if (paused !== null) {
-        // ステータスプロパティがリスト型の場合、要素数1の配列という形を保ったまま書き戻す。
-        frontmatter[this.settings.statusProperty] = Array.isArray(currentStatus)
-          ? [paused]
-          : paused;
+        frontmatter[this.settings.statusProperty] = paused;
       }
       after = this.snapshotFrontmatter(file.path, frontmatter);
     });
@@ -539,9 +536,10 @@ export default class TimeTrackerPlugin extends Plugin {
     await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
       before = this.snapshotFrontmatter(file.path, frontmatter);
       const currentStatus = frontmatter[this.settings.statusProperty];
-      frontmatter[this.settings.statusProperty] = Array.isArray(currentStatus)
-        ? [STATUS_IN_PROGRESS]
-        : STATUS_IN_PROGRESS;
+      frontmatter[this.settings.statusProperty] = wrapLikeCurrent(
+        currentStatus,
+        this.settings.statusInProgress,
+      );
       if (!frontmatter[this.settings.startDateProperty]) {
         frontmatter[this.settings.startDateProperty] = startDate;
       }
@@ -551,7 +549,7 @@ export default class TimeTrackerPlugin extends Plugin {
     return { before, after };
   }
 
-  /** 終了後も同じノートの未終了行が残る異常系では STATUS_IN_PROGRESS を保ち、そうでなければ STATUS_PAUSED へ移す。 */
+  /** 終了後も同じノートの未終了行が残る異常系では着手中の値を保ち、そうでなければ保留の値へ移す。 */
   private async settleNoteAfterClose(
     file: TFile,
     entries: TimeLogEntry[],
@@ -904,7 +902,7 @@ export default class TimeTrackerPlugin extends Plugin {
     const workingEntries = this.entriesOf(workingRows);
 
     const updates: Record<string, unknown> = {
-      [this.settings.statusProperty]: STATUS_COMPLETED,
+      [this.settings.statusProperty]: this.settings.statusCompleted,
       [this.settings.completeDateProperty]: formatDate(now),
     };
     const hours = this.hoursFromTotals(this.totalsByNote(workingEntries, resolver), file, resolver);

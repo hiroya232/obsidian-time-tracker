@@ -1,11 +1,15 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import type TimeTrackerPlugin from './main';
+import { STATUS_COMPLETED, STATUS_IN_PROGRESS, STATUS_PAUSED } from './status';
 
 export interface TimeTrackerSettings {
   logFilePath: string;
   targetFolder: string;
   actualHoursProperty: string;
   statusProperty: string;
+  statusInProgress: string;
+  statusPaused: string;
+  statusCompleted: string;
   startDateProperty: string;
   completeDateProperty: string;
   dailyMinutesEnabled: boolean;
@@ -18,6 +22,9 @@ export const DEFAULT_SETTINGS: TimeTrackerSettings = {
   targetFolder: '_Tasks/',
   actualHoursProperty: 'actual_workload',
   statusProperty: 'task_status',
+  statusInProgress: STATUS_IN_PROGRESS,
+  statusPaused: STATUS_PAUSED,
+  statusCompleted: STATUS_COMPLETED,
   startDateProperty: 'start_date',
   completeDateProperty: 'completion_date',
   dailyMinutesEnabled: true,
@@ -71,6 +78,30 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName('ステータスプロパティ名').addText((text) =>
       text.setValue(this.plugin.settings.statusProperty).onChange(async (value) => {
         this.plugin.settings.statusProperty = value.trim() || DEFAULT_SETTINGS.statusProperty;
+        this.plugin.invalidateUndoSnapshot();
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('着手中ステータス値').addText((text) =>
+      text.setValue(this.plugin.settings.statusInProgress).onChange(async (value) => {
+        this.plugin.settings.statusInProgress = value.trim() || DEFAULT_SETTINGS.statusInProgress;
+        this.plugin.invalidateUndoSnapshot();
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('保留ステータス値').addText((text) =>
+      text.setValue(this.plugin.settings.statusPaused).onChange(async (value) => {
+        this.plugin.settings.statusPaused = value.trim() || DEFAULT_SETTINGS.statusPaused;
+        this.plugin.invalidateUndoSnapshot();
+        await this.plugin.saveSettings();
+      }),
+    );
+
+    new Setting(containerEl).setName('完了ステータス値').addText((text) =>
+      text.setValue(this.plugin.settings.statusCompleted).onChange(async (value) => {
+        this.plugin.settings.statusCompleted = value.trim() || DEFAULT_SETTINGS.statusCompleted;
         this.plugin.invalidateUndoSnapshot();
         await this.plugin.saveSettings();
       }),
