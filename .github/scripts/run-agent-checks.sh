@@ -13,7 +13,7 @@ if [[ -f "$package_json" ]]; then
   done < <(jq -r '.scripts // {} | keys[]' "$package_json")
 fi
 
-if [[ -f "$EXECUTION_ROOT/package-lock.json" ]]; then
+if [[ -f "$package_json" && -f "$EXECUTION_ROOT/package-lock.json" ]]; then
   echo "==> npm ci"
   (cd "$EXECUTION_ROOT" && npm ci)
 fi
