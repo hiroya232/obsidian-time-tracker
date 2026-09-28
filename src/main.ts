@@ -551,7 +551,7 @@ export default class TimeTrackerPlugin extends Plugin {
     return { before, after };
   }
 
-  /** 終了後も同じノートの未終了行が残る異常系では 10_Doing を保ち、そうでなければ 20_Paused へ移す。 */
+  /** 終了後も同じノートの未終了行が残る異常系では STATUS_IN_PROGRESS を保ち、そうでなければ STATUS_PAUSED へ移す。 */
   private async settleNoteAfterClose(
     file: TFile,
     entries: TimeLogEntry[],
