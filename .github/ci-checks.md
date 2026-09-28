@@ -39,7 +39,10 @@ DevContainer に渡す env は次のとおり。
 
 [.github/workflows/ci.yml](workflows/ci.yml) (28-34)  
 
-`run-agent-checks.sh` はルート `package.json` に該当スクリプトがある場合のみ `npm run lint` / `test` / `build` を実行する。  
+`run-agent-checks.sh` はルート `package-lock.json` がある場合のみ、`npm run lint` / `test` / `build` の前に `npm ci` で依存をインストールする。  
+`package.json` はあるが `package-lock.json` が無い場合、依存インストールを行わないまま `npm run lint` / `test` / `build` を実行する。  
+`package.json` 自体が無い場合はいずれも行わない（aidd-template 自体がこのケース）。  
+`npm ci` が失敗した場合、`set -euo pipefail` によりスクリプト全体が非0で終了し、直前の `==> npm ci` ログ行でインストール段階の失敗と判別できる。  
 その後、agent 実行では trusted SHA から取得して SHA-256 を照合したルールで Semgrep 静的解析を実行する。  
 Semgrep、ルール、または base revision を利用できない場合は、SAST を `skip` として記録し checks を失敗させない。  
 CI は `AGENT_SAST_BASE_SHA` を渡さないため、この静的解析は `skip` となり、変更範囲の解析は agent 実行時に行う。  
@@ -47,7 +50,7 @@ CI は `AGENT_SAST_BASE_SHA` を渡さないため、この静的解析は `skip
 ルールを変更するときは `sha256sum .devcontainer/semgrep/agent-rules.yml` の値で `run-agent-checks.sh` の `semgrep_rules_sha256` を同じ変更で更新する。  
 次に `scripts/run-fast-checks.sh`（存在すれば）、次に `scripts/run-agent-implement-smoke.sh`（存在すれば）を実行する。  
 aidd-template 自体には `package.json` も `run-fast-checks.sh` も無いため smoke test だけが走る。  
-[.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (6-41)  
+[.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (7-34)  
 
 `run-agent-implement-smoke-as-trusted.sh` は `agent-implement.yml` とその実行スクリプトを検証する。  
 trusted driver の仕組みは [.github/agent-automation.md](agent-automation.md) のテスト構成節を参照。  
