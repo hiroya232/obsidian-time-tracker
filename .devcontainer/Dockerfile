@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ipset \
     iproute2 \
     dnsutils \
+    procps \
     zsh \
     zsh-autosuggestions \
     zsh-syntax-highlighting \
@@ -51,22 +52,24 @@ ENV NPM_CONFIG_PREFIX=/home/node/.local
 
 # APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
 # root 段階ではインストーラが拒否するため node ユーザとして ~/.local に入れる
-RUN curl -fsSL https://aka.ms/apm-unix | sh && apm --version
+# apm.lock.yaml の apm_version と揃えて固定し、無指定インストールによる再現性の崩れを防ぐ
+RUN curl -fsSL https://aka.ms/apm-unix | VERSION=v0.31.0 sh && apm --version
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
 # OpenAI Codex CLI — 公式 curl インストーラで node ユーザとして導入する。
-# インストーラはバイナリ本体を $CODEX_HOME/packages/standalone に置き、
-# $CODEX_INSTALL_DIR/codex にシンボリックリンクを張る。
-# ~/.codex は named volume で覆われビルド時の内容が隠れるため、
-# ビルド時のみ CODEX_HOME を ~/.local/share/codex に向けて本体を volume 外に置く。
-# ランタイムの CODEX_HOME は既定（~/.codex = volume）のままなので認証・設定は永続化される。
-RUN CODEX_HOME=/home/node/.local/share/codex CODEX_INSTALL_DIR=/home/node/.local/bin \
-    sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' \
+# インストーラは本体を $CODEX_HOME/packages/standalone に置き、$CODEX_INSTALL_DIR/codex に
+# シンボリックリンクを張る。background server（codex agents）はこのパスを固定参照するため
+# CODEX_HOME は既定（~/.codex）のままにする。~/.codex は named volume だが、fresh volume は
+# Docker が image の同パス内容で初期化するので本体はそのまま volume に入る（上の owner 継承と同じ仕組み）。
+# 既存 volume には入らないため post-create.sh が補う。
+RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
+    bash -o pipefail -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' \
     && codex --version
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
-RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
+# 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
+RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
 
 # uv (Python パッケージマネージャ) — codd-dev（PyPI配布）の導入に使用。
 # Debian trixie は PEP 668 のため素の pip は使えない。

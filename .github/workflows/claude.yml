@@ -1,4 +1,4 @@
-name: Claude Code
+name: claude
 
 on:
   issue_comment:
@@ -6,45 +6,128 @@ on:
   pull_request_review_comment:
     types: [created]
   issues:
-    types: [opened, assigned]
+    types: [opened]
   pull_request_review:
     types: [submitted]
 
 jobs:
   claude:
     if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
-      (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
-    runs-on: ubuntu-latest
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association) &&
+      (
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+      )
+    runs-on: ubuntu-24.04
+    # @claude は対話的な軽い依頼を想定する。長時間タスクは agent ラベル起動の
+    # agent-implement.yml (timeout-minutes: 240) に任せる。
+    timeout-minutes: 30
     permissions:
-      contents: read
-      pull-requests: read
-      issues: read
+      contents: write
+      pull-requests: write
+      issues: write
       id-token: write
-      actions: read # Required for Claude to read CI results on PRs
+      actions: read
+    env:
+      # secrets は if: 条件式では参照できないため、env 経由で判定する。
+      # client-id・private-keyの両方が揃っていることを確認する。片方だけ設定されていると
+      # create-github-app-token がもう一方の不足で失敗し、フォールバック
+      # (未設定時の従来動作) に到達できず job 全体が失敗してしまう。
+      HAS_APM_APP_SECRET: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID != '' && secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY != '' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
+
+      - name: Create GitHub App token for APM dependencies
+        id: apm-token
+        if: ${{ env.HAS_APM_APP_SECRET == 'true' }}
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.ISSUE_IMPLEMENTER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ISSUE_IMPLEMENTER_APP_PRIVATE_KEY }}
+          owner: hiroya232
+          permission-contents: read
+          permission-metadata: read
+
+      - name: Checkout default branch for the trusted APM manifest
+        if: ${{ env.HAS_APM_APP_SECRET == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          # pull_request_review / pull_request_review_comment は GITHUB_REF が
+          # refs/pull/N/merge (PR のマージref) になるため、ref を省略した
+          # 通常の checkout は PR 投稿者が変更した apm.yml / apm.lock.yaml を含む。
+          # APM プラグインは .claude/hooks/ 配下に実行可能スクリプトを展開し、
+          # .claude/settings.json 自体もプラグイン生成物なので、悪意ある
+          # マニフェストは自前スクリプトとそれを呼ぶ hook 定義を仕込める。
+          # hook は Claude に許可したツールの外で動くため Bash 非許可では防げず、
+          # 上の apm-token (特定リポジトリに限定しない読み取り) と同じ環境で
+          # 実行される。依存解決は必ずデフォルトブランチのマニフェストで行う。
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          path: trusted-default-branch
+
+      - name: Materialize APM artifacts
+        if: ${{ env.HAS_APM_APP_SECRET == 'true' }}
+        working-directory: trusted-default-branch
+        env:
+          APM_GIT_PROTOCOL: https
+          GITHUB_APM_PAT: ${{ steps.apm-token.outputs.token }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -eu
+          # devcontainer (.devcontainer/Dockerfile) と同じバージョンに固定し、
+          # CI とローカル環境でAPMのCLIバージョンがずれないようにする。
+          curl -fsSL https://aka.ms/apm-unix | VERSION=v0.31.0 sh
+          # CI 環境ではインストーラがシェルプロファイルを書き換えないため、
+          # PATH を通さず絶対パスで呼ぶ。
+          "$HOME/.local/bin/apm" install
+          # core と dev は別プラグインで片方だけ欠ける状態が構造上ありうる。
+          # Claude に Bash を許可しない本 workflow で唯一実際に発火する
+          # PostToolUse hook (untrusted な Issue/PR 本文のプロンプト
+          # インジェクション検知) だけを確認する。
+          test -s .claude/settings.json
+          test -x .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh
+
+      # SECURITY.md が要求する削除を secret の有無に関わらず必ず実行する。
+      # secret が無い場合、これが PR 由来の .claude/ / .mcp.json を除去する唯一の経路。
+      - name: Remove untrusted .claude/ and .mcp.json before Claude Code
+        run: |
+          set -eu
+          rm -rf "$GITHUB_WORKSPACE/.claude" "$GITHUB_WORKSPACE/.mcp.json"
+
+      - name: Copy trusted .claude/ into the PR workspace
+        if: ${{ env.HAS_APM_APP_SECRET == 'true' }}
+        run: |
+          set -eu
+          cp -r "$GITHUB_WORKSPACE/trusted-default-branch/.claude" "$GITHUB_WORKSPACE/.claude"
+          if [ -f "$GITHUB_WORKSPACE/trusted-default-branch/.mcp.json" ]; then
+            cp "$GITHUB_WORKSPACE/trusted-default-branch/.mcp.json" "$GITHUB_WORKSPACE/.mcp.json"
+          fi
+          rm -rf "$GITHUB_WORKSPACE/trusted-default-branch"
 
       - name: Run Claude Code
         id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          # Stop hook (rename-session-title.sh) は claude_agent_sdk (Python) を
+          # 要求しランナーには未導入のため、再入防止ガードを使って抑止する。
+          # 効かなくても全経路で fail-open するため実害はない。
+          APM_SESSION_TITLE_HOOK_ACTIVE: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-          # This is an optional setting that allows Claude to read CI results on PRs
-          additional_permissions: |
-            actions: read
-
-          # Optional: Give a custom prompt to Claude. If this is not specified, Claude will perform the instructions specified in the comment that tagged it.
-          # prompt: 'Update the pull request description to include a summary of changes.'
-
-          # Optional: Add claude_args to customize behavior and configuration
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://code.claude.com/docs/en/cli-reference for available options
-          # claude_args: '--allowed-tools Bash(gh pr *)'
-
+      # consumer リポジトリでは .claude/ .mcp.json が git 追跡されるため、上の削除を
+      # そのまま残すと Claude Code 自身のコミットに「削除」として混入しうる。
+      # HEAD 追跡分は復元する（aidd-template 自身は追跡しないため no-op）。
+      # 注意: claude-code-action が本ステップより前に commit/push を完了させていた
+      # 場合、既にリモートへ削除が反映されている可能性があり、本ステップは防げない。
+      - name: Restore tracked .claude/ and .mcp.json after Claude Code
+        if: always()
+        run: |
+          set -eu
+          git -C "$GITHUB_WORKSPACE" checkout HEAD -- .claude 2>/dev/null || true
+          git -C "$GITHUB_WORKSPACE" checkout HEAD -- .mcp.json 2>/dev/null || true
