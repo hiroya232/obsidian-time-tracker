@@ -2694,7 +2694,7 @@ issue_form_config="$REPO_ROOT/.github/ISSUE_TEMPLATE/config.yml"
 if [[ ! -f "$manage_issues_skill" ]]; then
   echo "  SKIP: manage-issues skill (apm dependency) is unavailable in this environment" >&2
 elif [[ -f "$issue_form" && -f "$issue_form_config" ]] &&
-   skill_required_issue_fields="$(sed -n 's/.*`\([^`]*\)`・`\([^`]*\)`・`\([^`]*\)` は必須.*/\1\n\2\n\3/p' "$manage_issues_skill" | sort | tr '\n' ' ')" &&
+   skill_required_issue_fields="$(sed -n 's/.*`\([^`]*\)`・`\([^`]*\)`・`\([^`]*\)`・`\([^`]*\)` は必須.*/\1\n\2\n\3\n\4/p' "$manage_issues_skill" | sort | tr '\n' ' ')" &&
    form_required_issue_fields="$(yq -r '.body[] | select(.validations.required == true) | .attributes.label' "$issue_form" | sort | tr '\n' ' ')" &&
    skill_issue_sections="$(sed -n '/^```markdown$/,/^```$/ s/^## //p' "$manage_issues_skill" | sort | tr '\n' ' ')" &&
    form_issue_sections="$(yq -r '.body[].attributes.label' "$issue_form" | sort | tr '\n' ' ')" &&
