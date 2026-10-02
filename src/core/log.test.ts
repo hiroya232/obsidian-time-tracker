@@ -3,7 +3,11 @@ import {
   closeNewestOpenRow,
   closeOpenRowAt,
   countOpenEntries,
+  entriesOf,
   findNewestOpenEntryIndex,
+  findOpenRowIndexWhere,
+  hasEntryRow,
+  hasOpenEntryWhere,
   LogRow,
   logRewriteFor,
   normalizeLog,
@@ -1362,5 +1366,73 @@ ${rawLine}
     expect(rewrite).not.toBeNull();
     const rewrittenRows = parseLogRows(rewrite as string);
     expect(logRewriteFor(rewrite as string, rewrittenRows)).toBeNull();
+  });
+});
+
+describe('entriesOf / hasEntryRow', () => {
+  const rows = parseLogRows(`| 開始 | 終了 | 分 | 対象ノート | 終了理由 |
+| --- | --- | --- | --- | --- |
+| 2026-08-09 13:00 |  |  | [[タスク2]] |  |
+壊れた行
+| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] |  |
+`);
+
+  it('エントリ行だけを元の順序で取り出す', () => {
+    expect(entriesOf(rows).map((entry) => entry.noteLink)).toEqual(['タスク2', 'タスク1']);
+  });
+
+  it('エントリ行が1件でもあれば true を返す', () => {
+    expect(hasEntryRow(rows)).toBe(true);
+  });
+
+  it('エントリ行がなければ（壊れた行だけ・空でも）空配列と false を返す', () => {
+    const onlyRaw = parseLogRows('壊れた行\n| a | b |\n');
+    expect(entriesOf(onlyRaw)).toEqual([]);
+    expect(hasEntryRow(onlyRaw)).toBe(false);
+    expect(entriesOf([])).toEqual([]);
+    expect(hasEntryRow([])).toBe(false);
+  });
+});
+
+describe('hasOpenEntryWhere / findOpenRowIndexWhere', () => {
+  const closed = '| 2026-08-09 09:15 | 2026-08-09 10:45 | 90 | [[タスク1]] |  |';
+  const open1 = '| 2026-08-09 13:00 |  |  | [[タスク1]] |  |';
+  const open2 = '| 2026-08-09 14:00 |  |  | [[タスク2]] |  |';
+  // 0: 壊れた行, 1: タスク1の終了行, 2: タスク1の未終了行, 3: タスク2の未終了行
+  const rows = parseLogRows(['壊れた行', closed, open1, open2].join('\n'));
+  const entries = entriesOf(rows);
+  const isTask = (noteLink: string) => (entry: TimeLogEntry) => entry.noteLink === noteLink;
+
+  it('終了済みの行は条件に合っても未終了として数えない', () => {
+    const closedOnly = entriesOf(parseLogRows(closed));
+    expect(hasOpenEntryWhere(closedOnly, isTask('タスク1'))).toBe(false);
+    expect(findOpenRowIndexWhere(parseLogRows(closed), isTask('タスク1'))).toBe(-1);
+  });
+
+  it('終了行と未終了行が混在していても、条件に合う未終了エントリを見つける', () => {
+    expect(hasOpenEntryWhere(entries, isTask('タスク1'))).toBe(true);
+    expect(hasOpenEntryWhere(entries, isTask('タスク2'))).toBe(true);
+  });
+
+  it('条件に合う未終了エントリがなければ false / -1 を返す', () => {
+    expect(hasOpenEntryWhere(entries, isTask('タスク3'))).toBe(false);
+    expect(findOpenRowIndexWhere(rows, isTask('タスク3'))).toBe(-1);
+  });
+
+  it('エントリがなければ false / -1 を返す', () => {
+    expect(hasOpenEntryWhere([], () => true)).toBe(false);
+    expect(findOpenRowIndexWhere([], () => true)).toBe(-1);
+    expect(findOpenRowIndexWhere(parseLogRows('壊れた行'), () => true)).toBe(-1);
+  });
+
+  it('壊れた行と終了行を飛ばし、条件に合う未終了行の配列上のインデックスを返す', () => {
+    expect(findOpenRowIndexWhere(rows, isTask('タスク1'))).toBe(2);
+    expect(findOpenRowIndexWhere(rows, isTask('タスク2'))).toBe(3);
+  });
+
+  it('条件に合う未終了行が複数あるときは配列上で最初の行を返す（最上部の行に限らない）', () => {
+    expect(findOpenRowIndexWhere(rows, () => true)).toBe(2);
+    const duplicated = parseLogRows([closed, open1, open1].join('\n'));
+    expect(findOpenRowIndexWhere(duplicated, isTask('タスク1'))).toBe(1);
   });
 });

@@ -65,6 +65,10 @@ codd:
 | `prefer-window-timers` / `no-global-this` | ステータスバーの経過時間タイマー実装での popout ウィンドウ非対応を防ぐ |
 | `settings-tab/*` | 設定タブ（[spec.md](spec.md) 2.7）の実装パターンを矯正 |
 
+`src/` の層の依存方向（`core ← app ← adapters/ui ← main`）は `@typescript-eslint/no-restricted-imports` で強制する。  
+`eslint-plugin-obsidianmd` の禁止 import リストも同じ設定に含める。  
+層の定義は [architecture.md](architecture.md) を参照。  
+
 Biome は lint と format を単一ツールで高速に処理できるが、**上記の Obsidian 固有ルールを一切持たない**。とくにモバイル互換の事故は自動テストでも検出できないため、機械的に弾ける価値が速度差を上回ると判断した。
 
 ### 3.3 フォーマッタ: Prettier

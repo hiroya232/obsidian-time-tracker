@@ -115,8 +115,22 @@ export function parseLogRows(content: string): LogRow[] {
   return rows;
 }
 
+/** ログ行からエントリ行だけを取り出す。 */
+export function entriesOf(rows: LogRow[]): TimeLogEntry[] {
+  const entries: TimeLogEntry[] = [];
+  for (const row of rows) {
+    if (row.type === 'entry') entries.push(row.entry);
+  }
+  return entries;
+}
+
+/** エントリ行が1件でもあるか。 */
+export function hasEntryRow(rows: LogRow[]): boolean {
+  return rows.some((row) => row.type === 'entry');
+}
+
 export function parseTimeLog(content: string): TimeLogEntry[] {
-  return parseLogRows(content).flatMap((row) => (row.type === 'entry' ? [row.entry] : []));
+  return entriesOf(parseLogRows(content));
 }
 
 function serializeEntryRow(entry: TimeLogEntry): string {
@@ -147,7 +161,7 @@ export function serializeTimeLog(entries: TimeLogEntry[]): NormalizedLog {
  * 中身が丸ごとヘッダー付きの1行ずつの raw 行として書き換えられてしまう事故を防ぐ。
  */
 export function logRewriteFor(content: string, rows: LogRow[]): NormalizedLog | null {
-  if (!rows.some((row) => row.type === 'entry')) return null;
+  if (!hasEntryRow(rows)) return null;
   const normalized = serializeLogRows(rows);
   return normalized === content ? null : normalized;
 }
@@ -252,6 +266,24 @@ export function findNewestOpenEntryIndex(entries: TimeLogEntry[]): number {
 
 export function countOpenEntries(entries: TimeLogEntry[]): number {
   return entries.filter((entry) => entry.end === null).length;
+}
+
+/** 条件に合う未終了エントリが残っているか。 */
+export function hasOpenEntryWhere(
+  entries: TimeLogEntry[],
+  matches: (entry: TimeLogEntry) => boolean,
+): boolean {
+  return entries.some((entry) => entry.end === null && matches(entry));
+}
+
+/** 条件に合う未終了のエントリ行のうち、配列上で最初の行のインデックスを返す。無ければ -1。ログ最上部の行に限らない。 */
+export function findOpenRowIndexWhere(
+  rows: LogRow[],
+  matches: (entry: TimeLogEntry) => boolean,
+): number {
+  return rows.findIndex(
+    (row) => row.type === 'entry' && row.entry.end === null && matches(row.entry),
+  );
 }
 
 /**

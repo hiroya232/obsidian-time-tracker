@@ -26,7 +26,7 @@ export interface FrontmatterPropertyKeys {
 /**
  * スナップショットを frontmatter への適用指示へ変換する。値が undefined のプロパティは
  * 「操作前に存在しなかった」ことを意味するため削除対象にする。`actual_workload` は対象外
- * （常にログから再計算するため、main.ts 側で個別に扱う）。
+ * （常にログから再計算するため、app/history.ts 側で個別に扱う）。
  */
 export function frontmatterUpdatesForSnapshot(
   snapshot: UndoFrontmatterSnapshot,
