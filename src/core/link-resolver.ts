@@ -82,6 +82,32 @@ export function createVaultFileFallback<F extends { path: string }>(
 }
 
 /**
+ * link が file へ解決されるか。解決できないリンクは false を返す（isLinkToFile と違い、
+ * 原文の一致にはフォールバックしない）。
+ */
+export function resolvesToFile<F extends { path: string }>(
+  resolver: LinkResolver<F>,
+  link: string,
+  file: F,
+): boolean {
+  return resolver.resolveFile(link)?.path === file.path;
+}
+
+/**
+ * link が file を指すか。解決できたリンクは解決先の一致で、解決できないリンク
+ * （手修正で壊れた行など）は原文が file の正規のリンク表記と一致するかで判定する。
+ */
+export function isLinkToFile<F extends { path: string }>(
+  resolver: LinkResolver<F>,
+  link: string,
+  file: F,
+): boolean {
+  const resolved = resolver.resolveFile(link);
+  if (resolved !== null) return resolved.path === file.path;
+  return link === resolver.canonicalLinkForFile(file);
+}
+
+/**
  * リンク解決の結果をメモ化する。明細ログには同じノートへのリンクが何十行も並ぶため、
  * 素直に解決すると行数ぶんの問い合わせが Obsidian 側へ飛ぶ（3000行なら6000回）。
  *

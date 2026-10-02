@@ -1,6 +1,32 @@
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import obsidianmd from 'eslint-plugin-obsidianmd';
+import { restrictedImportsOptions } from 'eslint-plugin-obsidianmd/dist/lib/ruleOptions.js';
+
+// 層の依存方向は core ← app ← adapters/ui ← main（docs/architecture.md）。
+// obsidianmd は eslint-comments/no-restricted-disable でこのルールの無効化コメントを禁止している。
+// 同じルールに層ごとの禁止を重ねるため、obsidianmd の禁止リスト（restrictedImportsOptions）を
+// 各設定の paths に含め、上書きで消えないようにする。
+// restrictedImportsOptions は obsidianmd の公開 export ではなく deep import で取得している。
+// obsidianmd の更新で壊れたら、禁止リストを自前で定義し直す。
+const layerImports = (layerPaths, layerPatterns) => [
+  'error',
+  {
+    paths: [...restrictedImportsOptions, ...layerPaths],
+    patterns: layerPatterns,
+  },
+];
+const obsidianPath = {
+  name: 'obsidian',
+  message: 'obsidian への依存は adapters / ui / main に閉じる（docs/architecture.md）。',
+};
+// src 配下のディレクトリは core / app / adapters / ui のみのため、深さに依存しない glob でも
+// 別ディレクトリへ誤検知しない。
+const forbid = (layer, message) => ({ group: [`**/${layer}/**`], message });
+const forbidMain = {
+  group: ['**/main'],
+  message: 'main は合成ルートで、各層から参照すると循環する。必要な操作は interface 経由で受け取る（docs/architecture.md）。',
+};
 
 export default defineConfig([
   {
@@ -18,6 +44,54 @@ export default defineConfig([
         project: './tsconfig.json',
         tsconfigRootDir: import.meta.dirname,
       },
+    },
+  },
+  {
+    files: ['**/*.ts', '**/*.mts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': layerImports([], []),
+    },
+  },
+  {
+    files: ['src/core/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': layerImports(
+        [obsidianPath],
+        [
+          forbid('app', 'core は app に依存しない。'),
+          forbid('adapters', 'core は adapters に依存しない。'),
+          forbid('ui', 'core は ui に依存しない。'),
+          forbidMain,
+        ],
+      ),
+    },
+  },
+  {
+    files: ['src/app/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': layerImports(
+        [obsidianPath],
+        [
+          forbid('adapters', 'app は adapters に依存しない。I/O はポート経由にする。'),
+          forbid('ui', 'app は ui に依存しない。'),
+          forbidMain,
+        ],
+      ),
+    },
+  },
+  {
+    files: ['src/adapters/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': layerImports(
+        [],
+        [forbid('ui', 'adapters は ui に依存しない。'), forbidMain],
+      ),
+    },
+  },
+  {
+    files: ['src/ui/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': layerImports([], [forbidMain]),
     },
   },
   {

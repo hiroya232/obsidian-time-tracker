@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLinkResolver, createVaultFileFallback } from './link-resolver';
+import { createLinkResolver, createVaultFileFallback, isLinkToFile, resolvesToFile } from './link-resolver';
 
 interface FakeFile {
   path: string;
@@ -126,5 +126,36 @@ describe('createVaultFileFallback', () => {
     const resolve = createVaultFileFallback([{ path: '_Tasks/タスク1.md' }]);
 
     expect(resolve('存在しないノート')).toBeNull();
+  });
+});
+
+describe('resolvesToFile / isLinkToFile', () => {
+  const target = { path: '_Tasks/タスク1.md' };
+  const other = { path: '_Tasks/タスク2.md' };
+  const resolver = () =>
+    createLinkResolver(
+      createDeps({ タスク1: '_Tasks/タスク1.md', タスク2: '_Tasks/タスク2.md' }).deps,
+    );
+
+  it('解決できるリンクが対象ファイルへ解決されるなら、どちらも true を返す', () => {
+    expect(resolvesToFile(resolver(), 'タスク1', target)).toBe(true);
+    expect(isLinkToFile(resolver(), 'タスク1', target)).toBe(true);
+  });
+
+  it('解決できるリンクが別のファイルへ解決されるなら、どちらも false を返す', () => {
+    expect(resolvesToFile(resolver(), 'タスク2', target)).toBe(false);
+    expect(isLinkToFile(resolver(), 'タスク2', target)).toBe(false);
+    expect(resolvesToFile(resolver(), 'タスク1', other)).toBe(false);
+    expect(isLinkToFile(resolver(), 'タスク1', other)).toBe(false);
+  });
+
+  it('解決できないリンクは、resolvesToFile が false、isLinkToFile が原文と正規のリンク表記の一致で判定する', () => {
+    // linktext は拡張子を除いたパスを返すため、対象ファイルの正規のリンク表記は `_Tasks/タスク1`。
+    const unresolved = () => createLinkResolver(createDeps({}).deps);
+
+    expect(resolvesToFile(unresolved(), '_Tasks/タスク1', target)).toBe(false);
+    expect(isLinkToFile(unresolved(), '_Tasks/タスク1', target)).toBe(true);
+    expect(isLinkToFile(unresolved(), 'タスク1', target)).toBe(false);
+    expect(isLinkToFile(unresolved(), '_Tasks/タスク1', other)).toBe(false);
   });
 });
