@@ -25,10 +25,11 @@ jobs:
         uses: devcontainers/ci@v0.3
         with:
           runCmd: .github/scripts/run-agent-checks.sh && scripts/run-agent-implement-smoke-as-trusted.sh
-          # ライフサイクルコマンドには非公開APM依存とGitHub Meta APIへの認証済みHTTPS
-          # アクセスが必要。このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定される。
+          # このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定されるため、
+          # 非公開APM依存は取得できない。checksにAPM展開物は不要なので apm install をスキップし、
+          # トークンはファイアウォール初期化のGitHub Meta API認証にのみ使う。
           env: |
-            APM_GIT_PROTOCOL=https
+            SKIP_APM_INSTALL=1
             GITHUB_APM_PAT=${{ github.token }}
             GIT_TERMINAL_PROMPT=0
             AGENT_SMOKE_REQUIRE_SANDBOX=1
