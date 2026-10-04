@@ -83,7 +83,7 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
 
 Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。  
-`概要`・`背景`・`要件` を必須とし、`関連リソース` は必要な場合に記載する。  
+`概要`・`背景`・`要件`・`対象外` を必須とし、`関連リソース` は必要な場合に記載する。  
 
 ### プロジェクト固有のテンプレート
 
