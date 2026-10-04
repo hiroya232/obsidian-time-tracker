@@ -44,7 +44,11 @@ fi
 # 更新の有無は post-start.sh の apm outdated で通知する。
 # exec </dev/null は標準入力待ちのブロックしか防げず、GitHub認証やネットワークの
 # ハングは防げないため、timeoutで実行時間に上限を設ける。
-if ! timeout 120 apm install; then
+# CI（ci.yml）は GITHUB_TOKEN の権限がこのリポジトリに限定され、private なAPM依存を
+# 取得できない。checksにAPM展開物は不要なため、SKIP_APM_INSTALL=1 でスキップする。
+if [ "${SKIP_APM_INSTALL:-}" = "1" ]; then
+  echo "[i] SKIP_APM_INSTALL=1 のため apm install をスキップします" >&2
+elif ! timeout 120 apm install; then
   cat >&2 <<'MSG'
 [!] APM依存のセットアップに失敗しました（コンテナ作成は継続します）。
     GitHub 認証が転送されていない、またはタイムアウト（120秒）した可能性があります。

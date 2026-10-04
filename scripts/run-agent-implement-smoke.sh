@@ -1400,6 +1400,13 @@ fi
 
 ci_workflow_source="$REPO_ROOT/.github/workflows/ci.yml"
 compose_source="$REPO_ROOT/.devcontainer/compose.yaml"
+if grep -Fq 'SKIP_APM_INSTALL=1' "$ci_workflow_source" && \
+   grep -Fq 'SKIP_APM_INSTALL' "$REPO_ROOT/.devcontainer/post-create.sh"; then
+  pass "CI は private な APM 依存を取得できないため apm install をスキップする"
+else
+  fail "CI は private な APM 依存を取得できないため apm install をスキップする"
+fi
+
 if grep -Fq 'kernel.apparmor_restrict_unprivileged_userns=0' "$ci_workflow_source" && \
    grep -Fq 'AGENT_SMOKE_REQUIRE_SANDBOX=1' "$ci_workflow_source"; then
   pass "CI は sandbox probe を SKIP せず実行する"
