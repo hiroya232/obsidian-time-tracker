@@ -18,4 +18,5 @@
 
 | script | 呼び出し元 | 役割 |
 | --- | --- | --- |
-| `run-agent-checks.sh` | `ci.yml` | lint・test・build・fast checks の入口 |
+| `run-agent-checks.sh` | `ci.yml` | lint・test・build・fast checks・claude workflow checks の入口 |
+| `check-claude-workflow.sh` | `run-agent-checks.sh` | `claude.yml` のセキュリティ前提の静的検査 |

@@ -38,3 +38,6 @@ if [[ -f "$fast_checks_script" ]]; then
 else
   echo "==> repository checks: SKIP (no scripts/run-fast-checks.sh)"
 fi
+
+echo "==> claude workflow checks"
+bash "$EXECUTION_ROOT/.github/scripts/check-claude-workflow.sh"
