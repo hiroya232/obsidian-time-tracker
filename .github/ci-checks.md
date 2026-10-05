@@ -12,7 +12,7 @@
 | ジョブ | `checks`（`ubuntu-24.04`） |
 | secrets | 不要。`github.token` のみ |
 
-[.github/workflows/ci.yml](workflows/ci.yml) (3-6, 8-9, 11-13, 15-17, 29)  
+[.github/workflows/ci.yml](workflows/ci.yml) (3-6, 8-9, 11-13, 15-17, 31)  
 
 リポジトリ設定で次を構成する。  
 
@@ -35,11 +35,11 @@ DevContainer に渡す env は次のとおり。
 
 | 変数 | 値 | 用途 |
 | --- | --- | --- |
-| `APM_GIT_PROTOCOL` | `https` | APM の private 依存解決 |
-| `GITHUB_APM_PAT` | `${{ github.token }}` | 同上。read-only かつ当該リポジトリ限定 |
+| `SKIP_APM_INSTALL` | `1` | postCreate の `apm install` をスキップ。`github.token` は当該リポジトリに限定され private な APM 依存を取得できず、checks に APM 展開物は不要なため |
+| `GITHUB_APM_PAT` | `${{ github.token }}` | `init-firewall.sh` の GitHub Meta API 認証。read-only かつ当該リポジトリ限定 |
 | `GIT_TERMINAL_PROMPT` | `0` | 認証失敗時のハング防止 |
 
-[.github/workflows/ci.yml](workflows/ci.yml) (27-30)  
+[.github/workflows/ci.yml](workflows/ci.yml) (28-31)  
 
 `run-agent-checks.sh` はルート `package-lock.json` がある場合のみ、`npm run lint` / `test` / `build` の前に `npm ci` で依存をインストールする。  
 `package.json` はあるが `package-lock.json` が無い場合、依存インストールを行わないまま `npm run lint` / `test` / `build` を実行する。  
