@@ -1,5 +1,5 @@
 name: タスク
-description: manage-issues と agent-implement の規約に沿った Issue
+description: manage-issues の規約に沿った Issue
 body:
   - type: textarea
     id: overview

@@ -3,7 +3,7 @@
 ## 概要  
 
 Issue または PR のコメント・レビュー・Issue 本文/タイトルへの `@claude` の記述で workflow が起動。 [.github/workflows/claude.yml](workflows/claude.yml) (3-22)  
-起動者の権限確認後、デフォルトブランチのマニフェストから `apm install` で `.claude/`（プロジェクト設定）を解決してランナー側に用意し、GitHub-hosted runner 上で `anthropics/claude-code-action` を実行。 [.github/workflows/claude.yml](workflows/claude.yml) (37-133)  
+起動者の権限確認後、デフォルトブランチのマニフェストから `apm install` で `.claude/`（プロジェクト設定）を解決してランナー側に用意し、GitHub-hosted runner 上で `anthropics/claude-code-action` を実行。 [.github/workflows/claude.yml](workflows/claude.yml) (38-132)  
 
 ## トリガー  
 
@@ -23,9 +23,9 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 依存の解決は `$GITHUB_WORKSPACE`（PR の内容）ではなく、**デフォルトブランチを別途チェックアウトした `trusted-default-branch/`** で行う。 [.github/workflows/claude.yml](workflows/claude.yml) (55-70)  
 `pull_request_review` / `pull_request_review_comment` イベントは `GITHUB_REF` が `refs/pull/N/merge`（PR のマージref）になるため、`ref` を指定しない checkout は PR 投稿者が変更した `apm.yml` / `apm.lock.yaml` を含む。APM プラグインは `.claude/hooks/` 配下に実行可能スクリプトを展開し、`.claude/settings.json` 自体もプラグイン生成物のため、悪意あるマニフェストは自前スクリプトとそれを呼ぶ hook 定義を仕込める。hook は Claude の `allowedTools` の外で動くため、Claude に Bash を許可しないことでは防げない。特定リポジトリに限定しない APM 用 App token と同じ環境で実行されるため、依存解決は必ずデフォルトブランチのマニフェストで行う。  
 
-`trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` (72-90)）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（97-100）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) (102-110)  
+`trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` (72-92)）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（96-99）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) (101-109)  
 これにより、PR がコード自体や `.claude/` を改変できても、Claude Code が読み込む `.claude/` の内容（hook・skill を含む）は常にデフォルトブランチのものになる（secret が無い場合は削除のみでコピーされず、`.claude/` 無しで動く）。  
-`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `git checkout HEAD -- .claude .mcp.json` で HEAD 追跡分を復元する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) (123-133)  
+`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `git checkout HEAD -- .claude .mcp.json` で HEAD 追跡分を復元する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) (122-132)  
 ただし `claude-code-action` がこのステップより前に commit/push を完了させていた場合、既にリモートへ削除が反映されている可能性があり、この復元では防げない。  
 
 `claude-code-action` が使う Claude Code の `settingSources` 既定値は `["user","project","local"]` で、作業ディレクトリ直下に `.claude/` があれば自動で読み込む。追加の入力は不要で、プロジェクト指示は `CLAUDE.md` ではなく `.claude/rules/base.md`（APM 生成）経由でロードされる。`AGENTS.md` は Claude Code がネイティブに読まないため、意図的に依存しない。  
@@ -40,7 +40,7 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 | `$GITHUB_WORKSPACE/.claude/` | コピー後の実体。`claude-code-action` の `settingSources` (`project`) が読む | 使う |
 | ランナーの `~/.claude` | `settingSources` の `user` が見る場所 | ランナーに存在せず実質無効 |
 
-apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメージ（`.devcontainer/Dockerfile`）は、`ci.yml` と `agent-implement.yml` が引き続き使うが、本経路では**起動しない**。`.claude/` の生成に必要なのは apm CLI のみのため、コンテナのビルドと apt パッケージ群は不要と判断している。  
+apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメージ（`.devcontainer/Dockerfile`）は、`ci.yml` が使うが、本経路では**起動しない**。`.claude/` の生成に必要なのは apm CLI のみのため、コンテナのビルドと apt パッケージ群は不要と判断している。  
 
 ## hooks  
 
@@ -60,11 +60,11 @@ apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメ�
 
 Claude 自身は検証コマンドを実行しない（`allowedTools` に任意 Bash が無い）。検証は push 後の PR に委ねる。  
 
-Claude GitHub App のトークンで push されたブランチに PR を作ると、`GITHUB_TOKEN` push の再帰防止の対象外なので `ci.yml` の `pull_request` トリガーが発火し、DevContainer 内で既存の検証（`run-agent-checks.sh` と `run-agent-implement-smoke-as-trusted.sh`）が実行される。  
+Claude GitHub App のトークンで push されたブランチに PR を作ると、`GITHUB_TOKEN` push の再帰防止の対象外なので `ci.yml` の `pull_request` トリガーが発火し、DevContainer 内で既存の検証（`run-agent-checks.sh`）が実行される。  
 
 CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__github_ci__*` のツールでジョブログを読んで修正できる（PR 文脈でのみ有効。Issue 文脈では利用できない）。この経路には `claude.yml` の `actions: read` 権限が前提になる。  
 
-自動での再依頼は行わない。自律的なリトライは `agent` ラベル起動の `agent-implement.yml` の役割であり、`@claude` は人間が対話的に指示する軽量な経路として位置づける。  
+自動での再依頼は行わない。`@claude` は人間が対話的に指示する軽量な経路として位置づける。  
 
 ## セットアップ  
 
@@ -72,9 +72,21 @@ CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__g
   このリポジトリへの App インストールが必要。  
 - **`CLAUDE_CODE_OAUTH_TOKEN`**: Actions secret に設定。  
   「Use this template」で作成したリポジトリには Actions secret がコピーされないため、各リポジトリで個別の設定が必要。  
-  aidd-template リポジトリ自体では設定済み。 [.github/agent-automation.md](agent-automation.md) (205)  
+  aidd-template リポジトリ自体では設定済み。  
 - **`ISSUE_IMPLEMENTER_APP_CLIENT_ID`（Variable） / `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`（Secret）**: `.claude/` の materialize に使う App token の発行に必要。  
   無い場合は該当ステップがスキップされ、プロジェクト指示が適用されない従来動作になる（`@claude` 自体は引き続き動く）。  
+  App は `hiroya232` の全リポジトリへインストールし、APM が private dependency を解決できるようにする。  
+  App 権限は `claude.yml` が要求する Contents: read / Metadata: read とする。 [.github/workflows/claude.yml](workflows/claude.yml) (49-53)  
+- **一括設定**: 設定は各 non-archived repository に適用する。  
+
+  ```bash
+  while IFS= read -r repo; do
+    gh variable set ISSUE_IMPLEMENTER_APP_CLIENT_ID --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_CLIENT_ID"
+    gh secret set ISSUE_IMPLEMENTER_APP_PRIVATE_KEY --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_PRIVATE_KEY"
+    gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo "$repo" --body "$CLAUDE_CODE_OAUTH_TOKEN"
+  done < <(gh repo list hiroya232 --no-archived --limit 1000 --json nameWithOwner --jq '.[].nameWithOwner')
+  ```
+
 - **有効化はマージ後**: `issue_comment` などのイベントが参照するのはデフォルトブランチ上の workflow 定義のみのため、`.github/workflows/claude.yml` を `main` にマージするまでは非機能。  
 
 ## 起動時間  
