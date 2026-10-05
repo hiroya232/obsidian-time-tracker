@@ -18,17 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
       - name: Run checks in the existing DevContainer
         uses: devcontainers/ci@v0.3
         with:
-          runCmd: .github/scripts/run-agent-checks.sh && scripts/run-agent-implement-smoke-as-trusted.sh
+          runCmd: .github/scripts/run-agent-checks.sh
           # ライフサイクルコマンドには非公開APM依存とGitHub Meta APIへの認証済みHTTPS
           # アクセスが必要。このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定される。
           env: |
             APM_GIT_PROTOCOL=https
             GITHUB_APM_PAT=${{ github.token }}
             GIT_TERMINAL_PROMPT=0
-            AGENT_SMOKE_REQUIRE_SANDBOX=1

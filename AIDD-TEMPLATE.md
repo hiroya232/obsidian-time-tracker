@@ -1,6 +1,6 @@
 # AI駆動開発コンテナテンプレート
 
-GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対話的なコーディングと、GitHub Actions による AI 自動実装を、セキュアに実行するためのテンプレート。
+GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対話的なコーディングと、GitHub Actions 上での `@claude` メンションによる AI 支援を、セキュアに実行するためのテンプレート。
 
 > [!IMPORTANT]
 > このファイルは aidd-template が管理する。  
@@ -70,10 +70,8 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 
 ### GitHub Actions ワークフロー
 
-- `ci` — push（main）・pull_request で起動し、lint・test・build と smoke test を行う
+- `ci` — push（main）・pull_request で起動し、lint・test・build を行う
 - `claude` — Issue・PR コメントの `@claude` メンションで起動し、その場で応答して変更やコミットを行う
-- `agent-implement` — Issue への `agent` ラベル付与で起動し、DevContainer 内で計画・実装・レビュー・チェックを行い、`agent/issue-<number>` ブランチの Pull Request を作成または更新する。  
-  Pull Request のマージは自動化せず、人間の承認を必要とする
 
 一覧・詳細は [`.github/WORKFLOWS.md`](.github/WORKFLOWS.md) を参照。
 
