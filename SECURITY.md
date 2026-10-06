@@ -20,8 +20,7 @@
 `/codex:review`（Codex CLI）は内部サンドボックスに `bwrap`（bubblewrap）を使い、非特権ユーザー名前空間
 （`CLONE_NEWUSER`）、mount、`/proc` の再マウントを要求する。Docker の既定 seccomp、AppArmor、`/proc` マスクは
 これを拒否するため、`compose.yaml` の該当サービスに `security_opt: [seccomp:unconfined, apparmor=unconfined,
-systempaths=unconfined]` を設定している。CI runner ではさらに
-`kernel.apparmor_restrict_unprivileged_userns=0` を設定する。
+systempaths=unconfined]` を設定している。
 
 - **境界は崩さない**: `SYS_ADMIN` や `privileged: true` は付与しない。コンテナの capability 制限（`cap_add: NET_ADMIN/NET_RAW` のみ）と
   `init-firewall.sh` による egress ホワイトリストが、Claude Code を `--dangerously-skip-permissions` で
