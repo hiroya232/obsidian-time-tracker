@@ -31,7 +31,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 ### `README.md`
 
 - タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。
-- 末尾の `## AI駆動開発環境` セクションはそのまま残す。
+- 末尾の `## AI駆動開発環境` セクションはそのまま残す。  
 - `AIDD-TEMPLATE.md` は編集も削除もしない。  
   削除すると、次のマージで modify/delete コンフリクトになる。
 - `SECURITY.md` は、セキュリティ構成を変えなければそのまま流用する。  
