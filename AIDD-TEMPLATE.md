@@ -31,7 +31,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 ### `README.md`
 
 - タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。
-- `AIDD-TEMPLATE.md` へのリンク1行は残す。
+- 末尾の `## AI駆動開発環境` セクションはそのまま残す。
 - `AIDD-TEMPLATE.md` は編集も削除もしない。  
   削除すると、次のマージで modify/delete コンフリクトになる。
 - `SECURITY.md` は、セキュリティ構成を変えなければそのまま流用する。  
@@ -50,7 +50,7 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 ```
 
 `README.md` がコンフリクトした場合は、1行目のプロジェクト名を含めて利用側の版を採用する。  
-利用側の README にまだ `AIDD-TEMPLATE.md` へのリンクがなければ、利用側の内容はそのままに、このリンクだけ追記する。  
+利用側の README に `## AI駆動開発環境` セクションがなければ、利用側の内容はそのままに、このセクションを末尾に追記する。  
 1行目が `# aidd-template` のままだと、`post-create.sh` がテンプレート自身と誤判定し、`.git/info/exclude` に `.claude/`・`.codex/` など APM 展開物のパスを追加する。  
 その結果、これらのディレクトリに新しく追加したファイルが `git status` に出なくなり、コミットし忘れる原因になる。
 
