@@ -73,16 +73,17 @@ CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__g
 - **`CLAUDE_CODE_OAUTH_TOKEN`**: Actions secret に設定。  
   「Use this template」で作成したリポジトリには Actions secret がコピーされないため、各リポジトリで個別の設定が必要。  
   aidd-template リポジトリ自体では設定済み。  
-- **`ISSUE_IMPLEMENTER_APP_CLIENT_ID`（Variable） / `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`（Secret）**: `.claude/` の materialize に使う App token の発行に必要。  
+- **`APM_APP_CLIENT_ID`（Variable） / `APM_APP_PRIVATE_KEY`（Secret）**: `.claude/` の materialize に使う App token の発行に必要。  
   無い場合は該当ステップがスキップされ、プロジェクト指示が適用されない従来動作になる（`@claude` 自体は引き続き動く）。  
-  App は `hiroya232` の全リポジトリへインストールし、APM が private dependency を解決できるようにする。  
+  値は APM 用の GitHub App `apm-auth` の Client ID と private key。  
+  App は APM の private dependency を持つリポジトリ（現状は `agent-kit` のみ）へインストールし、APM がそれらを解決できるようにする。  
   App 権限は `claude.yml` が要求する Contents: read / Metadata: read とする。 [.github/workflows/claude.yml](workflows/claude.yml) (49-53)  
 - **一括設定**: 設定は各 non-archived repository に適用する。  
 
   ```bash
   while IFS= read -r repo; do
-    gh variable set ISSUE_IMPLEMENTER_APP_CLIENT_ID --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_CLIENT_ID"
-    gh secret set ISSUE_IMPLEMENTER_APP_PRIVATE_KEY --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_PRIVATE_KEY"
+    gh variable set APM_APP_CLIENT_ID --repo "$repo" --body "$APM_APP_CLIENT_ID"
+    gh secret set APM_APP_PRIVATE_KEY --repo "$repo" --body "$APM_APP_PRIVATE_KEY"
     gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo "$repo" --body "$CLAUDE_CODE_OAUTH_TOKEN"
   done < <(gh repo list hiroya232 --no-archived --limit 1000 --json nameWithOwner --jq '.[].nameWithOwner')
   ```
