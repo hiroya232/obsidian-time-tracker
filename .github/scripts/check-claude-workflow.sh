@@ -14,11 +14,13 @@ failures=0
 pass() { echo "==> ok: $1"; }
 fail() { echo "==> NG: $1" >&2; failures=$((failures + 1)); }
 
-# GitHub App のインストールは非公開 APM 依存を使えるよう、owner 配下の全リポジトリを対象にし得る。
-# その読み取り専用トークンを特定リポジトリの一覧へ再び限定してはならない。
-label="claude.yml の APM 用 App token は特定リポジトリに限定しない"
+# repositories を省略すると、App のインストール先すべてが token の対象になる。
+# APM の private 依存 (agent-kit) だけに限定し、インストール先を広げても
+# token の範囲が黙って広がらないようにする。別の private 依存を足す場合は、
+# claude.yml の repositories と本検査を合わせて更新する。
+label="claude.yml の APM 用 App token は agent-kit だけに限定する"
 block="$(sed -n '/id: apm-token/,/^[[:space:]]*permission-metadata: read/p' "$claude_workflow_source")"
-if [[ -n "$block" && "$block" != *"repositories:"* ]]; then
+if [[ -n "$block" ]] && grep -Eq '^[[:space:]]*repositories:[[:space:]]*agent-kit[[:space:]]*$' <<<"$block"; then
   pass "$label"
 else
   fail "$label"
@@ -45,9 +47,9 @@ fi
 
 # pull_request_review / pull_request_review_comment は GITHUB_REF が
 # refs/pull/N/merge になるため、ref 指定の無い checkout は PR 投稿者の
-# apm.yml / apm.lock.yaml を含む。特定リポジトリに限定しない App token が
-# 存在する状態でそれを解決すると、悪意あるマニフェストが .claude/hooks/
-# 経由でトークンを持ち出せる。
+# apm.yml / apm.lock.yaml を含む。App token が存在する状態でそれを解決すると、
+# 悪意あるマニフェストが .claude/hooks/ 経由でトークンを持ち出せる。
+# agent-kit に限定しても読み取り権限は漏れるため、この検査は残す。
 # sed の範囲抽出だと、終端の目印行が丸ごと削除された場合に EOF まで
 # 出力してしまい削除自体を検出できない (vacuous pass) ため、各行の
 # 出現順序を直接比較する。
