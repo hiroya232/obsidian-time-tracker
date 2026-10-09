@@ -21,7 +21,7 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 `.claude/` はプロジェクト側で git 追跡されるが、PR 由来の内容は信頼しない。`.claude/settings.json` 自体も APM プラグインの生成物のため、必ず削除したうえでデフォルトブランチのマニフェストから `apm install` で生成し直す。DevContainer は使わず、ランナー上で apm CLI を直接導入して `apm install` を実行する。  
 
 依存の解決は `$GITHUB_WORKSPACE`（PR の内容）ではなく、**デフォルトブランチを別途チェックアウトした `trusted-default-branch/`** で行う。 [.github/workflows/claude.yml](workflows/claude.yml) (55-70)  
-`pull_request_review` / `pull_request_review_comment` イベントは `GITHUB_REF` が `refs/pull/N/merge`（PR のマージref）になるため、`ref` を指定しない checkout は PR 投稿者が変更した `apm.yml` / `apm.lock.yaml` を含む。APM プラグインは `.claude/hooks/` 配下に実行可能スクリプトを展開し、`.claude/settings.json` 自体もプラグイン生成物のため、悪意あるマニフェストは自前スクリプトとそれを呼ぶ hook 定義を仕込める。hook は Claude の `allowedTools` の外で動くため、Claude に Bash を許可しないことでは防げない。特定リポジトリに限定しない APM 用 App token と同じ環境で実行されるため、依存解決は必ずデフォルトブランチのマニフェストで行う。  
+`pull_request_review` / `pull_request_review_comment` イベントは `GITHUB_REF` が `refs/pull/N/merge`（PR のマージref）になるため、`ref` を指定しない checkout は PR 投稿者が変更した `apm.yml` / `apm.lock.yaml` を含む。APM プラグインは `.claude/hooks/` 配下に実行可能スクリプトを展開し、`.claude/settings.json` 自体もプラグイン生成物のため、悪意あるマニフェストは自前スクリプトとそれを呼ぶ hook 定義を仕込める。hook は Claude の `allowedTools` の外で動くため、Claude に Bash を許可しないことでは防げない。`agent-kit` に限定した APM 用 App token と同じ環境で実行されるため、依存解決は必ずデフォルトブランチのマニフェストで行う。  
 
 `trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` (72-92)）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（96-99）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) (101-109)  
 これにより、PR がコード自体や `.claude/` を改変できても、Claude Code が読み込む `.claude/` の内容（hook・skill を含む）は常にデフォルトブランチのものになる（secret が無い場合は削除のみでコピーされず、`.claude/` 無しで動く）。  
@@ -73,16 +73,18 @@ CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__g
 - **`CLAUDE_CODE_OAUTH_TOKEN`**: Actions secret に設定。  
   「Use this template」で作成したリポジトリには Actions secret がコピーされないため、各リポジトリで個別の設定が必要。  
   aidd-template リポジトリ自体では設定済み。  
-- **`ISSUE_IMPLEMENTER_APP_CLIENT_ID`（Variable） / `ISSUE_IMPLEMENTER_APP_PRIVATE_KEY`（Secret）**: `.claude/` の materialize に使う App token の発行に必要。  
+- **`APM_APP_CLIENT_ID`（Variable） / `APM_APP_PRIVATE_KEY`（Secret）**: `.claude/` の materialize に使う App token の発行に必要。  
   無い場合は該当ステップがスキップされ、プロジェクト指示が適用されない従来動作になる（`@claude` 自体は引き続き動く）。  
-  App は `hiroya232` の全リポジトリへインストールし、APM が private dependency を解決できるようにする。  
+  値は APM 用の GitHub App `apm-auth` の Client ID と private key。  
+  App のインストール先は、token で**読まれる側**の APM private dependency（現状は `agent-kit` のみ）。`claude.yml` が動くリポジトリへのインストールは不要。  
+  `claude.yml` は `repositories: agent-kit` で token の範囲も限定する。別の private dependency を足す場合は、そのリポジトリへ App をインストールし、`repositories` と `check-claude-workflow.sh` の検査も合わせて更新する。  
   App 権限は `claude.yml` が要求する Contents: read / Metadata: read とする。 [.github/workflows/claude.yml](workflows/claude.yml) (49-53)  
 - **一括設定**: 設定は各 non-archived repository に適用する。  
 
   ```bash
   while IFS= read -r repo; do
-    gh variable set ISSUE_IMPLEMENTER_APP_CLIENT_ID --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_CLIENT_ID"
-    gh secret set ISSUE_IMPLEMENTER_APP_PRIVATE_KEY --repo "$repo" --body "$ISSUE_IMPLEMENTER_APP_PRIVATE_KEY"
+    gh variable set APM_APP_CLIENT_ID --repo "$repo" --body "$APM_APP_CLIENT_ID"
+    gh secret set APM_APP_PRIVATE_KEY --repo "$repo" --body "$APM_APP_PRIVATE_KEY"
     gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo "$repo" --body "$CLAUDE_CODE_OAUTH_TOKEN"
   done < <(gh repo list hiroya232 --no-archived --limit 1000 --json nameWithOwner --jq '.[].nameWithOwner')
   ```
