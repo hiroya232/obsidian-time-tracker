@@ -12,7 +12,7 @@
 | ジョブ | `checks`（`ubuntu-24.04`） |
 | secrets | 不要。`github.token` のみ |
 
-[.github/workflows/ci.yml](workflows/ci.yml) (3-6, 8-9, 11-13, 15-17, 31)  
+[.github/workflows/ci.yml](workflows/ci.yml) (3-6, 8-9, 11-13, 15-17, 48)  
 
 リポジトリ設定で次を構成する。  
 
@@ -27,7 +27,7 @@
 | --- | --- |
 | `Run checks in the existing DevContainer` | `devcontainers/ci@v0.3` で `run-agent-checks.sh` を実行 |
 
-[.github/workflows/ci.yml](workflows/ci.yml) (21-24)  
+[.github/workflows/ci.yml](workflows/ci.yml) (21-22, 41-42)  
 
 ローカル開発環境と同じイメージで検査するため DevContainer を使う。  
 
@@ -39,7 +39,16 @@ DevContainer に渡す env は次のとおり。
 | `GITHUB_APM_PAT` | `${{ github.token }}` | `init-firewall.sh` の GitHub Meta API 認証。read-only かつ当該リポジトリ限定 |
 | `GIT_TERMINAL_PROMPT` | `0` | 認証失敗時のハング防止 |
 
-[.github/workflows/ci.yml](workflows/ci.yml) (28-31)  
+[.github/workflows/ci.yml](workflows/ci.yml) (46-49)  
+
+ステップ直下の `env:` は、ホスト側の docker / bake 全体に効く env を渡す。  
+コンテナ内の `runCmd` には渡らず、コンテナ内向けは `with.env` で渡す。  
+
+| 変数 | 値 | 用途 |
+| --- | --- | --- |
+| `BUILDX_BAKE_ENTITLEMENTS_FS` | `0` | bake のファイル読み取り権限（`--allow fs.read`）の検査を無効にする。上流の不具合に対する削除予定の回避策で、原因・上流参照・削除条件は `ci.yml` のコメントに記す |
+
+[.github/workflows/ci.yml](workflows/ci.yml) (39-40)  
 
 `run-agent-checks.sh` はルート `package-lock.json` がある場合のみ、`npm run lint` / `test` / `build` の前に `npm ci` で依存をインストールする。  
 `package.json` はあるが `package-lock.json` が無い場合、依存インストールを行わないまま `npm run lint` / `test` / `build` を実行する。  
