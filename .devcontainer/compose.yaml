@@ -6,11 +6,8 @@ services:
   aidd:
     build:
       # リポジトリ直下の mise.toml / mise.lock を COPY するため、context はリポジトリルートにする。
-      # 送る範囲は Dockerfile.dockerignore で絞る
       context: ..
       dockerfile: .devcontainer/Dockerfile
-      secrets:
-        - github_token
     container_name: your_app_name-aidd
     user: node
     working_dir: /workspace
@@ -27,7 +24,3 @@ services:
     volumes:
       - ..:/workspace:cached
     command: sleep infinity
-
-secrets:
-  github_token:
-    environment: GITHUB_TOKEN

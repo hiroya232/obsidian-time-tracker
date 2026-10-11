@@ -61,7 +61,6 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
 バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
-mise の版は `.devcontainer/Dockerfile` の `ARG MISE_VERSION` で上げ、署名検証に使う minisign 公開鍵は mise リポジトリの minisign.pub と照合する。  
 
 - [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
 - [Codex CLI](https://github.com/openai/codex) — VS Code 拡張 (`openai.chatgpt`) も同梱。  
@@ -74,40 +73,16 @@ mise の版は `.devcontainer/Dockerfile` の `ARG MISE_VERSION` で上げ、署
 ### mise によるツール導入
 
 利用側が使うランタイムと CLI（Node・Python・uv・pnpm など）は、リポジトリ直下の `mise.toml` に書く。  
-image のビルド時に `mise install --locked` で導入するため、ファイアウォール起動後でも利用できる。  
+image のビルド時に `mise install --locked` で導入する。  
 `mise.toml` が無いリポジトリでは何も導入せず、ビルドは失敗しない。  
 
-- 置き場所: リポジトリ直下の `mise.toml`・`mise.lock`・`.mise/`（npm / PyPI バックエンドの sidecar `.mise/locks/`）。  
-  いずれも利用側が所有し、テンプレートは持たない。  
+- `mise.toml`・`mise.lock`・`.mise/` は利用側が所有し、テンプレートは持たない。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
-  `mise.toml` があって該当ツールが `mise.lock` に無いと、`--locked` によりビルドが失敗する。  
+  `mise.lock` に無いツールがあると、`--locked` によりビルドが失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  
-  ベースイメージ `node:24-trixie-slim` の Node は、`mise.toml` に Node があれば mise の版が優先される（`PATH` の先頭に mise の shim を置くため）。  
-- ビルド時の GitHub API のレート制限は、build secret `github_token`（ホストの環境変数 `GITHUB_TOKEN`）で避ける。  
-  未設定でもビルドは進む。  
-  ローカルでは、ホストの `GITHUB_TOKEN` がビルド中の `mise install` に渡る。  
-  渡すトークンは、公開リポジトリの読み取りだけに足りる最小スコープにする。  
-- 実行時の `/workspace` 配下の `mise.toml` は `MISE_TRUSTED_CONFIG_PATHS=/workspace` により信頼される。  
-  編集のたびに信頼状態が外れるのを避けるためで、コンテナが境界である前提による。  
-- mise が入れたツールを `Dockerfile` の `RUN` などから呼ぶ場合は `mise exec -- <command>` を使う。  
-
-利用側は `Dockerfile` を編集せず、ツールの追加・更新を `mise.toml` / `mise.lock` で行う。  
-
-#### ビルドコンテキスト
-
-`compose.yaml` の build context はリポジトリルートで、送るファイルは [`.devcontainer/Dockerfile.dockerignore`](.devcontainer/Dockerfile.dockerignore) の許可リストで絞る。  
-この許可リストが効くのは `docker compose build` を直接使う場合だけである。  
-`devcontainer build`・Codespaces・CI（devcontainers/ci）は Dockerfile を一時ディレクトリの `Dockerfile-with-features` に置き換えるため、Docker は `Dockerfile.dockerignore` を選ばず、リポジトリルートの `.dockerignore` を使う。  
-ルートに `.dockerignore` を置く利用側は、次を許可する。  
-
-```text
-!mise.toml
-!mise.lock
-!.mise/
-!.devcontainer/init-firewall.sh
-```
-
-許可しないと、`init-firewall.sh` の COPY が失敗するか、`mise.toml` が取り込まれず mise のツールが入らない。  
+  ベースイメージの Node は、`mise.toml` に Node があれば mise の版が優先される。  
+- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.mise/`・`.devcontainer/init-firewall.sh` を許可する。  
+  `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
 

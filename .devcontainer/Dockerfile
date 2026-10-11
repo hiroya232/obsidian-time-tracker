@@ -16,7 +16,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zsh \
     zsh-autosuggestions \
     zsh-syntax-highlighting \
-    minisign \
     && rm -rf /var/lib/apt/lists/* \
     && chsh -s /usr/bin/zsh node
 
@@ -45,28 +44,15 @@ RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
 # mise — ランタイムと CLI の導入に使う。
-# 版を固定し、公式手順どおり SHASUMS256.txt の minisign 署名とバイナリのチェックサムを検証する。
-# 署名鍵は https://github.com/jdx/mise/blob/main/minisign.pub
-ARG MISE_VERSION=2026.10.7
-RUN set -eux; \
-    base="https://github.com/jdx/mise/releases/download/v${MISE_VERSION}"; \
-    asset="mise-v${MISE_VERSION}-linux-$(dpkg --print-architecture | sed 's/amd64/x64/')"; \
-    cd /tmp; \
-    curl -fsSLO "$base/SHASUMS256.txt"; \
-    curl -fsSLO "$base/SHASUMS256.txt.minisig"; \
-    curl -fsSLO "$base/$asset"; \
-    minisign -Vm SHASUMS256.txt -P RWTC3g8W3z4RZK3V3qv7fa1QY4JEWyBtqIHW+85QlJpZc5yG+uNYNBSZ; \
-    grep " ./$asset\$" SHASUMS256.txt | sha256sum -c --strict; \
-    install -m 755 "$asset" /usr/local/bin/mise; \
-    rm -f SHASUMS256.txt SHASUMS256.txt.minisig "$asset"
+# 公式イメージはリリース時に署名付きチェックサムで検証したバイナリを格納しており、digest を固定して差し替えを防ぐ。
+COPY --from=ghcr.io/jdx/mise:2026.10.7@sha256:66d03744d53f7da73eb3065b166151d48314c652985bdc420881376a4458aa67 /usr/local/bin/mise /usr/local/bin/mise
 
 USER node
 
 # mise が入れたツールの shim。
-# RUN と CMD は shim に頼らず `mise exec --` で呼ぶ
 ENV PATH=/home/node/.local/share/mise/shims:/home/node/.local/bin:${PATH}
 
-# 実行時の mise.toml は bind mount された /workspace にあり、編集のたびに信頼状態が外れるため配下をまとめて信頼する
+# 実行時の mise.toml は bind mount された /workspace にあり、編集のたびに信頼状態が外れるため配下をまとめて信頼する。
 ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 
 # node ユーザで npm global パッケージを管理し、self-update 時の EACCES を防ぐ
@@ -93,16 +79,12 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
 # 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
 
-# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる（実行時は firewall が導入先を塞ぐ）。
+# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる。
+# 実行時はファイアウォールが導入先を塞ぐため、ビルド時に行う。
 # これらはリポジトリ側の所有物で、無い場合は何も入れない。
 # ワイルドカードは一致が無くても COPY を失敗させない。
-# build secret github_token は GitHub API のレート制限を避けるためのもので、無くても進む。
-# secret が空でないときだけ GITHUB_TOKEN として export し、無いときは GITHUB_TOKEN を設定しない。
-# BuildKit の secret ファイルは既定で root 所有・モード 0400 のため、USER node から読めるよう uid を node(1000)にする。
 COPY --chown=node:node mise.toml* mise.lock* /tmp/mise/
 COPY --chown=node:node .mise*/ /tmp/mise/.mise/
-RUN --mount=type=secret,id=github_token,required=false,uid=1000 \
-    if [ -s /run/secrets/github_token ]; then export GITHUB_TOKEN="$(cat /run/secrets/github_token)"; fi \
-    && mkdir -p /tmp/mise && cd /tmp/mise \
+RUN mkdir -p /tmp/mise && cd /tmp/mise \
     && if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
     && rm -rf /tmp/mise /home/node/.cache/mise
