@@ -93,10 +93,12 @@ RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/in
 
 # リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる（実行時は firewall が導入先を塞ぐ）。
 # これらはリポジトリ側の所有物で、無い場合は何も入れない。ワイルドカードは一致が無くても COPY を失敗させない。
-# GITHUB_TOKEN は GitHub API のレート制限を避けるための build secret で、無くても進む。
+# build secret github_token は GitHub API のレート制限を避けるためのもので、無くても進む。
+# secret が空でないときだけ GITHUB_TOKEN として export し、無いときは GITHUB_TOKEN を設定しない。
 COPY --chown=node:node mise.toml* mise.lock* /tmp/mise/
 COPY --chown=node:node .mise*/ /tmp/mise/.mise/
-RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=false \
-    mkdir -p /tmp/mise && cd /tmp/mise \
+RUN --mount=type=secret,id=github_token,required=false \
+    if [ -s /run/secrets/github_token ]; then export GITHUB_TOKEN="$(cat /run/secrets/github_token)"; fi \
+    && mkdir -p /tmp/mise && cd /tmp/mise \
     && if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
     && rm -rf /tmp/mise /home/node/.cache/mise

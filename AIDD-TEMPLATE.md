@@ -61,14 +61,14 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
 バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
-mise の版は `.devcontainer/Dockerfile` の `ARG MISE_VERSION` で上げ、署名検証に使う minisign 公開鍵は mise リポジトリの minisign.pub と照合する。
+mise の版は `.devcontainer/Dockerfile` の `ARG MISE_VERSION` で上げ、署名検証に使う minisign 公開鍵は mise リポジトリの minisign.pub と照合する。  
 
 - [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
 - [Codex CLI](https://github.com/openai/codex) — VS Code 拡張 (`openai.chatgpt`) も同梱。  
   更新は `codex update` で行う
 - [APM](https://github.com/microsoft/apm) (Agent Package Manager) — マーケットプレイスの publisher/consumer 運用に使用
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
-- [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。
+- [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。  
   [mise によるツール導入](#mise-によるツール導入)を参照
 
 ### mise によるツール導入
@@ -96,8 +96,18 @@ image のビルド時に `mise install --locked` で導入するため、ファ�
 #### ビルドコンテキスト
 
 `compose.yaml` の build context はリポジトリルートで、送るファイルは [`.devcontainer/Dockerfile.dockerignore`](.devcontainer/Dockerfile.dockerignore) の許可リストで絞る。  
-`Dockerfile` 名を冠した ignore は、利用側がルートに置く `.dockerignore` より優先される。  
-このため、利用側の `.dockerignore` は `mise.toml` の COPY に影響しない。  
+この許可リストが効くのは `docker compose build` を直接使う場合だけである。  
+`devcontainer build`・Codespaces・CI（devcontainers/ci）は Dockerfile を一時ディレクトリの `Dockerfile-with-features` に置き換えるため、Docker は `Dockerfile.dockerignore` を選ばず、リポジトリルートの `.dockerignore` を使う。  
+ルートに `.dockerignore` を置く利用側は、次を許可する。  
+
+```text
+!mise.toml
+!mise.lock
+!.mise/
+!.devcontainer/init-firewall.sh
+```
+
+許可しないと、`init-firewall.sh` の COPY が失敗するか、`mise.toml` が取り込まれず mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
 
