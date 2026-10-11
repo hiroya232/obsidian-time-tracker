@@ -79,12 +79,11 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
 # 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
 
-# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる。
+# リポジトリの mise.toml / mise.lock に書かれたランタイムと CLI をビルド時に入れる。
 # 実行時はファイアウォールが導入先を塞ぐため、ビルド時に行う。
 # これらはリポジトリ側の所有物で、無い場合は何も入れない。
 # ワイルドカードは一致が無くても COPY を失敗させない。
-COPY --chown=node:node mise.toml* mise.lock* /tmp/mise/
-COPY --chown=node:node .mise*/ /tmp/mise/.mise/
-RUN mkdir -p /tmp/mise && cd /tmp/mise \
-    && if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
-    && rm -rf /tmp/mise /home/node/.cache/mise
+WORKDIR /tmp/mise
+COPY --chown=node:node mise.toml* mise.lock* ./
+RUN if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
+    && rm -rf /home/node/.cache/mise

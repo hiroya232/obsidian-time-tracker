@@ -78,12 +78,12 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 image のビルド時に `mise install --locked` で導入する。  
 `mise.toml` が無いリポジトリでは何も導入せず、ビルドは失敗しない。  
 
-- `mise.toml`・`mise.lock`・`.mise/` は利用側が所有し、テンプレートは持たない。  
+- `mise.toml` と `mise.lock` は利用側が所有し、テンプレートは持たない。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
   `mise.lock` に無いツールがあると、`--locked` によりビルドが失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  
   ベースイメージの Node は、`mise.toml` に Node があれば mise の版が優先される。  
-- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.mise/`・`.devcontainer/init-firewall.sh` を許可する。  
+- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.devcontainer/init-firewall.sh` を許可する。  
   `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
