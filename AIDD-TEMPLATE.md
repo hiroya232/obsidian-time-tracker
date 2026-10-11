@@ -61,6 +61,8 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
 バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
+この image は開発用で、本番環境では使わない。  
+本番用の image は別の Dockerfile で作り、開発用のツールを含めない。  
 
 - [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
 - [Codex CLI](https://github.com/openai/codex) — VS Code 拡張 (`openai.chatgpt`) も同梱。  
