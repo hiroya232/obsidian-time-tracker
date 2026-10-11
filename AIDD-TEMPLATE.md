@@ -60,13 +60,31 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
-バージョンを固定しているのは APM・RTK のみで、Claude Code・Codex CLI は image ビルド時点の最新版が入る。
+バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
+この image は開発用で、本番環境では使わない。  
+本番用の image は別の Dockerfile で作り、開発用のツールを含めない。  
 
 - [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
 - [Codex CLI](https://github.com/openai/codex) — VS Code 拡張 (`openai.chatgpt`) も同梱。  
   更新は `codex update` で行う
 - [APM](https://github.com/microsoft/apm) (Agent Package Manager) — マーケットプレイスの publisher/consumer 運用に使用
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
+- [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。  
+  [mise によるツール導入](#mise-によるツール導入)を参照
+
+### mise によるツール導入
+
+利用側が使うランタイムと CLI（Node・Python・uv・pnpm など）は、リポジトリ直下の `mise.toml` に書く。  
+image のビルド時に `mise install --locked` で導入する。  
+`mise.toml` が無いリポジトリでは何も導入せず、ビルドは失敗しない。  
+
+- `mise.toml` と `mise.lock` は利用側が所有し、テンプレートは持たない。  
+- `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
+  `mise.lock` に無いツールがあると、`--locked` によりビルドが失敗する。  
+- Python と Node の版は `mise.toml` だけに書く。  
+  ベースイメージの Node は、`mise.toml` に Node があれば mise の版が優先される。  
+- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.devcontainer/init-firewall.sh` を許可する。  
+  `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
 

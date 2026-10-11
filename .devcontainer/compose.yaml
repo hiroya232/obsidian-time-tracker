@@ -5,8 +5,9 @@
 services:
   obsidian-time-tracker:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # リポジトリ直下の mise.toml / mise.lock を COPY するため、context はリポジトリルートにする。
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
     container_name: obsidian-time-tracker
     user: node
     working_dir: /workspace
