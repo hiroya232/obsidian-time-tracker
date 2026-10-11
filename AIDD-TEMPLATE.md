@@ -60,13 +60,44 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
-バージョンを固定しているのは APM・RTK のみで、Claude Code・Codex CLI は image ビルド時点の最新版が入る。
+バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
+mise の版は `.devcontainer/Dockerfile` の `ARG MISE_VERSION` で上げ、署名検証に使う minisign 公開鍵は mise リポジトリの minisign.pub と照合する。
 
 - [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
 - [Codex CLI](https://github.com/openai/codex) — VS Code 拡張 (`openai.chatgpt`) も同梱。  
   更新は `codex update` で行う
 - [APM](https://github.com/microsoft/apm) (Agent Package Manager) — マーケットプレイスの publisher/consumer 運用に使用
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
+- [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。
+  [mise によるツール導入](#mise-によるツール導入)を参照
+
+### mise によるツール導入
+
+利用側が使うランタイムと CLI（Node・Python・uv・pnpm など）は、リポジトリ直下の `mise.toml` に書く。  
+image のビルド時に `mise install --locked` で導入するため、ファイアウォール起動後でも利用できる。  
+`mise.toml` が無いリポジトリでは何も導入せず、ビルドは失敗しない。  
+
+- 置き場所: リポジトリ直下の `mise.toml`・`mise.lock`・`.mise/`（npm / PyPI バックエンドの sidecar `.mise/locks/`）。  
+  いずれも利用側が所有し、テンプレートは持たない。  
+- `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
+  `mise.toml` があって該当ツールが `mise.lock` に無いと、`--locked` によりビルドが失敗する。  
+- Python と Node の版は `mise.toml` だけに書く。  
+  ベースイメージ `node:24-trixie-slim` の Node は、`mise.toml` に Node があれば mise の版が優先される（`PATH` の先頭に mise の shim を置くため）。  
+- ビルド時の GitHub API のレート制限は、build secret `github_token`（ホストの環境変数 `GITHUB_TOKEN`）で避ける。  
+  未設定でもビルドは進む。  
+  ローカルでは、ホストの `GITHUB_TOKEN` がビルド中の `mise install` に渡る。  
+  渡すトークンは、公開リポジトリの読み取りだけに足りる最小スコープにする。  
+- 実行時の `/workspace` 配下の `mise.toml` は `MISE_TRUSTED_CONFIG_PATHS=/workspace` により信頼される。  
+  編集のたびに信頼状態が外れるのを避けるためで、コンテナが境界である前提による。  
+- mise が入れたツールを `Dockerfile` の `RUN` などから呼ぶ場合は `mise exec -- <command>` を使う。  
+
+利用側は `Dockerfile` を編集せず、ツールの追加・更新を `mise.toml` / `mise.lock` で行う。  
+
+#### ビルドコンテキスト
+
+`compose.yaml` の build context はリポジトリルートで、送るファイルは [`.devcontainer/Dockerfile.dockerignore`](.devcontainer/Dockerfile.dockerignore) の許可リストで絞る。  
+`Dockerfile` 名を冠した ignore は、利用側がルートに置く `.dockerignore` より優先される。  
+このため、利用側の `.dockerignore` は `mise.toml` の COPY に影響しない。  
 
 ### GitHub Actions ワークフロー
 
