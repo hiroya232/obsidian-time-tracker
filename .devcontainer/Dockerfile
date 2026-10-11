@@ -44,8 +44,9 @@ RUN printf '%s\n' \
 RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
-# mise — ランタイムと CLI の導入に使う。版を固定し、公式手順どおり SHASUMS256.txt の minisign 署名と
-# バイナリのチェックサムを検証する。署名鍵は https://github.com/jdx/mise/blob/main/minisign.pub
+# mise — ランタイムと CLI の導入に使う。
+# 版を固定し、公式手順どおり SHASUMS256.txt の minisign 署名とバイナリのチェックサムを検証する。
+# 署名鍵は https://github.com/jdx/mise/blob/main/minisign.pub
 ARG MISE_VERSION=2026.10.7
 RUN set -eux; \
     base="https://github.com/jdx/mise/releases/download/v${MISE_VERSION}"; \
@@ -61,7 +62,8 @@ RUN set -eux; \
 
 USER node
 
-# mise が入れたツールの shim。RUN と CMD は shim に頼らず `mise exec --` で呼ぶ
+# mise が入れたツールの shim。
+# RUN と CMD は shim に頼らず `mise exec --` で呼ぶ
 ENV PATH=/home/node/.local/share/mise/shims:/home/node/.local/bin:${PATH}
 
 # 実行時の mise.toml は bind mount された /workspace にあり、編集のたびに信頼状態が外れるため配下をまとめて信頼する
@@ -92,12 +94,14 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
 
 # リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる（実行時は firewall が導入先を塞ぐ）。
-# これらはリポジトリ側の所有物で、無い場合は何も入れない。ワイルドカードは一致が無くても COPY を失敗させない。
+# これらはリポジトリ側の所有物で、無い場合は何も入れない。
+# ワイルドカードは一致が無くても COPY を失敗させない。
 # build secret github_token は GitHub API のレート制限を避けるためのもので、無くても進む。
 # secret が空でないときだけ GITHUB_TOKEN として export し、無いときは GITHUB_TOKEN を設定しない。
+# BuildKit の secret ファイルは既定で root 所有・モード 0400 のため、USER node から読めるよう uid を node(1000)にする。
 COPY --chown=node:node mise.toml* mise.lock* /tmp/mise/
 COPY --chown=node:node .mise*/ /tmp/mise/.mise/
-RUN --mount=type=secret,id=github_token,required=false \
+RUN --mount=type=secret,id=github_token,required=false,uid=1000 \
     if [ -s /run/secrets/github_token ]; then export GITHUB_TOKEN="$(cat /run/secrets/github_token)"; fi \
     && mkdir -p /tmp/mise && cd /tmp/mise \
     && if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
