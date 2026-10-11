@@ -33,11 +33,14 @@ jobs:
         #     ランナーの Compose は actions/runner-images の toolset で 2.38.2 に固定されており、修正版がリリースされても自動では入らない。
         #   - devcontainers CLI 側で修正される。
         #     devcontainers/ci は @devcontainers/cli@0 を毎回インストールするため、リリースされれば自動で反映される。
-        # 確認方法: この env の行を外した PR で CI が緑になれば削除できる。
+        # 確認方法: `BUILDX_BAKE_ENTITLEMENTS_FS` の行を外した PR で CI が緑になれば削除できる。
         # ビルド定義はこのリポジトリ自身のものなので、検査を無効にして増えるリスクは実質ない。
         # with.env はコンテナ内向けなので、ビルドに効かせるためステップ直下の env に置く。
         env:
           BUILDX_BAKE_ENTITLEMENTS_FS: "0"
+          # compose.yaml の build secret `github_token` の値。mise install の GitHub API レート制限を避ける。
+          # 読み取り専用で、GitHub Actions によりこのリポジトリに限定される。
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           runCmd: .github/scripts/run-agent-checks.sh
           # このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定されるため、

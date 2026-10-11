@@ -1,0 +1,7 @@
+# build context はリポジトリルート。Dockerfile が使うものだけを送る。
+# Dockerfile 名を冠した ignore は、利用側リポジトリがルートに置く .dockerignore より優先される。
+*
+!.devcontainer/init-firewall.sh
+!mise.toml
+!mise.lock
+!.mise/

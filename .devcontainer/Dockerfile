@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zsh \
     zsh-autosuggestions \
     zsh-syntax-highlighting \
+    minisign \
     && rm -rf /var/lib/apt/lists/* \
     && chsh -s /usr/bin/zsh node
 
@@ -27,7 +28,7 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     && apt-get update && apt-get install -y gh \
     && rm -rf /var/lib/apt/lists/*
 
-COPY init-firewall.sh /usr/local/bin/init-firewall.sh
+COPY .devcontainer/init-firewall.sh /usr/local/bin/init-firewall.sh
 RUN chmod +x /usr/local/bin/init-firewall.sh
 
 # postStartCommand で sudo を使うために必要。Workflowから渡す短命トークンは
@@ -43,9 +44,28 @@ RUN printf '%s\n' \
 RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
+# mise — ランタイムと CLI の導入に使う。版を固定し、公式手順どおり SHASUMS256.txt の minisign 署名と
+# バイナリのチェックサムを検証する。署名鍵は https://github.com/jdx/mise/blob/main/minisign.pub
+ARG MISE_VERSION=2026.10.7
+RUN set -eux; \
+    base="https://github.com/jdx/mise/releases/download/v${MISE_VERSION}"; \
+    asset="mise-v${MISE_VERSION}-linux-$(dpkg --print-architecture | sed 's/amd64/x64/')"; \
+    cd /tmp; \
+    curl -fsSLO "$base/SHASUMS256.txt"; \
+    curl -fsSLO "$base/SHASUMS256.txt.minisig"; \
+    curl -fsSLO "$base/$asset"; \
+    minisign -Vm SHASUMS256.txt -P RWTC3g8W3z4RZK3V3qv7fa1QY4JEWyBtqIHW+85QlJpZc5yG+uNYNBSZ; \
+    grep " ./$asset\$" SHASUMS256.txt | sha256sum -c --strict; \
+    install -m 755 "$asset" /usr/local/bin/mise; \
+    rm -f SHASUMS256.txt SHASUMS256.txt.minisig "$asset"
+
 USER node
 
-ENV PATH=/home/node/.local/bin:${PATH}
+# mise が入れたツールの shim。RUN と CMD は shim に頼らず `mise exec --` で呼ぶ
+ENV PATH=/home/node/.local/share/mise/shims:/home/node/.local/bin:${PATH}
+
+# 実行時の mise.toml は bind mount された /workspace にあり、編集のたびに信頼状態が外れるため配下をまとめて信頼する
+ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
 
 # node ユーザで npm global パッケージを管理し、self-update 時の EACCES を防ぐ
 ENV NPM_CONFIG_PREFIX=/home/node/.local
@@ -70,3 +90,13 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
 # 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
+
+# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる（実行時は firewall が導入先を塞ぐ）。
+# これらはリポジトリ側の所有物で、無い場合は何も入れない。ワイルドカードは一致が無くても COPY を失敗させない。
+# GITHUB_TOKEN は GitHub API のレート制限を避けるための build secret で、無くても進む。
+COPY --chown=node:node mise.toml* mise.lock* /tmp/mise/
+COPY --chown=node:node .mise*/ /tmp/mise/.mise/
+RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=false \
+    mkdir -p /tmp/mise && cd /tmp/mise \
+    && if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
+    && rm -rf /tmp/mise /home/node/.cache/mise
