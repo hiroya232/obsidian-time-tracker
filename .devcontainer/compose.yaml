@@ -5,8 +5,9 @@
 services:
   aidd:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # リポジトリ直下の mise.toml / mise.lock を COPY するため、context はリポジトリルートにする。
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
     container_name: your_app_name-aidd
     user: node
     working_dir: /workspace
