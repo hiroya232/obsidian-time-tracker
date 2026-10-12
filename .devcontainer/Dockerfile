@@ -77,7 +77,8 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
 # 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
-RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
+# インストーラのスクリプトも同じタグのコミットに固定している。更新時は RTK_VERSION と URL のコミットを揃える
+RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/b1c0dc00649c50fbe8930f849c800d4d6ca12091/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
 
 # リポジトリの mise.toml / mise.lock に書かれたランタイムと CLI をビルド時に入れる。
 # 実行時はファイアウォールが導入先を塞ぐため、ビルド時に行う。
