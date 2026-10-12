@@ -39,8 +39,8 @@ Codex CLI の本体は `~/.codex/packages/standalone`（named volume）に置く
 
 ## ⚠️ 信頼できないリポジトリで起動しない
 
-Claude Code の起動時に出る信頼ダイアログで「Yes, proceed」を選ぶと、フォルダ内のファイルが追加の確認なしに実行されうる。
-1.0.87 未満の Claude Code は、この旨の警告が不十分である（GHSA-ph6w-f82w-28w6）。
+Claude Code の起動時に出る信頼ダイアログで「Yes, proceed」を選ぶと、フォルダ内のファイルが追加の確認なしに実行されうる。  
+1.0.87 未満の Claude Code は、この旨の警告が不十分である（GHSA-ph6w-f82w-28w6）。  
 このテンプレート自体は `.claude/` を同梱しないが、開発対象としてクローンするリポジトリが独自に
 `.claude/` や `.mcp.json` を持ち込む場合は、Claude Code 起動前に削除すること:
 
