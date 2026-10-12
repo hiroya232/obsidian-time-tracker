@@ -34,7 +34,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 - 末尾の `## AI駆動開発環境` セクションはそのまま残す。  
 - `AIDD-TEMPLATE.md` は編集も削除もしない。  
   削除すると、次のマージで modify/delete コンフリクトになる。
-- `SECURITY.md` は、セキュリティ構成を変えなければそのまま流用する。  
+- `DEVCONTAINER-SECURITY.md` は、セキュリティ構成を変えなければそのまま流用する。  
   変える場合は利用側で更新する。  
   編集すると、次のマージでコンフリクトすることがある。
 
@@ -124,4 +124,4 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
 
 ## セキュリティ
 
-2 層防御によるファイアウォール構成、Codex CLI 用の seccomp 緩和、信頼できないリポジトリを開く際の注意事項は [SECURITY.md](SECURITY.md) を参照。
+2 層防御によるファイアウォール構成、Codex CLI 用の seccomp 緩和、信頼できないリポジトリを開く際の注意事項は [DEVCONTAINER-SECURITY.md](DEVCONTAINER-SECURITY.md) を参照。

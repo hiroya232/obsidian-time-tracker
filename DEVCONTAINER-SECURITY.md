@@ -3,7 +3,8 @@
 2 層防御:
 
 - **L2: [`.devcontainer/init-firewall.sh`](.devcontainer/init-firewall.sh)**
-  egress allowlist 以外をブロック（`postStartCommand` で起動時実行）
+  egress allowlist 以外をブロック（`postStartCommand` で起動時実行）。
+  ただし DNS（udp/53）と SSH（tcp/22）は宛先を制限しておらず、allowlist 外への通信路になりうる。
 - **L1: ユーザレベルの `~/.claude/`（dotfiles 経由で配布）**
   危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知。
   このテンプレートには同梱せず、dotfiles の `claude/settings.json` + `claude/hooks/` が
