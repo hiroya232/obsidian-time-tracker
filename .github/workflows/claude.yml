@@ -94,7 +94,7 @@ jobs:
           test -s .claude/settings.json
           test -x .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh
 
-      # DEVCONTAINER-SECURITY.md が要求する削除を secret の有無に関わらず必ず実行する。
+      # AIDD-TEMPLATE.md の「セキュリティ」節が要求する削除を secret の有無に関わらず必ず実行する。
       # secret が無い場合、これが PR 由来の .claude/ / .mcp.json を除去する唯一の経路。
       - name: Remove untrusted .claude/ and .mcp.json before Claude Code
         run: |
