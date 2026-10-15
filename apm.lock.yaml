@@ -4,7 +4,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: 457fc206040948f0a70d13e99b80b4b9a98750a0
+  resolved_commit: 0f229ffffb661f923fce3799b93e71955aaabcb7
   version: 1.1.1
   virtual_path: plugins/core
   is_virtual: true
@@ -74,7 +74,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: 457fc206040948f0a70d13e99b80b4b9a98750a0
+  resolved_commit: 0f229ffffb661f923fce3799b93e71955aaabcb7
   version: 6.0.2
   virtual_path: plugins/dev
   is_virtual: true
@@ -118,6 +118,7 @@ dependencies:
   - .claude/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh
   - .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh
   - .claude/rules/development-policy.md
+  - .claude/rules/toolchain.md
   - .claude/skills/auto-handle-pr-review
   - .claude/skills/auto-handle-pr-review/SKILL.md
   - .claude/skills/auto-handle-pr-review/scripts/watch-pr.sh
@@ -183,6 +184,7 @@ dependencies:
     .claude/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
     .claude/rules/development-policy.md: sha256:dd49e2fd3731d83fdcff5d8a02b92ac0cd53a26d88a528f2045737a90ff2d36b
+    .claude/rules/toolchain.md: sha256:0c7095f644e7432a15401e09e1306add33fbfe654cdb5e7481cc880ef87f5b4a
     .claude/skills/auto-handle-pr-review/SKILL.md: sha256:ec6fcf0981d08486fbb3416386015a92c99418f234be7fd546b675bcb0ae2e18
     .claude/skills/auto-handle-pr-review/scripts/watch-pr.sh: sha256:0510e623ee56e074bc72c3e588bdf10f740c7e37611aa6cdfcc29e50fa2a5854
     .claude/skills/autopilot/SKILL.md: sha256:4c44e49c2ab8b2fe505aa7100caf863d49ca807f7242fe2c1cacea1e282d893e
@@ -209,7 +211,7 @@ dependencies:
     .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:ba86f158605d8afb96f8b8fc32d7b9b28c83e0aa16e2b3986823d594d9f2e704
     .codex/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .codex/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-  content_hash: sha256:0fdecec69458394b28dc7186785c52cb59d68f42f5abc4586e1a66c752e468c2
+  content_hash: sha256:0c62328855e9c7c4567b683f5f178596c192f604750c69afa6e1139c843d6872
   declared_license: UNLICENSED
 deployments:
 - kind: project-relative
@@ -410,6 +412,15 @@ deployments:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
   content_hash: sha256:dd49e2fd3731d83fdcff5d8a02b92ac0cd53a26d88a528f2045737a90ff2d36b
+- kind: project-relative
+  target: claude
+  value: .claude/rules/toolchain.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/dev
+  active_owner: hiroya232/agent-kit/plugins/dev
+  content_hash: sha256:0c7095f644e7432a15401e09e1306add33fbfe654cdb5e7481cc880ef87f5b4a
 - kind: project-relative
   target: claude
   value: .claude/skills/auto-handle-pr-review
