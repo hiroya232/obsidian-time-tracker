@@ -86,6 +86,7 @@ RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/b1c0dc00649c50fbe893
 # ワイルドカードは一致が無くても COPY を失敗させない。
 # .mise/ は pypi: ツールの依存ロック（サイドカー）で、mise.lock が相対パスで参照する。
 # [.]mise は .mise ディレクトリだけに一致する。
+# 素の .mise だと無い場合に COPY が失敗するため、ワイルドカードにしている。
 WORKDIR /tmp/mise
 COPY --chown=node:node mise.toml* mise.lock* ./
 COPY --chown=node:node [.]mise ./.mise/
