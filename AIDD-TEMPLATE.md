@@ -80,8 +80,12 @@ image のビルド時に `mise install --locked` で導入する。
   `mise.lock` に無いツールがあると、`--locked` によりビルドが失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  
   ベースイメージの Node は、`mise.toml` に Node があれば mise の版が優先される。  
-- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.devcontainer/init-firewall.sh` を許可する。  
-  `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、mise のツールが入らない。  
+- `pypi:` のツールは、依存ロックが `.mise/` に生成され、`mise.lock` から参照される。  
+  `mise.lock` と一緒に `.mise/` もコミットする。  
+  uv は 0.12.10 以上にする。  
+  0.12.10 未満では mise が依存ロックの生成・再生を拒否する。  
+- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.mise/`・`.devcontainer/init-firewall.sh` を許可する。  
+  `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、後続の `mise install --locked` が失敗するか、mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
 
