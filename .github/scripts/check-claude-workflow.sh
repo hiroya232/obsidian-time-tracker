@@ -38,8 +38,7 @@ fi
 # Claude に任意 Bash を許可しないことが、ランナー上で secret に
 # egress 制限なしでアクセスできる状態の安全性を支えている前提。
 label="claude.yml は Claude に任意 Bash を許可しない"
-if ! grep -Fq 'claude_args' "$claude_workflow_source" && \
-   ! grep -Eq 'allowedTools|allowed_tools' "$claude_workflow_source"; then
+if ! grep -Eq 'claude_args|allowedTools|allowed_tools' "$claude_workflow_source"; then
   pass "$label"
 else
   fail "$label"
@@ -54,10 +53,12 @@ fi
 # 出力してしまい削除自体を検出できない (vacuous pass) ため、各行の
 # 出現順序を直接比較する。
 label="claude.yml は APM 依存をデフォルトブランチのマニフェストから解決する"
-default_branch_ref_line="$(grep -n 'ref: ${{ github.event.repository.default_branch }}' "$claude_workflow_source" | head -1 | cut -d: -f1)"
-trusted_checkout_path_line="$(grep -n '^[[:space:]]*path: trusted-default-branch' "$claude_workflow_source" | head -1 | cut -d: -f1)"
-materialize_workdir_line="$(grep -n '^[[:space:]]*working-directory: trusted-default-branch' "$claude_workflow_source" | head -1 | cut -d: -f1)"
-apm_install_line="$(grep -n 'bin/apm" install' "$claude_workflow_source" | head -1 | cut -d: -f1)"
+first_line_of() { grep -n -m1 "$1" "$claude_workflow_source" | cut -d: -f1; }
+# shellcheck disable=SC2016  # ${{ }} は GitHub Actions の式で、grep に文字列のまま渡す
+default_branch_ref_line="$(first_line_of 'ref: ${{ github.event.repository.default_branch }}')"
+trusted_checkout_path_line="$(first_line_of '^[[:space:]]*path: trusted-default-branch')"
+materialize_workdir_line="$(first_line_of '^[[:space:]]*working-directory: trusted-default-branch')"
+apm_install_line="$(first_line_of 'bin/apm" install')"
 if [[ -n "$default_branch_ref_line" && -n "$trusted_checkout_path_line" && \
       -n "$materialize_workdir_line" && -n "$apm_install_line" ]] && \
    (( default_branch_ref_line < materialize_workdir_line && \
