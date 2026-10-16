@@ -3,6 +3,8 @@ import { normalizeLog, TimeLogEntry } from '../core/log';
 import { DEFAULT_SETTINGS, TimeTrackerSettings } from '../core/settings';
 import { PluginDisposedError } from './operation-runner';
 import { Recalculation } from './recalculation';
+import { ALPHA_OPEN, BETA_OPEN, logOf, MULTIPLE_OPEN_WARNING } from './testing/fixtures';
+import { LOG_PATH } from './testing/harness';
 import {
   InMemoryLogStore,
   InMemoryNoteResolverFactory,
@@ -12,14 +14,9 @@ import {
   WriteJournal,
 } from './testing/in-memory-ports';
 
-const LOG_PATH = 'time-log.md';
 const ALPHA = '_Tasks/Alpha.md';
 const BETA = '_Tasks/Beta.md';
 const ORPHAN = '_Tasks/Orphan.md';
-
-const HEADER = '| 開始 | 終了 | 分 | 対象ノート | 終了理由 |';
-const SEPARATOR = '| --- | --- | --- | --- | --- |';
-const MULTIPLE_OPEN_WARNING = '⚠️ 未終了のセッションが複数あります。time-log.md を確認してください';
 
 // ログ本体の正規形（シリアライザの出力と同じ書式）。
 const ALPHA_AFTERNOON = '| 2026-08-17 14:00 | 2026-08-17 14:30 | 30 | [[Alpha]] |  |';
@@ -27,12 +24,6 @@ const ALPHA_MORNING = '| 2026-08-17 10:00 | 2026-08-17 11:30 | 90 | [[Alpha]] | 
 const ALPHA_EARLIER = '| 2026-08-15 09:00 | 2026-08-15 09:15 | 15 | [[Alpha]] |  |';
 const BETA_SESSION = '| 2026-08-16 09:00 | 2026-08-16 09:40 | 40 | [[Beta]] |  |';
 const GHOST_SESSION = '| 2026-08-14 09:00 | 2026-08-14 09:30 | 30 | [[Ghost]] |  |';
-const ALPHA_OPEN = '| 2026-08-18 09:00 |  |  | [[Alpha]] |  |';
-const BETA_OPEN = '| 2026-08-18 10:00 |  |  | [[Beta]] |  |';
-
-function logOf(...lines: string[]): string {
-  return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
-}
 
 function setup(log: string, settings: Partial<TimeTrackerSettings> = {}) {
   const journal: WriteJournal = [];
