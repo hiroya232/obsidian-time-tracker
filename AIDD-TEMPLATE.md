@@ -158,10 +158,10 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
   - DNS（udp/53）は宛先を限定しないため、DNS 経由の持ち出し。  
   - IPv6 は `ip6tables` を設定していないため、IPv6 経由の通信。  
   - tcp/22 以外のポートで確立済みの接続は、`ESTABLISHED,RELATED` の許可により適用後も継続する。  
-- **L1: ユーザレベルの `~/.claude/`（dotfiles 経由で配布）**
-  危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知。  
-  このテンプレートには同梱せず、dotfiles の `claude/settings.json`（deny ルール）と、agent-kit の `dev` プラグインが配布する hooks が
-  コンテナ起動後に `~/.claude/` へ展開されて有効化される。
+- **L1: 危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知**
+  このテンプレートには同梱せず、次の2つで構成する。  
+  - deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開され、コンテナ起動後に有効になる。  
+  - hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に展開するため、APM 展開物が無いリポジトリでは働かない。
 
 許可ドメインの追加は [`init-firewall.sh`](.devcontainer/init-firewall.sh) を直接編集する。  
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。  
