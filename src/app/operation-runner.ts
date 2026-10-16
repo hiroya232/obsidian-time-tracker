@@ -3,7 +3,7 @@
  * ログ書き込みが disposed を検知した時点で投げ、async/await の通常の例外伝播に任せて
  * 呼び出し元の操作全体（続く frontmatter 更新を含む）を中断させる。
  * silent に戻り値だけ変えると、ログは書かれず frontmatter だけ書かれるといった不整合が
- * 残ってしまう（ログが唯一の正本、という AGENTS.md の方針に反する）。
+ * 残ってしまう（ログが唯一の正本、という docs/architecture.md の方針に反する）。
  */
 export class PluginDisposedError extends Error {}
 

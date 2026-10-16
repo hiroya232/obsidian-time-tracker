@@ -137,7 +137,7 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期間中に EOL を迎える見込みのため、着手時点で 24 系に寄せる。ビルド成果物は esbuild が生成する CJS であり、Node の版に依存しない。
 
 > [!note]
-> `.devcontainer/Dockerfile:1` は `node:24-trixie-slim` に変更済み。**適用にはコンテナの再ビルドが必要**（`devcontainer up --workspace-folder . --remove-existing-container`、VS Code なら "Dev Containers: Rebuild Container"）。
+> `.devcontainer/Dockerfile:1` は `node:24-trixie-slim` を使う。**反映にはコンテナの再ビルドが必要**（`devcontainer up --workspace-folder . --remove-existing-container`、VS Code なら "Dev Containers: Rebuild Container"）。
 
 ### 5.2 連動する項目
 
@@ -244,7 +244,7 @@ Obsidian は `main.js` をプラグイン有効化時に一度読むだけのた
 | `data.json` | Obsidian がプラグイン設定として書き込む。`dist/` 側には存在しない |
 | `.hotreload` | Hot-Reload の対象判定用マーカー（下記）。`dist/` から運ぶものではない |
 
-worktree ごとに `vault/` が独立している（AGENTS.md 参照）ため、あるチェックアウトでの `npm run build` が他のチェックアウトの検証 vault に影響することはない。
+worktree ごとに `vault/` が独立しているため、あるチェックアウトでの `npm run build` が他のチェックアウトの検証 vault に影響することはない。
 
 `vault/.obsidian/plugins/time-tracker/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。検証 vault のセットアップ時に `vault/.obsidian/plugins/time-tracker/.hotreload` を空ファイルで作成し、対象判定を通す（反映処理が上表のとおり除外するため、ビルドのたびに消えることはない）。
 
@@ -270,8 +270,8 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 
 | 制約 | 内容 |
 | --- | --- |
-| ネットワーク | コンテナの egress ファイアウォールで許可されているレジストリは `registry.npmjs.org`（npm）と `pypi.org` / `files.pythonhosted.org`（codd-dev 用、[AGENTS.md](../AGENTS.md) 参照）のみ（`.devcontainer/init-firewall.sh`）。それ以外の取得元を持つツールは追加できない |
-| 実行場所 | 依存インストール・ビルド・自動テストはコンテナ内。Obsidian での動作確認はホスト（[AGENTS.md](../AGENTS.md) 参照） |
+| ネットワーク | コンテナの egress ファイアウォールで許可されているレジストリは `registry.npmjs.org`（npm）と `pypi.org` / `files.pythonhosted.org`（codd-dev 用）のみ（`.devcontainer/init-firewall.sh`）。それ以外の取得元を持つツールは追加できない |
+| 実行場所 | 依存インストール・ビルド・自動テストはコンテナ内。Obsidian での動作確認はホスト |
 
 ---
 

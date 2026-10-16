@@ -49,7 +49,7 @@ export class Recalculation {
   warnIfMultipleOpenEntries(entries: TimeLogEntry[]): void {
     if (countOpenEntries(entries) >= 2) {
       this.deps.notifier.notify(
-        '⚠️ 未終了のセッションが複数あります。time-log.md を確認してください',
+        `⚠️ 未終了のセッションが複数あります。${this.deps.getSettings().logFilePath} を確認してください`,
       );
     }
   }
@@ -70,7 +70,7 @@ export class Recalculation {
     // （手修正で分列だけ古くなっている場合など）。差分が無ければ書き込みは走らない。
     // rows は開始・終了から分をすでに再計算済み（parseEntryCells）のため、書き戻しに失敗しても
     // 以降の集計・frontmatter反映は正しい値のまま続行できる。再計算をノート単位で失敗分離する
-    // 方針（AGENTS.md）に合わせ、書き戻し失敗で全体を止めない。
+    // 方針に合わせ、書き戻し失敗で全体を止めない。
     const rewrite = rewriteLog ? logRewriteFor(content, rows) : null;
     let logRewriteFailed = false;
     if (rewrite !== null) {
