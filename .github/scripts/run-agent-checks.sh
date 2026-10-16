@@ -27,10 +27,10 @@ if [[ -f "$package_json" ]]; then
       exit 1
     fi
     echo "==> pnpm install --frozen-lockfile"
-    (cd "$EXECUTION_ROOT" && pnpm install --frozen-lockfile)
+    pnpm install --frozen-lockfile
   elif [[ -f "$package_lock" ]]; then
     echo "==> npm ci"
-    (cd "$EXECUTION_ROOT" && npm ci)
+    npm ci
   fi
 fi
 
@@ -38,7 +38,7 @@ run_optional_script() {
   local name="$1"
   if [[ -n "${available_npm_scripts[$name]:-}" ]]; then
     echo "==> $package_manager run $name"
-    (cd "$EXECUTION_ROOT" && "$package_manager" run "$name")
+    "$package_manager" run "$name"
   else
     echo "==> $name: SKIP (no root package.json script)"
   fi
