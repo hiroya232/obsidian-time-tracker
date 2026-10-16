@@ -67,6 +67,6 @@ pnpm はスクリプトが導入しない。
 最後に `check-claude-workflow.sh` で `.github/workflows/claude.yml` のセキュリティ前提を静的に検査する。  
 `claude.yml` が無い場合は SKIP し、前提のいずれかが崩れている場合は非0で終了する。  
 aidd-template 自体には `package.json` も `run-fast-checks.sh` も無いため、lint・test・build・fast checks は SKIP となり、claude workflow checks のみ実行される。  
-[.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (6-57)  
+[.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (6-60)  
 [.github/scripts/test-run-agent-checks.sh](scripts/test-run-agent-checks.sh)（package manager 判定のテスト。`bash .github/scripts/test-run-agent-checks.sh` で実行する）  
 [.github/scripts/check-claude-workflow.sh](scripts/check-claude-workflow.sh)  
