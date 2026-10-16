@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Codex CLI 本体の配置理由は Dockerfile 参照。
-# 既存の named volume には Dockerfile の導入結果が入らないため、ここで補う。
+# Codex 本体が無い既存の named volume には Dockerfile の導入結果が入らないため、ここで補う。
+# 本体がすでにある volume は対象外で、版も揃えない。
 # 既存 volume がすべて再生成されたら削除できる。
 set -uo pipefail
 

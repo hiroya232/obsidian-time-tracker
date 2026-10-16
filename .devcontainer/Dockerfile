@@ -83,9 +83,11 @@ RUN sh /tmp/install-rtk.sh && rm /tmp/install-rtk.sh && rtk --version
 
 # リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI を、ビルド時に入れる。
 # 実行時はファイアウォールが導入先を塞ぐ。
-# どれも無ければ何も入れない。ワイルドカードは一致が無くても COPY を失敗させない。
+# どれも無ければ何も入れない。
+# ワイルドカードは一致が無くても COPY を失敗させない。
 # .mise/ は pypi: ツールの依存ロック（サイドカー）で、mise.lock が相対パスで参照する。
-# [.]mise は .mise ディレクトリだけに一致する。素の .mise だと無い場合に COPY が失敗する。
+# [.]mise は .mise ディレクトリだけに一致する。
+# 素の .mise だと無い場合に COPY が失敗する。
 WORKDIR /tmp/mise
 COPY --chown=node:node mise.toml* mise.lock* ./
 COPY --chown=node:node [.]mise ./.mise/
