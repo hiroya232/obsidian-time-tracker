@@ -27,7 +27,7 @@ else
 fi
 
 # 権限ガードが外れると、@claude の文字列一致だけで組織全体を読める
-# App token の発行とコンテナビルドが誰でも起動できてしまう。
+# App token の発行が誰でも起動できてしまう。
 label="claude.yml は起動者の author_association を確認する"
 if grep -Fq 'author_association' "$claude_workflow_source"; then
   pass "$label"

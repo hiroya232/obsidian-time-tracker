@@ -60,6 +60,8 @@ DevContainer に渡す env は次のとおり。
 | あり | なし | なし | 依存をインストールせず `npm run lint` / `test` / `build` |
 | なし | － | － | いずれも行わない（aidd-template 自体がこのケース） |
 
+`lint` / `test` / `build` は、ルートの `package.json` に該当する script がなければ SKIP する。  
+
 pnpm はスクリプトが導入しない。  
 利用側が `mise.toml` で導入したものを使い、`pnpm` が見つからない場合は原因を出力して非0で終了する。  
 `package.json` の `packageManager` は Corepack 経由で版を選ぶだけであり、pnpm 実行ファイルを作らない。  
