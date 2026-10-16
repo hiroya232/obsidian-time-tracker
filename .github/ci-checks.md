@@ -65,7 +65,7 @@ DevContainer に渡す env は次のとおり。
 pnpm はスクリプトが導入しない。  
 利用側が `mise.toml` で導入したものを使い、`pnpm` が見つからない場合は原因を出力して非0で終了する。  
 `package.json` の `packageManager` は Corepack 経由で版を選ぶだけであり、pnpm 実行ファイルを作らない。  
-インストールが失敗した場合、`set -euo pipefail` によりスクリプト全体が非0で終了し、直前の `==> npm ci` または `==> pnpm install --frozen-lockfile` のログ行でインストール段階の失敗と判別できる。  
+インストールが失敗すると `set -euo pipefail` により非0で終了し、直前の `==> npm ci` または `==> pnpm install --frozen-lockfile` のログ行で判別できる。  
 その後、`scripts/run-fast-checks.sh` を存在すれば実行する。  
 最後に `check-claude-workflow.sh` で `.github/workflows/claude.yml` のセキュリティ前提を静的に検査する。  
 `claude.yml` が無い場合は SKIP し、前提のいずれかが崩れている場合は非0で終了する。  

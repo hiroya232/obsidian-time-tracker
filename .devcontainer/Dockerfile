@@ -44,7 +44,7 @@ RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
 # mise — ランタイムと CLI の導入に使う。
-# 公式イメージはリリース時に署名付きチェックサムで検証したバイナリを格納しており、digest を固定して差し替えを防ぐ。
+# 公式イメージは署名付きチェックサムで検証済みのバイナリを格納しており、digest を固定して差し替えを防ぐ。
 COPY --from=ghcr.io/jdx/mise:2026.10.7@sha256:66d03744d53f7da73eb3065b166151d48314c652985bdc420881376a4458aa67 /usr/local/bin/mise /usr/local/bin/mise
 
 USER node
@@ -81,13 +81,13 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
 COPY --chown=node:node .devcontainer/install-rtk.sh /tmp/install-rtk.sh
 RUN sh /tmp/install-rtk.sh && rm /tmp/install-rtk.sh && rtk --version
 
-# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる。
-# 実行時はファイアウォールが導入先を塞ぐため、ビルド時に行う。
-# これらはリポジトリ側の所有物で、無い場合は何も入れない。
+# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI を、ビルド時に入れる。
+# 実行時はファイアウォールが導入先を塞ぐ。
+# どれも無ければ何も入れない。
 # ワイルドカードは一致が無くても COPY を失敗させない。
 # .mise/ は pypi: ツールの依存ロック（サイドカー）で、mise.lock が相対パスで参照する。
 # [.]mise は .mise ディレクトリだけに一致する。
-# 素の .mise だと無い場合に COPY が失敗するため、ワイルドカードにしている。
+# 素の .mise だと無い場合に COPY が失敗する。
 WORKDIR /tmp/mise
 COPY --chown=node:node mise.toml* mise.lock* ./
 COPY --chown=node:node [.]mise ./.mise/
