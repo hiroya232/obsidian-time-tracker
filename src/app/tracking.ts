@@ -198,15 +198,12 @@ export class Tracking {
 
   /**
    * ログ確定後の frontmatter 更新（settleNoteAfterClose 等）が失敗した場合の復旧。
-   * ログ（正本）は既に書き込み済みで自分の書き込みとして記録済みのため、監視側の自己修復は働かない。
-   * 計測中セッションの表示をログに合わせて更新し、実績を再計算してから元の例外を再送出して
-   * 呼び出し元の失敗通知へ委ねる。status・start_date・completion_date は
-   * recalculateAll の対象外のままで、これは既存のフォールバックUndo経路と同じ既知の制約。
+   * ログ（正本）は既に自分の書き込みとして記録済みのため、監視側の自己修復は働かない。
+   * 計測中セッションの表示をログに合わせて更新し、実績を再計算してから元の例外を再送出し、呼び出し元の失敗通知へ委ねる。
+   * status・start_date・completion_date は recalculateAll の対象外のままで、これはフォールバックUndo経路と同じ既知の制約。
    *
-   * recalculateAll はファイルを再読み込みして呼ぶ（preloaded を渡さない）。呼び出し元によっては
-   * 直前に writeLogRows を呼んでいない場合があり（例: complete が未終了行を持たないとき）、
-   * その場合に渡せる rows はファイルの実際の内容と一致しないため。エラー復旧経路なので
-   * 再読み込み1回のコストは許容する。
+   * recalculateAll には preloaded を渡さず、ファイルを再読み込みさせる。
+   * 直前に writeLogRows を呼んでいない場合（例: complete が未終了行を持たないとき）、手元の rows はファイルの内容と一致しないため。
    */
   private async recoverFromFrontmatterFailure(
     error: unknown,

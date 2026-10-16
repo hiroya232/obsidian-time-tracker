@@ -177,7 +177,6 @@ export class History {
     const restoredRows = parseLogRows(operation.logBefore);
     await writeLogRows(this.deps, logFile, restoredRows);
     const restoredEntries = entriesOf(restoredRows);
-    // 復元後のログに対する集計は、影響ノートが複数あっても1回で足りる。
     const aggregated = this.aggregateNotes(restoredEntries, resolver);
 
     const primaryFile = await this.restoreFrontmatterSnapshots(

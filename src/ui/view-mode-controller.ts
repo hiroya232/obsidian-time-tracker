@@ -15,18 +15,17 @@ import {
 } from '../core/view-mode';
 
 /**
- * 目標の表示モード（ログをソースモードへ寄せる強制、またはログから離れたタブを元へ戻す復元）が
- * 保たれているかを確認し直す間隔。Obsidian自身が leaf の表示モードを確定させる処理は非同期で、
- * 巨大なログの描画中はメインスレッドが詰まって実時間より遅れて進むため、固定の待ち時間ではなく
- * 「メインスレッドが空いた回数」として扱う（src/core/view-mode.ts 冒頭コメント）。
+ * 目標の表示モード（強制・復元）が保たれているかを確認し直す間隔。
+ * 巨大なログの描画中はメインスレッドが詰まって実時間より遅れて進むため、
+ * 固定の待ち時間ではなく「メインスレッドが空いた回数」として扱う（src/core/view-mode.ts 冒頭コメント）。
  */
 const SOURCE_MODE_RETRY_INTERVAL_MS = 100;
 
 /**
- * maxAttempts は諦めるまでの上限（約2.5秒ぶん）で、通常はここまで使わない。
+ * maxAttempts は諦めるまでの上限（約2.5秒ぶん）。
  * stableTicks は確定とみなす連続一致回数（約0.5秒）。人が手動でモードを切り替えるより
  * 十分短いため、確定後に利用者が別のモードへ切り替えても押し戻さない（docs/spec.md 2.5）。
- * 実機で足りないと分かった場合はこの2値だけを見直せばよい。強制・復元の両方で共用する。
+ * 強制・復元の両方で共用する。
  */
 const SOURCE_MODE_LIMITS: SourceModeLimits = { maxAttempts: 25, stableTicks: 5 };
 
@@ -55,17 +54,12 @@ interface ActiveEnforcement {
 export class ViewModeController {
   /** 再確認が走っていなければ null。unload時と、対象から外れた時点で破棄する。 */
   private active: ActiveEnforcement | null = null;
-  /**
-   * ログを開く直前、そのタブが表示していた表示モード。ログから離れた最初の1回だけ元へ戻す
-   * ために持つ。leaf は「どのタブから離れたか」の照合に使う（別タブへ移った場合は復元しない）。
-   */
+  /** ログを開く直前のタブの表示モード。leaf で「どのタブから離れたか」を照合し、別タブへ移った場合は復元しない。 */
   private beforeLog: { leaf: WorkspaceLeaf; mode: ViewMode } | null = null;
   /**
-   * 直前にアクティブだったファイルのパス。file-open のたびに更新し、同じパスへの「開く」
-   * イベントは開き直しとして扱わない（docs/spec.md 2.5「確定後の非遡及」）。表示モードの手動
-   * 切替が Obsidian 内部の file-open を再発火させても、対象ファイルが変わっていなければ確認
-   * ウィンドウを開始しないことで、確定後に押し戻す事故を防ぐ（Obsidian 側の再発火の有無に
-   * 実装を依存させないため）。
+   * 直前にアクティブだったファイルのパス。同じパスへの file-open は開き直しとして扱わない（docs/spec.md 2.5「確定後の非遡及」）。
+   * 表示モードの手動切替で file-open が再発火しても、確定後に押し戻さないための判定で、
+   * Obsidian 側の再発火の有無に実装を依存させない。
    */
   private lastActiveFilePath: string | null = null;
 
@@ -74,8 +68,7 @@ export class ViewModeController {
   /**
    * layout ready 後に、その時点のアクティブファイルを確認する。有効化・再読み込み時点で対象
    * ログが既にアクティブタブの場合、以後 file-open が発火しないため（docs/spec.md 基準53）。
-   * lastActiveFilePath もここで確定させる。onFileOpen を経由しないこの経路の後に同じファイルへの
-   * file-open が発火しても、開き直しとして誤って再度強制されないようにするため。
+   * lastActiveFilePath もここで確定させ、後続の同じファイルへの file-open で再度強制されないようにする。
    */
   initialize(activePath: string | null): void {
     this.lastActiveFilePath = activePath;
@@ -92,9 +85,7 @@ export class ViewModeController {
    */
   onFileOpen(path: string | null | undefined): void {
     const normalizedPath = path ?? null;
-    // 直前と同じファイルへの「開く」は開き直しとして扱わない（lastActiveFilePath のコメント参照）。
-    // setState や手動でのビューモード切替が file-open を再発火させても、ここで打ち切ることで
-    // 確認ウィンドウ確定後の押し戻しを防ぐ。
+    // 同じファイルへの file-open は開き直しとして扱わない（lastActiveFilePath 参照）。
     const isReopen = normalizedPath === this.lastActiveFilePath;
     this.lastActiveFilePath = normalizedPath;
     if (isReopen) return;
@@ -112,12 +103,7 @@ export class ViewModeController {
     this.beforeLog = null;
   }
 
-  /**
-   * 対象パスがログファイルと一致する場合だけ startForcingSourceMode を呼ぶ。onFileOpen
-   * と、プラグイン初期化時（layout ready 後）の両方から使う共通の判定ロジック（後者は、
-   * 有効化・再読み込み時点で対象ログが既にアクティブタブの場合、以後 file-open が発火しない
-   * ため。docs/spec.md 基準53）。
-   */
+  /** 対象パスがログファイルと一致する場合だけ startForcingSourceMode を呼ぶ。onFileOpen と initialize の共通判定。 */
   private maybeStartForcingSourceMode(path: string | null): void {
     const settings = this.deps.getSettings();
     if (!settings.openLogInSourceMode) return;
@@ -131,29 +117,23 @@ export class ViewModeController {
   /**
    * ログを開いた直後にソースモードへ寄せる（docs/spec.md 2.5）。
    *
-   * file-open は Obsidian 自身が leaf の表示モードを確定させる前に発火する
-   * （obsidian.d.ts の file-open 説明にタイミングの保証はない）。ハンドラ内で同期的に
-   * 設定しても、直後に Obsidian が workspace.json の記憶モード（Live Preview）を
-   * 再適用して上書きしてしまう。固定の遅延を1回挟むだけでは、検証vaultの小さいログで
-   * 足りた値が本番の数千行ログや iPhone でも足りる保証がない（巨大テーブルの描画中は
-   * メインスレッドが止まり、setTimeout が実時間どおりに発火しない）ため、目標状態が
-   * 保たれているかを短い間隔で確認し直し、ずれていれば適用し直す（src/core/view-mode.ts）。
+   * file-open は Obsidian 自身が leaf の表示モードを確定させる前に発火する（obsidian.d.ts にタイミングの保証はない）。
+   * ハンドラ内で同期的に設定しても、直後に Obsidian が workspace.json の記憶モード（Live Preview）で上書きする。
+   * 固定の遅延1回では、巨大テーブルの描画中に setTimeout が実時間どおりに発火せず足りない恐れがあるため、
+   * 目標状態が保たれているかを短い間隔で確認し直し、ずれていれば適用し直す（src/core/view-mode.ts）。
    */
   private startForcingSourceMode(targetPath: string): void {
     this.cancelRetry();
     this.active = { path: targetPath, intent: 'force', timeoutId: null };
-    // 新しくログを開くたびに、そのときの元のモードを控え直す（前回の復元が完了しないうちに
-    // 再度ログを開いた場合、古い控えのまま復元してしまうのを防ぐ）。
+    // ログを開くたびに元のモードを控え直す（前回の復元が未完了でも古い控えで復元しないため）。
     this.beforeLog = null;
-    // 初回はハンドラから同期的に実行する。ここで先に適用しておくことで、
-    // 通常時は Live Preview が一瞬も描画されない（受け入れ基準49の体感待ち時間）。
+    // 初回は同期的に適用し、通常時は Live Preview を一瞬も描画させない（受け入れ基準49）。
     this.enforceAttempt(INITIAL_VIEW_MODE_PROGRESS);
   }
 
   /**
    * ログから離れた（ログ以外のファイルが開かれた）ときに、控えておいた表示モードへ戻す。
-   * beforeLog が無ければ（まだログを一度も開いていない、既に復元済み、または一度も
-   * ソースモードへ切り替わらなかった）何もしない。
+   * beforeLog が無ければ何もしない。
    */
   private maybeRestoreViewModeAfterLog(path: string | null): void {
     if (this.beforeLog === null) return;
@@ -174,9 +154,7 @@ export class ViewModeController {
   }
 
   /**
-   * ログを開いた直後にソースモードへ寄せる（force）、またはログから離れたタブを元の表示
-   * モードへ戻す（restore）。どちらも「目標状態が保たれているか短い間隔で確認し直し、ずれて
-   * いれば適用し直す」という同じループで実現する（src/core/view-mode.ts）。
+   * force・restore 共通の再確認ループ。目標状態が保たれているかを確認し、ずれていれば適用し直す（src/core/view-mode.ts）。
    */
   private enforceAttempt(progress: SourceModeProgress): void {
     const active = this.active;
@@ -191,8 +169,7 @@ export class ViewModeController {
     let target: ViewMode;
     let matchesTarget: (view: MarkdownView) => boolean;
     if (intent === 'force') {
-      // 待機中に設定が変わったら中止する。ログファイルのパスが変わっていれば
-      // targetPath はもうログではない。
+      // 待機中に設定が変わり targetPath がログでなくなった場合は中止する。
       const settings = this.deps.getSettings();
       if (!settings.openLogInSourceMode || settings.logFilePath !== targetPath) {
         this.cancelRetry();
@@ -210,12 +187,10 @@ export class ViewModeController {
       // 控えた値自体がソースモードだと戻しても戻したことにならないため、その場合だけ
       // Live Preview へフォールバックする（ログを開いたまま Obsidian を再起動した場合等）。
       target = isSourceMode(beforeLog.mode) ? LIVE_PREVIEW_MODE : beforeLog.mode;
-      // leaf の一致だけでなく、view.file が実際にログ以外へ切り替わっていることも条件にする。
-      // file-open 直後は view.leaf は既に新しいファイルを指す一方、getState() が返す内容
-      // （state.file）はまだ元のログのままのことがある（file-open 自体が Obsidian の内部確定
-      // より早く発火するのと同種のレース）。これを見逃すと、下の viewModeStateFor が state の
-      // file をそのまま引き継ぐため、setState に古いログの file が渡り、切り替え先のタブで
-      // ログ自体を再描画させてしまう（本番サイズのログでは体感できる遅延になる）。
+      // leaf の一致に加え、view.file がログ以外へ切り替わっていることも条件にする。
+      // file-open 直後は getState() の state.file がまだ元のログのままのことがあり、
+      // viewModeStateFor が state の file を引き継ぐため、古いログの file が setState に渡って
+      // ログを再描画させてしまう（本番サイズのログでは体感できる遅延になる）。
       matchesTarget = (view) =>
         view.leaf === beforeLog.leaf && view.file?.path !== this.deps.getSettings().logFilePath;
     }
@@ -223,12 +198,11 @@ export class ViewModeController {
     const view = this.deps.getActiveMarkdownView();
     // file-open は埋め込み・ホバーポップオーバー経由でも発火しうる（obsidian.d.ts）。
     // アクティブビューが実際に対象を表示しているときだけ触り、無関係なノートを巻き込まない。
-    // 「まだ対象ではない」状態は2通りあり、どちらも打ち切らず次の確認へ回す。
-    // ①起動直後の遅延読み込み leaf（isDeferred）では view がまだ MarkdownView でない
-    // ②別ファイルへ切り替わった直後は getActiveFile() 等がまだ古い値を返すことがある
-    //   （file-open 自体が Obsidian の内部確定より早く発火するのと同種のレース）ため、
-    //   ここで即断して打ち切ると、遅延ビューをクリックした直後に誤って諦めてしまう。
-    //   対象外へ本当に移った場合も maxAttempts で自然に止まる。
+    // 「まだ対象ではない」状態は打ち切らず次の確認へ回す。
+    // - 起動直後の遅延読み込み leaf（isDeferred）では view がまだ MarkdownView でない
+    // - 別ファイルへ切り替わった直後は getActiveFile() 等がまだ古い値を返すことがあり、
+    //   即断すると遅延ビューをクリックした直後に誤って諦める
+    // 対象外へ本当に移った場合も maxAttempts で自然に止まる。
     const readyView = view !== null && matchesTarget(view) ? view : null;
     const state = readyView !== null ? readyView.getState() : null;
     const step = nextViewModeStep(
@@ -237,9 +211,8 @@ export class ViewModeController {
       SOURCE_MODE_LIMITS,
     );
 
-    // force の初回適用時、setState を打つ直前の値を「ログを開く前の表示モード」として控える。
-    // file-open 時点の読みを信用しない（経路B対策）のと同じ理由で、実際に適用が必要になった
-    // ＝ Obsidian が表示モードを確定させた直後の値が、控える対象として最も信頼できる。
+    // force の初回適用時、setState 直前の値を「ログを開く前の表示モード」として控える。
+    // file-open 時点の読みは信用できず、適用が必要になった時点（Obsidian が確定させた直後）の値が最も確かなため。
     if (intent === 'force' && step.apply && this.beforeLog === null && readyView !== null) {
       this.beforeLog = { leaf: readyView.leaf, mode: viewModeOf(state) };
     }
@@ -258,7 +231,7 @@ export class ViewModeController {
 
     if (!step.again) {
       if (step.next.stable < SOURCE_MODE_LIMITS.stableTicks) {
-        // 上限まで試しても保てなかった場合だけ記録を残す（定数見直しの手がかり）。
+        // 上限まで試しても保てなかった場合だけ記録を残す。
         console.warn(
           `Time tracker: gave up switching ${targetPath} to the target view mode after ${String(step.next.attempts)} attempts`,
         );

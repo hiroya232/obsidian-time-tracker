@@ -5,7 +5,7 @@ import type { LinkResolver } from './link-resolver';
 /**
  * ノート単位の累計（時間・0.25刻み）。未終了行は集計に含めない。
  * `canonicalLink` を渡すと、同一ノートへの異なるリンク表記を1件にまとめて集計する
- * （エントリ配列を作り直さずに済ませるため、正規化は集計時に行う）。
+ * （エントリ配列を作り直さないため、正規化は集計時に行う）。
  */
 export function aggregateByNote(
   entries: TimeLogEntry[],
@@ -63,10 +63,7 @@ export interface NoteTotals {
   dailyTotals: Map<string, string[]> | null;
 }
 
-/**
- * `aggregateByNote` と、dailyEnabled のときだけ `aggregateByNoteAndDate` を同じ
- * `canonicalLink` でまとめて集計する。OFFの場合は日別内訳の計算自体を省く。
- */
+/** dailyEnabled が false のときは日別内訳の計算自体を省く。 */
 function aggregateNoteTotals(
   entries: TimeLogEntry[],
   canonicalLink: (noteLink: string) => string,
@@ -79,9 +76,8 @@ function aggregateNoteTotals(
 }
 
 /**
- * リンクの解決結果（`resolver.canonicalLink`）で表記をそろえて、ノート別の累計と日別内訳を
- * まとめて集計する。同一ノートへの異なるリンク表記（例: `[[Task]]` と `[[Task.md]]`）は
- * 解決先ファイル基準の表記へ統一して合算する。
+ * ノート別の累計と日別内訳をまとめて集計する。
+ * 同一ノートへの異なるリンク表記（例: `[[Task]]` と `[[Task.md]]`）は `resolver.canonicalLink` で解決先ファイル基準の表記へ統一して合算する。
  */
 export function aggregateNotesByResolver(
   entries: TimeLogEntry[],

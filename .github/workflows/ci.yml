@@ -21,20 +21,19 @@ jobs:
       - name: Run checks in the existing DevContainer
         uses: devcontainers/ci@v0.3
         # 削除予定の回避策。
-        # Buildx 0.37.2 は bake のファイル読み取り権限（--allow fs.read）の検査を強制する。
-        # Compose 2.38.2（ランナー固定）は fs.read をビルドコンテキストにしか渡さず、Dockerfile のディレクトリを許可しない。
-        # devcontainers CLI 0.89.0 がコンテキスト外に生成する Dockerfile-with-features が拒否され、devcontainer build が失敗する。
+        # Buildx 0.37.2 は bake の fs.read 権限検査を強制するが、Compose 2.38.2（ランナー固定）は
+        # fs.read をビルドコンテキストにしか渡さない。
+        # そのため devcontainers CLI 0.89.0 がコンテキスト外に生成する Dockerfile-with-features が拒否され、devcontainer build が失敗する。
         # 上流:
         #   https://github.com/devcontainers/cli/issues/1320
         #   https://github.com/docker/compose/issues/14285
-        #   https://github.com/docker/compose/pull/14286（Compose 側の修正 PR。作成時点では未マージ）
-        # 次のいずれかが揃えば削除できる。
+        #   https://github.com/docker/compose/pull/14286（Compose 側の修正 PR）
+        # 次のいずれかが揃えば削除できる（確認方法: この env を外した PR で CI が緑になる）。
         #   - Compose の修正版がランナーに入る。
-        #     ランナーの Compose は actions/runner-images の toolset で 2.38.2 に固定されており、修正版がリリースされても自動では入らない。
+        #     actions/runner-images の toolset で 2.38.2 に固定されており、自動では入らない。
         #   - devcontainers CLI 側で修正される。
-        #     devcontainers/ci は @devcontainers/cli@0 を毎回インストールするため、リリースされれば自動で反映される。
-        # 確認方法: この env の行を外した PR で CI が緑になれば削除できる。
-        # ビルド定義はこのリポジトリ自身のものなので、検査を無効にして増えるリスクは実質ない。
+        #     devcontainers/ci は @devcontainers/cli@0 を毎回インストールするため、自動で反映される。
+        # ビルド定義は自リポジトリのものなので、検査を無効にしてもリスクは実質ない。
         # with.env はコンテナ内向けなので、ビルドに効かせるためステップ直下の env に置く。
         env:
           BUILDX_BAKE_ENTITLEMENTS_FS: "0"

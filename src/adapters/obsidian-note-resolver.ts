@@ -12,9 +12,8 @@ export class ObsidianNoteResolverFactory implements NoteResolverFactory {
   constructor(private readonly deps: ObsidianNoteResolverDeps) {}
 
   /**
-   * ログ内のリンク表記を解決する。同じノートへのリンクが何十行も並ぶため、メモ化しないと
-   * 行数ぶんの問い合わせが metadataCache へ飛ぶ。リネーム・移動で結果が変わるので、
-   * 使い回さずコマンド1回ごとに作り直す。
+   * ログ内のリンク表記を解決する。同じノートへのリンクが何十行も並ぶためメモ化する。
+   * リネーム・移動で結果が変わるので、コマンド1回ごとに作り直す。
    */
   create(logRef: NoteRef): LinkResolver<NoteRef> {
     const { vault, metadataCache } = this.deps;

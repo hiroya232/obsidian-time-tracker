@@ -1,9 +1,9 @@
 import type { NormalizedLog } from './log';
 
 /**
- * ここで扱うログ全文はすべて正規形（NormalizedLog）である。書式のゆらぎの吸収は
- * ファイルから読んだ文字列を normalizeLog に通す呼び出し側の責務とし、
- * このモジュールでは正規化し直さない（ログが大きいほど正規化は高くつくため）。
+ * ここで扱うログ全文はすべて正規形（NormalizedLog）である。
+ * ファイルから読んだ文字列を normalizeLog に通すのは呼び出し側の責務で、
+ * このモジュールでは正規化し直さない（ログが大きいほど高くつくため）。
  */
 export const UNDO_HISTORY_MAX_ENTRIES = 20;
 export const UNDO_HISTORY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -24,9 +24,9 @@ export interface FrontmatterPropertyKeys {
 }
 
 /**
- * スナップショットを frontmatter への適用指示へ変換する。値が undefined のプロパティは
- * 「操作前に存在しなかった」ことを意味するため削除対象にする。`actual_workload` は対象外
- * （常にログから再計算するため、app/history.ts 側で個別に扱う）。
+ * スナップショットを frontmatter への適用指示へ変換する。
+ * 値が undefined のプロパティは「操作前に存在しなかった」ことを意味するため削除対象にする。
+ * `actual_workload` は常にログから再計算するため対象外（app/history.ts 側で扱う）。
  */
 export function frontmatterUpdatesForSnapshot(
   snapshot: UndoFrontmatterSnapshot,
@@ -91,9 +91,9 @@ export type TakeOperationResult =
 
 /**
  * 「直前の操作を取り消す」用に操作スタックの最上位を1件取り出す。
- * 最上位の操作後ログが現在ログと一致する場合のみ成功する。不一致（ログを手修正した、
- * スナップショットの無いフォールバック undo を挟んだ、など）なら、下位の履歴も現在の
- * ログには到達できないためスタックを全消去する。
+ * 最上位の操作後ログが現在ログと一致する場合のみ成功する。
+ * 不一致（ログを手修正した、スナップショットの無いフォールバック undo を挟んだ、など）なら、
+ * 下位の履歴も現在のログには到達できないためスタックを全消去する。
  */
 export function takeOperation(
   history: OperationHistory,

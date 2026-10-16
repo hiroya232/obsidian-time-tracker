@@ -19,9 +19,8 @@ interface VaultLogStoreDeps {
 export class VaultLogStore implements LogStore {
   /**
    * プラグイン自身が最後に書き込んだログのパスと全文。ファイル監視による再計算を省けるかの判定に使う。
-   * パスも一緒に持つのは、ログファイルのパス設定を変更した直後に、変更前のパス宛ての書き込みが
-   * 遅れて完了した場合に備えるため。パスが違えば、内容がたまたま一致していても自分の書き込みとは
-   * 見なさない（設定変更後の別ファイルへの書き込みが、この目印を巻き添えで汚染しないようにする）。
+   * パスも持つのは、ログファイルのパス設定変更直後に変更前のパス宛ての書き込みが遅れて完了しても、
+   * 内容が偶然一致しただけで自分の書き込みと見なさないため。
    */
   private lastWrittenLog: { path: string; content: NormalizedLog } | null = null;
 
@@ -39,21 +38,17 @@ export class VaultLogStore implements LogStore {
 
   /**
    * ログへの書き込みはすべてここを通す。書いた内容を覚えて、自分の書き込みによる再計算を省く。
-   * disposed を確認するのは、enqueue() の実行時ガード（呼び出し開始時点）を通過した後に
-   * unload された場合でも、read() 等の await をまたいだ末に古いインスタンスがログを
-   * 書き込んでしまわないようにするため。ここで戻り値だけを変えて静かに戻ると、ログは
-   * 書かれないのに直後の frontmatter 更新（task_status・start_date 等、再計算では
-   * 復元されない値を含む）だけが実行され、ログと矛盾した状態が残ってしまう。例外を投げて
-   * 呼び出し元の操作全体を中断させることで、書き込みは「両方する」か「両方しない」かの
-   * どちらかに保つ。
+   * disposed を確認するのは、enqueue() の実行時ガードを通過した後に unload されても、
+   * await をまたいで古いインスタンスがログを書き込まないようにするため。
+   * 静かに戻ると、ログは書かれないのに直後の frontmatter 更新（task_status・start_date 等、
+   * 再計算では復元されない値を含む）だけが実行され、ログと矛盾する。
+   * 例外で操作全体を中断し、ログと frontmatter の書き込みを「両方する」か「両方しない」かに保つ。
    */
   async writeContent(ref: NoteRef, content: NormalizedLog): Promise<void> {
     if (this.deps.isDisposed()) throw new PluginDisposedError();
     const file = fileOfRef(this.deps.vault, ref);
     await this.deps.vault.modify(file, content);
-    // vault.modify の await 中に unload されると、ここに戻ってきた時点で古いインスタンスの
-    // ままになっている。目印を更新して正常終了すると、呼び出し元はそのまま
-    // 続く frontmatter 更新（processFrontMatter）へ進んでしまうため、ここでも再確認する。
+    // vault.modify の await 中の unload を検知する。正常終了すると呼び出し元が frontmatter 更新へ進んでしまう。
     if (this.deps.isDisposed()) throw new PluginDisposedError();
     this.lastWrittenLog = { path: file.path, content };
   }

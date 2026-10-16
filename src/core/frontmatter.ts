@@ -85,8 +85,8 @@ function applyTotals(
 
 /**
  * 停止したノートの frontmatter を更新する。実績は常に、ステータスは着手中だったときだけ保留にする。
- * ステータスの判定は processFrontMatter のコールバック内（ライブの値）で行う。metadataCache は
- * 書き込み直後の反映に遅延があり、直前の開始・完了操作の値を読み落として誤判定する可能性があるため。
+ * ステータスの判定は processFrontMatter のコールバック内（ライブの値）で行う。
+ * metadataCache は書き込み直後の反映が遅れ、直前の開始・完了操作の値を読み落とす可能性があるため。
  */
 export function applyStopUpdates(
   frontmatter: Frontmatter,
@@ -106,9 +106,9 @@ export function applyStopUpdates(
 }
 
 /**
- * 計測の終了後にノートの frontmatter を更新する。終了後も同じノートの未終了行が残る異常系
- * （docs/spec.md 2.6）では計測中とみなし、ステータスを変えず累計と日別内訳だけを書く。
- * 残っていなければ停止として扱う（applyStopUpdates）。
+ * 計測の終了後にノートの frontmatter を更新する。
+ * 終了後も同じノートの未終了行が残る異常系（docs/spec.md 2.6）では、ステータスを変えず累計と日別内訳だけを書く。
+ * 残っていなければ applyStopUpdates と同じ。
  */
 export function applyCloseUpdates(
   frontmatter: Frontmatter,
@@ -163,7 +163,7 @@ export function applyStartUpdates(
 
 /**
  * 派生値の同期で、ノートの現在の内容（既存プロパティの有無）を読む必要があるか。
- * 累計と日別内訳の両方が確定している場合は、既存値の有無を確認する必要が無い。
+ * 累計と日別内訳の両方が確定している場合は不要。
  */
 export function needsLiveRead(aggregated: NoteTotals, noteKey: string): boolean {
   const hours = hoursOf(aggregated, noteKey);
@@ -173,14 +173,12 @@ export function needsLiveRead(aggregated: NoteTotals, noteKey: string): boolean 
 
 /**
  * 実績プロパティと日別内訳をログの集計値へ同期するための書き込み指示を返す（undo/redo経路用）。
- * ログに記録が無い場合（null）は、既存の値を持っていないノートに新規で生やさない。
- * 既に値を持つノートは、実績は 0 に巻き戻し、日別内訳はプロパティごと削除する
- * （空配列を残さない。daily_minutes に「0」に相当する空き値が無いため）。
+ * ログに記録が無い場合（null）は、既存の値を持たないノートに新規で生やさない。
+ * 既に値を持つノートは、実績は 0 に戻し、日別内訳はプロパティごと削除する（空配列を残さない）。
  * 変更が無ければ null を返す。
  *
  * content は needsLiveRead が true のときだけ必要なノートの現在の内容。
- * 既存値の有無は metadataCache ではなく読み出した内容で判定する（直前の書き込み直後は
- * metadataCache の反映が追いついていない可能性があるため）。
+ * 既存値の有無は、書き込み直後の反映が遅れうる metadataCache ではなく読み出した内容で判定する。
  */
 export function derivedPropertyChangesFor(
   content: string | null,
@@ -246,8 +244,7 @@ export function isReconcileNoop(
 
 /**
  * 再計算で、ライブの frontmatter を期待値へそろえる。何か書き換えたら true を返す。
- * 更新判定は metadataCache ではなくライブの値で行う（移行直後や他端末からの同期の反映直後は
- * キャッシュがファイルの内容と一致しないことがあるため）。
+ * 更新判定は metadataCache ではなくライブの値で行う（他端末からの同期の直後などはキャッシュがファイルの内容と一致しないことがあるため）。
  * daily_minutes は設定でOFFの場合、読み取り・書き込みとも一切行わない。
  */
 export function applyReconcile(

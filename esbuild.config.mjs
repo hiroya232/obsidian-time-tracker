@@ -29,7 +29,6 @@ let deployFailed = false;
 
 function deployToVault() {
   if (!fs.existsSync('vault')) {
-    // vault/ が無いチェックアウト（CI等）では反映をスキップする
     return;
   }
   fs.mkdirSync(vaultPluginDir, { recursive: true });
@@ -43,7 +42,6 @@ function deployToVault() {
     fs.rmSync(path.join(vaultPluginDir, entry), { recursive: true, force: true });
   }
 
-  // dist/ の内容をvault側へコピーする
   for (const entry of distEntries) {
     if (deployExcludes.has(entry)) continue;
     fs.cpSync(path.join(outdir, entry), path.join(vaultPluginDir, entry), {
@@ -54,21 +52,18 @@ function deployToVault() {
   console.log(`[deploy] dist/ -> ${vaultPluginDir}`);
 }
 
-// production・watchのどちらのリビルドでも走らせる。esbuildのonEndフックは
-// 単発ビルド（context.rebuild()）でもwatchの再ビルドでも呼ばれるため、
-// deploy処理を一箇所にまとめられる。
+// onEndフックは単発ビルド（context.rebuild()）でもwatchの再ビルドでも呼ばれるため、反映処理をここに集約できる。
 const deployPlugin = {
   name: 'deploy-to-vault',
   setup(build) {
     build.onEnd((result) => {
-      if (result.errors.length > 0) return; // ビルド失敗時は反映しない
+      if (result.errors.length > 0) return;
       try {
         deployToVault();
       } catch (err) {
-        // watchは反映失敗で落とさない（ログに出すに留め、次のリビルドを待つ）。
-        // productionの単発ビルドは「ビルド成功=vaultへの反映完了」が前提のため、
-        // 反映失敗を握りつぶすと古い/中途半端な成果物のままビルド成功扱いになってしまう。
-        // ここでは投げ直さず記録だけし、prodかどうかは呼び出し側でexit codeに反映する
+        // watchは反映失敗で落とさず、次のリビルドを待つ。
+        // productionでは握りつぶすと中途半端な成果物のままビルド成功扱いになるため、
+        // 投げ直さず記録だけし、exit codeへの反映は呼び出し側で行う。
         console.error('[deploy] failed:', err);
         deployFailed = true;
       }
@@ -111,8 +106,7 @@ const context = await esbuild.context({
 
 if (prod) {
   await context.rebuild();
-  // vaultへの反映に失敗した場合、ビルド自体は成功していても非ゼロで終了する。
-  // 「ビルド成功=vaultへ反映済み」という前提を壊さないため
+  // 「ビルド成功=vaultへ反映済み」を保つため、反映失敗時は非ゼロで終了する。
   process.exit(deployFailed ? 1 : 0);
 } else {
   await context.watch();
