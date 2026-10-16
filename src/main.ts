@@ -21,7 +21,6 @@ export default class TimeTrackerPlugin extends Plugin {
   settings!: TimeTrackerSettings;
   private statusBar!: StatusBar;
   private debounceTimeoutId: number | null = null;
-  /** ログを開いたときのソースモード強制と、ログから離れたタブの表示モード復元。 */
   private readonly viewModeController = new ViewModeController({
     getActiveMarkdownView: () => this.app.workspace.getActiveViewOfType(MarkdownView),
     isDisposed: () => this.runner.isDisposed(),
@@ -35,12 +34,11 @@ export default class TimeTrackerPlugin extends Plugin {
   private history!: History;
   private tracking!: Tracking;
   /**
-   * invalidateLogFileWatch() で1つ進める世代カウンタ。ファイル監視の再計算は
-   * デバウンス待機中・キュー待機中もこの世代を持ち回り、Recalculation.recalculateFromWatcher へ
-   * 「現在の世代と一致するか」の判定として渡し、ログの読み込みの前後で確認させる。
-   * 一致しなければ、待機中にログファイルのパスが変わり、発火時点の this.settings.logFilePath が
-   * もう元の modify イベントとは無関係なファイルを指し得る状態なので、その回の再計算
-   * （ログ本体の書き戻しを含む）を中止する。
+   * invalidateLogFileWatch() で1つ進める世代カウンタ。
+   * ファイル監視の再計算は待機中もこの世代を持ち回り、Recalculation.recalculateFromWatcher が
+   * ログの読み込みの前後で現在の世代との一致を確認する。
+   * 一致しなければ、待機中にログファイルのパスが変わり、this.settings.logFilePath が
+   * 元の modify イベントとは無関係なファイルを指し得るため、その回の再計算（ログの書き戻しを含む）を中止する。
    */
   private settingsGeneration = 0;
 
@@ -166,12 +164,9 @@ export default class TimeTrackerPlugin extends Plugin {
     this.registerInterval(window.setInterval(() => this.statusBar.tick(), 1000));
 
     // vault起動直後はファイルインデックスが未確定で、getAbstractFileByPath が実在する
-    // ログファイルを見つけられず vault.create が「File already exists」で失敗すること
-    // がある（レース）。初期読み込みを直列化キューの先頭で実行することで、
-    // layout ready 前に発火したコマンドもこれの完了を待ってから走るようにする
-    // （enqueue() は常に先に積まれた操作の続きとして実行されるため）。
-    // layout ready を待つ間、または読み込みの await 中に unload された場合は、
-    // disposed フラグを見て以降の処理（状態更新・vault書き込み）を中止する。
+    // ログファイルを見つけられず vault.create が「File already exists」で失敗することがある。
+    // 初期読み込みを直列化キューの先頭で実行し、layout ready 前に発火したコマンドも完了を待たせる。
+    // await 中に unload された場合は disposed フラグで以降の処理を中止する。
     const layoutReady = new Promise<void>((resolve) => {
       this.app.workspace.onLayoutReady(() => resolve());
     });
@@ -182,10 +177,7 @@ export default class TimeTrackerPlugin extends Plugin {
         const { rows } = await this.logStore.read();
         if (this.runner.isDisposed()) return;
         this.statusBar.refresh(entriesOf(rows));
-        // プラグインの有効化・再読み込み時点で対象ログが既にアクティブタブとして開かれている
-        // 場合、そのタブへの file-open は（アクティブなファイルが変わっていないため）以後
-        // 発火しない。layout ready 後に現在のアクティブファイルを直接確認することで、
-        // 開き直すまで記憶済みの Live Preview のままになる抜け穴を塞ぐ（docs/spec.md 基準53）。
+        // 有効化・再読み込み時点でログが既にアクティブな場合、file-open は発火しないため直接確認する（docs/spec.md 基準53）。
         this.viewModeController.initialize(this.app.workspace.getActiveFile()?.path ?? null);
       })
       .catch((error: unknown) => {
@@ -215,7 +207,6 @@ export default class TimeTrackerPlugin extends Plugin {
     this.runUserOperation(() => this.recalculation.recalculateAll());
   }
 
-  /** 予約中のログ監視デバウンスタイマーを破棄する。 */
   private clearDebounce(): void {
     if (this.debounceTimeoutId !== null) {
       window.clearTimeout(this.debounceTimeoutId);
@@ -231,12 +222,10 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   /**
-   * ログファイルのパス設定が変わったときだけ呼ぶ。保留中の自動再計算タイマー・すでにキュー投入済みの
-   * ファイル監視タスクは、変更前のパス（modify イベント発生時点のファイル）を前提にしている。
-   * 発火・実行時点の this.settings.logFilePath は変更後の（無関係な）ファイルを指し得るため、
-   * 世代を進めてそれらを中止させ、タイマーも破棄する（settingsGeneration・recalculateFromWatcher 参照）。
-   * ログファイルのパス以外の設定変更では呼ばない。呼ぶと、変更と無関係なログ編集の
-   * 保留中の自動再計算まで巻き添えで失われてしまう。
+   * ログファイルのパス設定が変わったときだけ呼ぶ。
+   * 保留中の自動再計算タイマーとキュー投入済みのファイル監視タスクは変更前のパスを前提にしているため、
+   * 世代を進めて中止させ、タイマーも破棄する（settingsGeneration 参照）。
+   * それ以外の設定変更で呼ぶと、無関係なログ編集の保留中の自動再計算まで失われる。
    */
   private invalidateLogFileWatch(): void {
     this.settingsGeneration += 1;

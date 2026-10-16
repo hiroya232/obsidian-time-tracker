@@ -1,7 +1,7 @@
 /**
  * app のユースケース（Tracking・History・Recalculation）を、インメモリのポートで組み立てるテスト用の一式。
- * テスト以外から import しない。時刻は setNow・advance で固定・進行させ、計測中セッションの表示への
- * 通知は refreshedEntries に記録する。
+ * テスト以外から import しない。
+ * 時刻は setNow・advance で固定・進行させ、計測中セッションの表示への通知は refreshedEntries に記録する。
  */
 import { aggregateNotesByResolver, dailyMinutesOf, hoursOf } from '../../core/aggregate';
 import { parseDateTime } from '../../core/duration';

@@ -1,14 +1,11 @@
 /**
- * ログを開いた瞬間にソースモードへ強制切替し、ログから離れたら元の表示モードへ戻す処理（2.5）の
- * 判定ロジック。Obsidian API に依存しない部分だけをここへ切り出し、`src/ui/view-mode-controller.ts`
- * 側は状態の読み書きとタイマー配線に専念する。
+ * ログを開いた瞬間にソースモードへ強制切替し、ログから離れたら元の表示モードへ戻す処理（2.5）の判定ロジック。
+ * Obsidian API に依存しない部分だけを切り出し、`src/ui/view-mode-controller.ts` は状態の読み書きとタイマー配線に専念する。
  *
- * `file-open` は Obsidian 自身がそのタブの表示モードを確定させる処理（setState/loadFile）より
- * 早く発火する。そのため file-open のハンドラ内で一度だけ状態を書いても、直後に Obsidian が
- * 記憶していた表示モード（Live Preview 等）を再適用して上書きしてしまう。この上書きを検知して
- * 取り返すために、状態が安定するまで短い間隔で確認し直す設計にしている。「目標状態へ寄せて安定を
- * 確認する」というこのループの形は、ログをソースモードへ寄せる場合（強制）にも、ログから離れた
- * タブを元のモードへ戻す場合（復元）にも同じなので、目標状態をパラメータ化している。
+ * `file-open` は Obsidian がタブの表示モードを確定させる処理（setState/loadFile）より早く発火する。
+ * そのため file-open 内で一度だけ状態を書いても、直後に Obsidian が記憶していた表示モード（Live Preview 等）で上書きする。
+ * この上書きを取り返すために、状態が安定するまで短い間隔で確認し直す。
+ * 「目標状態へ寄せて安定を確認する」ループは強制・復元で共通なので、目標状態をパラメータ化している。
  */
 
 /** ソースモード（Live Preview ではない生のソース）を表す表示状態。 */
@@ -32,9 +29,9 @@ export function viewModeOf(state: Record<string, unknown> | null | undefined): V
 }
 
 /**
- * 控えておいた表示モードがソースモードかどうかを判定する。ログを開いたまま離脱前の値を控えた
- * 場合、その値自体がソースモードだと復元してもソースモードに戻ってしまうため、その場合は
- * 呼び出し側で Live Preview へフォールバックする。
+ * 控えておいた表示モードがソースモードかどうかを判定する。
+ * ログを開いたまま離脱前の値を控えた場合、その値自体がソースモードで、復元してもタブがソースモードのままになる。
+ * その場合は呼び出し側で Live Preview へフォールバックする。
  */
 export function isSourceMode(mode: ViewMode): boolean {
   return mode.mode === SOURCE_MODE.mode && mode.source === SOURCE_MODE.source;
@@ -88,13 +85,12 @@ export const INITIAL_VIEW_MODE_PROGRESS: SourceModeProgress = { attempts: 0, sta
 /**
  * 1回ぶんの観測結果から次の動作を決める。
  *
- * - 初回（`progress.attempts === 0`）は観測結果を信用せず必ず適用する。file-open の時点では
- *   Obsidian側が表示モードをまだ確定させておらず、「すでに目標状態だから何もしない」という
- *   読みが当てにならないため（この読みを信じて早期returnすると、強制すべきモードが適用されないまま終わる）
- * - 目標状態でなければ適用し直す（Obsidian自身の上書きを取り返す）
- * - 目標状態を stableTicks 回連続で観測できたら確定として打ち切る。それ以降は押し戻さない
- *   （「開いた瞬間の1回だけ・非遡及」という既存の設計意図を守るため）
- * - maxAttempts に達したら諦める（無限ループ防止）
+ * - 初回（`progress.attempts === 0`）は観測結果を信用せず必ず適用する。
+ *   file-open の時点では Obsidian が表示モードをまだ確定させておらず、「すでに目標状態」という読みが当てにならないため。
+ * - 目標状態でなければ適用し直す（Obsidian の上書きを取り返す）。
+ * - 目標状態を stableTicks 回連続で観測できたら確定として打ち切る。
+ *   それ以降は押し戻さない（開いた瞬間の1回だけ・非遡及という設計意図）。
+ * - maxAttempts に達したら諦める。
  */
 export function nextViewModeStep(
   progress: SourceModeProgress,

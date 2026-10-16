@@ -14,8 +14,7 @@ export interface RecalculateSummary {
 
 /**
  * RecalculateSummary から通知メッセージへ付記する接尾部分を組み立てる。件数が0の項目は省く。
- * `累計を再計算` コマンドの通知と `ログを新しい順に並べ替える` コマンドの通知（docs/spec.md
- * 2.6・4 基準60）の両方から、同じ語彙で呼ぶ。
+ * `累計を再計算` と `ログを新しい順に並べ替える` の通知（docs/spec.md 2.6・4 基準60）で同じ語彙を使う。
  */
 export function recalculateSummaryDetail(summary: RecalculateSummary): string {
   const unresolved =
@@ -76,9 +75,9 @@ export function actualHoursUpdateFor(current: unknown, expected: number | null):
 export interface FrontmatterListPropertyValue {
   present: boolean;
   /**
-   * ベストエフォートで解釈した要素の配列。プロパティが無い場合や、ブロックシーケンス
-   * （`key:` の次行以降に続くインデントされた `- ` 行）として解釈できない形式
-   * （スカラー値・フロー形式 `[a, b]`・壊れた行など）は空配列を返す。
+   * ベストエフォートで解釈した要素の配列。
+   * プロパティが無い場合や、ブロックシーケンス（`key:` の次行以降のインデントされた `- ` 行）として
+   * 解釈できない形式（スカラー値・フロー形式 `[a, b]`・壊れた行など）は空配列。
    */
   value: string[];
 }
@@ -95,11 +94,10 @@ function stripQuotes(value: string): string {
 
 /**
  * frontmatter全体をYAMLとして解釈せず、単純なブロックシーケンス形式のリストプロパティだけを読む。
- * `daily_minutes` の再計算前no-op判定に使い、値が変わらないノートをprocessFrontMatterで
- * 再保存しない。解釈できない形式（手修正で壊れた場合を含む）は「present: true, value: []」を
- * 返し、呼び出し側の更新判定では既存値との不一致（＝上書き）として扱われる。この関数の誤判定は
- * 最悪1回余分に書き込むだけで、実際に書き込む値そのものは常に processFrontMatter 内の
- * ログ由来のデータで決まるため、値を壊すことはない。
+ * `daily_minutes` の再計算前no-op判定に使い、値が変わらないノートをprocessFrontMatterで再保存しない。
+ * 解釈できない形式（手修正で壊れた場合を含む）は「present: true, value: []」を返し、
+ * 呼び出し側では既存値との不一致（＝上書き）として扱われる。
+ * 誤判定の影響は余分な書き込みが1回増えるだけで、書き込む値は常にログ由来のデータで決まる。
  */
 export function frontmatterListPropertyValueFor(
   content: string,
@@ -144,9 +142,8 @@ function isSameStringList(current: unknown, expected: string[]): boolean {
 
 /**
  * ログから再計算した daily_minutes と frontmatter の値を比較し、書き込むべき更新を返す。
- * actualHoursUpdateFor と同じ契約だが、リスト型には「0」に相当する空の在り方が無いため、
- * ログに記録が無いノートでは値を0（相当）に戻すのではなく、プロパティ自体を削除する
- * （空配列を残さない）。
+ * actualHoursUpdateFor と同じ契約だが、リスト型には「0」に相当する値が無いため、
+ * ログに記録が無いノートではプロパティ自体を削除する（空配列を残さない）。
  *
  * expected が null の場合は、そのノートがログに存在しないことを表す。
  * 既存プロパティだけを削除し、プロパティが無いノートには新規作成しない。

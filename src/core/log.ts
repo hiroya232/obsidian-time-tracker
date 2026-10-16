@@ -15,9 +15,9 @@ type EntryRow = Extract<LogRow, { type: 'entry' }>;
 declare const normalizedLogBrand: unique symbol;
 
 /**
- * 正規形（parse → serialize を通した状態）のログ全文。書式のゆらぎを吸収済みのため、
- * この型どうしなら単純な文字列比較で内容の一致を判定できる。
- * 生の文字列から作れるのは normalizeLog だけなので、正規化の回数が型で追える。
+ * 正規形（parse → serialize を通した状態）のログ全文。
+ * 書式のゆらぎを吸収済みのため、この型どうしなら文字列比較で内容の一致を判定できる。
+ * 生の文字列から作れるのは normalizeLog だけ。
  */
 export type NormalizedLog = string & { readonly [normalizedLogBrand]: true };
 
@@ -49,14 +49,13 @@ function isSeparatorRow(cells: string[]): boolean {
 
 /**
  * 1データ行を解析する。壊れている場合は null を返す（呼び出し側で生の行として保持する）。
- * 現行形式（5列）・旧形式（終了理由列がない4列）のどちらでもない列数、および終了理由列に
- * 空文字・`自動切替` 以外の値が入っている行は、余分な内容が書き戻し時に消えないよう null を返す。
+ * 5列・4列（終了理由列なし）以外の列数、および終了理由列に空文字・`自動切替` 以外の値がある行は、
+ * 余分な内容が書き戻し時に消えないよう null を返す。
  */
 function parseEntryCells(cells: string[]): TimeLogEntry | null {
   if (cells.length !== 4 && cells.length !== 5) return null;
 
-  // 日時のパースは1行あたりのコストがそのまま全体のコストになるため、開始・終了とも1回だけ解析し、
-  // 妥当性の判定と分の算出の両方にその結果を使う。
+  // 日時のパースは行数に比例して効くため、開始・終了とも1回だけ解析して妥当性判定と分の算出に使い回す。
   const [startRaw, endRaw, , noteRaw, endReasonRaw] = cells;
   const startMs = parseDateTimeMs(startRaw);
   if (startMs === null) return null;
@@ -156,9 +155,9 @@ export function serializeTimeLog(entries: TimeLogEntry[]): NormalizedLog {
 
 /**
  * 再計算時にログを正規形へ書き戻すべきか判定する。書き戻すなら正規形を、不要なら null を返す。
- * エントリ行が1件も無いファイルは対象外にする。設定タブのログファイルパス入力は1文字ごとに
- * refreshFromLogFile を呼ぶため、入力途中のパスがたまたま既存ノートと一致すると、そのノートの
- * 中身が丸ごとヘッダー付きの1行ずつの raw 行として書き換えられてしまう事故を防ぐ。
+ * エントリ行が1件も無いファイルは対象外にする。
+ * 設定タブのログファイルパス入力は1文字ごとに refreshFromLogFile を呼ぶため、
+ * 入力途中のパスが既存ノートと一致すると、そのノートが raw 行だらけのログに書き換えられてしまう。
  */
 export function logRewriteFor(content: string, rows: LogRow[]): NormalizedLog | null {
   if (!hasEntryRow(rows)) return null;
@@ -167,10 +166,9 @@ export function logRewriteFor(content: string, rows: LogRow[]): NormalizedLog | 
 }
 
 /**
- * エントリ行だけを開始時刻の降順（新しい順）に並べ替える。壊れた行は位置そのものが原文の情報
- * なので、元のインデックスへ固定したままエントリ行のスロットだけを詰め直す。
- * 開始時刻が同じ行は元の相対順を保つ（`Array.prototype.sort` は安定ソート）。並べ替え後の内容が
- * 既に降順であれば出力は入力と一致し、再実行しても結果が変わらない（べき等）。
+ * エントリ行だけを開始時刻の降順（新しい順）に並べ替える。
+ * 壊れた行は位置そのものが原文の情報なので、元のインデックスへ固定したままエントリ行のスロットだけを詰め直す。
+ * 開始時刻が同じ行は元の相対順を保つ（`Array.prototype.sort` は安定ソート）。
  */
 export function sortEntriesDescending(rows: LogRow[]): LogRow[] {
   const sorted = rows
@@ -190,9 +188,8 @@ export function startRow(rows: LogRow[], start: string, noteLink: string): LogRo
 /**
  * 未終了のエントリのうち開始時刻が最も新しいものの位置を返す。無ければ -1。
  * 配列上の位置ではなく開始時刻の大小で判定する（docs/spec.md 1.1・4 基準58〜59）。
- * 降順に並んだログでは配列の先頭と一致するが、並べ替え未実施の昇順ログや手修正で順序が崩れた
- * ログでも正しく動く。開始時刻が同じ場合は配列上でより上にある要素（＝より先に見つかった要素）を
- * 新しいものとして扱う（docs/spec.md 1.1）。
+ * 並べ替え未実施の昇順ログや手修正で順序が崩れたログでも正しく動く。
+ * 開始時刻が同じ場合は配列上でより上にある要素を新しいものとして扱う（docs/spec.md 1.1）。
  * `entryOf` はエントリを持たない要素（壊れた行など）に対して null を返す。
  */
 function findNewestOpenIndex<T>(items: T[], entryOf: (item: T) => TimeLogEntry | null): number {
@@ -263,7 +260,6 @@ export function closeNewestOpenRow(rows: LogRow[], end: string, autoSwitched: bo
   return closeOpenRowAt(rows, index, end, autoSwitched);
 }
 
-/** 未終了エントリのうち開始時刻が最も新しいものの位置を返す。無ければ -1。 */
 export function findNewestOpenEntryIndex(entries: TimeLogEntry[]): number {
   return findNewestOpenIndex(entries, (entry) => entry);
 }
@@ -291,8 +287,8 @@ export function findOpenRowIndexWhere(
 }
 
 /**
- * エントリ行のインデックスを開始時刻の降順（新しい順）に並べたリストを返す。開始時刻が同じ行は
- * 配列上でより上にある行（＝より小さいインデックス）を新しいものとして扱う（docs/spec.md 1.1）。
+ * エントリ行のインデックスを開始時刻の降順（新しい順）に並べたリストを返す。
+ * 開始時刻が同じ行は配列上でより上にある行を新しいものとして扱う（docs/spec.md 1.1）。
  */
 function entryIndicesByNewest(rows: LogRow[]): number[] {
   const indices: number[] = [];
@@ -308,8 +304,8 @@ function entryIndicesByNewest(rows: LogRow[]): number[] {
 }
 
 /**
- * 直前の操作を取り消す。壊れた行はそのまま残し、開始時刻が最も新しいエントリ行の状態で遷移を
- * 決める（配列上の位置ではなく開始時刻の大小で判定する。docs/spec.md 1.1・4 基準58〜59）。
+ * 直前の操作を取り消す。壊れた行はそのまま残し、開始時刻が最も新しいエントリ行の状態で遷移を決める。
+ * 判定は配列上の位置ではなく開始時刻の大小による（docs/spec.md 1.1・4 基準58〜59）。
  */
 export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
   const byNewest = entryIndicesByNewest(rows);

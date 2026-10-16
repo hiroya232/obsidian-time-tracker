@@ -56,11 +56,11 @@ export class Recalculation {
 
   /**
    * rewriteLog は、呼び出し元が「現在の設定に確定したログファイル」を扱っている場合だけ true にする
-   * （自動再計算・「累計を再計算」コマンド）。設定タブのログファイルパス入力は1文字ごとに
-   * refreshFromLogFile → recalculateAll を呼ぶため、確定前の入力途中でも既存ノートを解決してしまう。
-   * エントリ行が1件も無いファイルを除外するガード（logRewriteFor）だけでは、たまたま解決先が
-   * テーブル行を含む既存ノートだった場合の巻き添え書き換えを防げない。rewriteLog を既定 false にし、
-   * 未確定の入力からは呼ばれない経路にだけ明示的に true を渡すことで、この巻き添えを構造的に防ぐ。
+   * （自動再計算・「累計を再計算」コマンド）。
+   * 設定タブのログファイルパス入力は1文字ごとに recalculateAll を呼ぶため、確定前の入力途中でも既存ノートを解決してしまう。
+   * エントリ行が1件も無いファイルを除外するガード（logRewriteFor）だけでは、
+   * 解決先がたまたまテーブル行を含む既存ノートだった場合の巻き添え書き換えを防げない。
+   * そのため既定を false にし、確定済みの経路にだけ true を渡す。
    */
   async recalculateAll(options: RecalculateOptions = {}): Promise<RecalculateSummary> {
     const { logStore, taskNotes, resolvers, notifier } = this.deps;
@@ -68,19 +68,17 @@ export class Recalculation {
     const { ref: logFile, content, rows } = preloaded ?? (await logStore.read());
     // 明細ログが唯一の正本なので、派生値である frontmatter より先にログ本体を正規形へそろえる
     // （手修正で分列だけ古くなっている場合など）。差分が無ければ書き込みは走らない。
-    // rows は開始・終了から分をすでに再計算済み（parseEntryCells）のため、書き戻しに失敗しても
-    // 以降の集計・frontmatter反映は正しい値のまま続行できる。再計算をノート単位で失敗分離する
-    // 方針に合わせ、書き戻し失敗で全体を止めない。
+    // rows は分を再計算済み（parseEntryCells）なので、書き戻しに失敗しても以降の処理は正しい値で続行できる。
+    // 再計算はノート単位で失敗分離する方針に合わせ、書き戻し失敗で全体を止めない。
     const rewrite = rewriteLog ? logRewriteFor(content, rows) : null;
     let logRewriteFailed = false;
     if (rewrite !== null) {
       try {
         await logStore.writeContent(logFile, rewrite);
       } catch (error) {
-        // 通常の書き戻し失敗は握りつぶして以降のfrontmatter再計算へ進む（上記の方針）。
-        // ただし PluginDisposedError はここで吸収せず再throwする。個々のfrontmatter書き込みが
-        // 本当に安全かをこの経路ごとに判断するのではなく、「disposed 後はこれ以上vaultへ書き込ま
-        // ない」という単純な方針を一貫させ、判断ミスによる事故を避けるため。
+        // 書き戻し失敗は握りつぶして以降のfrontmatter再計算へ進む（上記の方針）。
+        // PluginDisposedError だけは再throwする。
+        // 経路ごとに安全性を判断せず、「disposed 後は vault へ書き込まない」方針を一貫させるため。
         if (error instanceof PluginDisposedError) throw error;
         logRewriteFailed = true;
         console.error('Time tracker: failed to rewrite the log to its normalized form', error);
@@ -118,9 +116,8 @@ export class Recalculation {
 
     // ログから行が消えたノート（手修正で削除された等）は 実績 を 0 に巻き戻し、日別内訳は削除する。
     // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体を確認する。
-    // この走査は意図的に vault 全体であり targetFolder とは独立（対象フォルダ外に紛れたノートの実績も巻き戻せるようにするため）。
-    // 未解決リンクがあると、ログに存在するノートを「ログにない」と誤認する可能性があるため、
-    // その回は安全側に倒して全体リセットを行わない。
+    // この走査は targetFolder と独立して vault 全体を対象にする（対象フォルダ外に紛れたノートの実績も巻き戻すため）。
+    // 未解決リンクがあるとログに存在するノートを「ログにない」と誤認し得るため、その回は全体リセットを行わない。
     if (unresolvedCount === 0) {
       for (const file of taskNotes.listMarkdown()) {
         if (currentNotePaths.has(file.path)) continue;
@@ -155,17 +152,14 @@ export class Recalculation {
   }
 
   /**
-   * エントリ行を開始時刻の降順へ並べ替える（spec 2.6）。並べ替え自体は集計に影響しない（合計は
-   * 順序に依存しない）が、書き込み後は必ず recalculateAll を通す。デバウンス待機中の手修正
-   * （例: 別行の終了時刻の書き換え）がこの書き込みの modify イベントに巻き込まれて
-   * デバウンスが1本化されると、後続の自動再計算は自己書き込みの目印と内容が一致して
-   * 自分の書き込みとみなされスキップされてしまい、その手修正の反映が取りこぼされるため
-   * （spec 2.2 の自動再計算とは別に、ここで先取りして反映しておく）。
-   * logStore.writeContent を直接使い、未終了行の重複通知を伴う write を経由しないのは、続く
-   * recalculateAll が warnIfMultipleOpenEntries と refreshActiveSession を行うため、二重に
-   * 呼ばないようにするため（`累計を再計算` コマンド・redo のフォールバック経路と同じ形）。
-   * ログ全文が変わり操作前後ログとの照合が成立しなくなるため、操作スタック・Redo履歴は
-   * 消去する（このコマンド自体は「直前の操作を取り消す」では戻せない）。
+   * エントリ行を開始時刻の降順へ並べ替える（spec 2.6）。
+   * 並べ替えは集計に影響しないが、書き込み後は必ず recalculateAll を通す。
+   * デバウンス待機中の手修正（例: 別行の終了時刻の書き換え）がこの書き込みの modify イベントに巻き込まれてデバウンスが1本化されると、
+   * 後続の自動再計算は自己書き込みとみなされスキップされ、その手修正の反映が取りこぼされるため。
+   * logStore.writeContent を直接使うのは、続く recalculateAll が
+   * warnIfMultipleOpenEntries と refreshActiveSession を行うので二重に呼ばないため。
+   * ログ全文が変わり操作前後ログとの照合が成立しなくなるため、操作スタック・Redo履歴は消去する
+   * （このコマンド自体は「直前の操作を取り消す」では戻せない）。
    */
   async sortLogDescending(): Promise<void> {
     const { logStore, notifier } = this.deps;
@@ -196,15 +190,14 @@ export class Recalculation {
   }
 
   /**
-   * ファイル監視からの再計算。`vault.modify` は自分の書き込みでも modify イベントを発火させるため、
-   * 素通しにすると全コマンドがフル再計算（全行のパース・リンク解決・ボルト全走査）を1回ずつ余分に招く。
+   * ファイル監視からの再計算。
+   * `vault.modify` は自分の書き込みでも modify イベントを発火させるため、素通しにすると全コマンドがフル再計算を1回ずつ余分に招く。
    * 自分が書いた内容そのものならコマンド側で frontmatter を更新済みなので何もしない。
    * 1文字でも違えば再計算するので、手修正や他端末からの同期は取りこぼさない。
    *
-   * isCurrent は、この再計算のきっかけとなった modify イベントがまだ有効か（呼び出し元が持つ
-   * 設定の世代と一致するか）を返す。デバウンス待機中・キュー待機中に設定（特にログファイルのパス）が
-   * 変わると、実行時点のログファイルのパスは元のイベントとは無関係なファイルを指し得るため、
-   * logStore.read の前後（await をまたいだ直後）で確認し、無効なら安全側でこの回を中止する。
+   * isCurrent は、この再計算のきっかけとなった modify イベントがまだ有効か（呼び出し元が持つ設定の世代と一致するか）を返す。
+   * デバウンス待機中・キュー待機中にログファイルのパスなどの設定が変わると、実行時点のログファイルは元のイベントと無関係になり得る。
+   * そのため logStore.read の前後で確認し、無効ならこの回を中止する。
    */
   async recalculateFromWatcher(isCurrent: () => boolean): Promise<void> {
     if (!isCurrent()) return;
@@ -218,10 +211,10 @@ export class Recalculation {
   }
 
   /**
-   * 再計算時の actual_workload・daily_minutes 同期。更新判定は metadataCache ではなく
-   * 読み出した内容と processFrontMatter のコールバック内のライブの値で行う（判定は
-   * core/frontmatter.ts の isReconcileNoop・applyReconcile）。移行直後や他端末からの同期の
-   * 反映直後はキャッシュがファイルの内容と一致しないことがあるため、キャッシュを根拠に更新を省略しない。
+   * 再計算時の actual_workload・daily_minutes 同期。
+   * 更新判定は metadataCache ではなく、読み出した内容と processFrontMatter のコールバック内のライブの値で行う
+   * （core/frontmatter.ts の isReconcileNoop・applyReconcile）。
+   * 他端末からの同期の反映直後などはキャッシュがファイルの内容と一致しないことがあるため。
    * 2プロパティとも変更が無ければ processFrontMatter 自体を呼ばず、変更があれば
    * 1回の processFrontMatter で両方を書く（ノートを2回書かない）。
    */
@@ -231,9 +224,7 @@ export class Recalculation {
     expectedDaily: string[] | null,
   ): Promise<ActualHoursReconcileResult> {
     const { taskNotes, isDisposed, getSettings } = this.deps;
-    // recalculateAll はこの関数をノート単位でループ呼び出しする（vault全体走査を含み得るため
-    // 長時間かかることがある）。ループの合間に unload されても次のノートで検知できるよう、
-    // 呼び出しのたびに確認する。
+    // ループ呼び出しは長時間かかり得るため、合間の unload を次のノートで検知できるよう呼び出しのたびに確認する。
     if (isDisposed()) throw new PluginDisposedError();
     try {
       const content = await taskNotes.readContent(file);
@@ -241,9 +232,8 @@ export class Recalculation {
         return 'unchanged';
       }
 
-      // vault.read の await をまたいだ後に unload された場合をここで検知する。冒頭のチェック
-      // だけでは、read中に disposed になったケースを見逃し、古いインスタンスのまま
-      // processFrontMatter が実行されてしまう（VaultLogStore.writeContent の await 後チェックと同じ理由）。
+      // read 中に disposed になったケースは冒頭のチェックでは見逃すため、await 後にも確認する
+      // （VaultLogStore.writeContent の await 後チェックと同じ理由）。
       if (isDisposed()) throw new PluginDisposedError();
 
       let result: ActualHoursReconcileResult = 'unchanged';
@@ -254,8 +244,7 @@ export class Recalculation {
       });
       return result;
     } catch (error) {
-      // disposed 後は一律で書き込みを止める方針（recalculateAll の rewrite 部分と同じ）
-      // に合わせ、PluginDisposedError だけは「失敗」として握りつぶさず再送出する。
+      // disposed 後は書き込みを止める方針（recalculateAll の rewrite 部分と同じ）に合わせ、再送出する。
       if (error instanceof PluginDisposedError) throw error;
       console.error(`Time tracker: failed to reconcile ${file.path}`, error);
       return 'failed';
