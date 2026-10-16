@@ -4,7 +4,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: 0f229ffffb661f923fce3799b93e71955aaabcb7
+  resolved_commit: 6ad21adf654b3f66651136be3e5f84f22e5b34f0
   version: 1.1.1
   virtual_path: plugins/core
   is_virtual: true
@@ -74,7 +74,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: 0f229ffffb661f923fce3799b93e71955aaabcb7
+  resolved_commit: 6ad21adf654b3f66651136be3e5f84f22e5b34f0
   version: 6.0.2
   virtual_path: plugins/dev
   is_virtual: true
@@ -159,7 +159,7 @@ dependencies:
   deployed_file_hashes:
     .agents/skills/auto-handle-pr-review/SKILL.md: sha256:ec6fcf0981d08486fbb3416386015a92c99418f234be7fd546b675bcb0ae2e18
     .agents/skills/auto-handle-pr-review/scripts/watch-pr.sh: sha256:0510e623ee56e074bc72c3e588bdf10f740c7e37611aa6cdfcc29e50fa2a5854
-    .agents/skills/autopilot/SKILL.md: sha256:4c44e49c2ab8b2fe505aa7100caf863d49ca807f7242fe2c1cacea1e282d893e
+    .agents/skills/autopilot/SKILL.md: sha256:4bc32de7e3790b4660cb78af571bd4db577e8734ccf4d65e1a82c4bce6f594f6
     .agents/skills/commit/SKILL.md: sha256:e14cee981b6c226d6ac07ebf671acdbb01a20e4983083cbc1e5b0911b30957c7
     .agents/skills/create-pr/SKILL.md: sha256:b40c2df8a79c095a5121c39b1eb3bb9ae4c05fd41e3a6094eb3169a89ef02717
     .agents/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
@@ -179,7 +179,7 @@ dependencies:
     .claude/agents/refactorer.md: sha256:5860e53b98dcdb78d9622cab9b7e57e50a4974b7ac3dfa7ae08b97dbda752965
     .claude/agents/security-reviewer.md: sha256:88fced88722b786ce56da6b5001c6d99fc67587bc403b5c64ed6f24147c2505e
     .claude/agents/tester.md: sha256:fb2cb8f981301c905f9571f378f8afba5c082fb57fbc85754504b736b17db8f6
-    .claude/hooks/dev/.apm/hooks/scripts/autopilot-gate.sh: sha256:8801a637db63955bcccb55539e518558755e14124681fbf907ce858b9d8c9f57
+    .claude/hooks/dev/.apm/hooks/scripts/autopilot-gate.sh: sha256:eede48c4476a0a62c2aff677b5eb641477015127e814eaf851dda2af8b385aa4
     .claude/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:ba86f158605d8afb96f8b8fc32d7b9b28c83e0aa16e2b3986823d594d9f2e704
     .claude/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
@@ -187,7 +187,7 @@ dependencies:
     .claude/rules/toolchain.md: sha256:0c7095f644e7432a15401e09e1306add33fbfe654cdb5e7481cc880ef87f5b4a
     .claude/skills/auto-handle-pr-review/SKILL.md: sha256:ec6fcf0981d08486fbb3416386015a92c99418f234be7fd546b675bcb0ae2e18
     .claude/skills/auto-handle-pr-review/scripts/watch-pr.sh: sha256:0510e623ee56e074bc72c3e588bdf10f740c7e37611aa6cdfcc29e50fa2a5854
-    .claude/skills/autopilot/SKILL.md: sha256:4c44e49c2ab8b2fe505aa7100caf863d49ca807f7242fe2c1cacea1e282d893e
+    .claude/skills/autopilot/SKILL.md: sha256:4bc32de7e3790b4660cb78af571bd4db577e8734ccf4d65e1a82c4bce6f594f6
     .claude/skills/commit/SKILL.md: sha256:e14cee981b6c226d6ac07ebf671acdbb01a20e4983083cbc1e5b0911b30957c7
     .claude/skills/create-pr/SKILL.md: sha256:b40c2df8a79c095a5121c39b1eb3bb9ae4c05fd41e3a6094eb3169a89ef02717
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
@@ -207,11 +207,11 @@ dependencies:
     .codex/agents/refactorer.toml: sha256:45795603c269f3c5c105675e4b49514516780665a0ce6fb33cdc8e726bf0ca5e
     .codex/agents/security-reviewer.toml: sha256:1fb611b5b8307c0961845afd9a2e4423589ad4f91a132722fb1f9de2e4e15b8c
     .codex/agents/tester.toml: sha256:a41d94b851a7b71a25f3661f668c766af7a072c2e62045e0355badeb8cdc7732
-    .codex/hooks/dev/.apm/hooks/scripts/autopilot-gate.sh: sha256:8801a637db63955bcccb55539e518558755e14124681fbf907ce858b9d8c9f57
+    .codex/hooks/dev/.apm/hooks/scripts/autopilot-gate.sh: sha256:eede48c4476a0a62c2aff677b5eb641477015127e814eaf851dda2af8b385aa4
     .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:ba86f158605d8afb96f8b8fc32d7b9b28c83e0aa16e2b3986823d594d9f2e704
     .codex/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .codex/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:bd3da995d257f1a3fd1a2be3e1d248dd5551769123e57c5302ce8808976dd6bd
-  content_hash: sha256:0c62328855e9c7c4567b683f5f178596c192f604750c69afa6e1139c843d6872
+  content_hash: sha256:c8feb8f3b953e1ffcc0b5789b3e66ac20dd08eb36af684e88ba19864d9c756f3
   declared_license: UNLICENSED
 deployments:
 - kind: project-relative
@@ -366,7 +366,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:8801a637db63955bcccb55539e518558755e14124681fbf907ce858b9d8c9f57
+  content_hash: sha256:eede48c4476a0a62c2aff677b5eb641477015127e814eaf851dda2af8b385aa4
 - kind: project-relative
   target: claude
   value: .claude/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
@@ -465,7 +465,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:4c44e49c2ab8b2fe505aa7100caf863d49ca807f7242fe2c1cacea1e282d893e
+  content_hash: sha256:4bc32de7e3790b4660cb78af571bd4db577e8734ccf4d65e1a82c4bce6f594f6
 - kind: project-relative
   target: claude
   value: .claude/skills/collect-doc-links
@@ -762,7 +762,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:4c44e49c2ab8b2fe505aa7100caf863d49ca807f7242fe2c1cacea1e282d893e
+  content_hash: sha256:4bc32de7e3790b4660cb78af571bd4db577e8734ccf4d65e1a82c4bce6f594f6
 - kind: project-relative
   target: codex
   value: .agents/skills/collect-doc-links
@@ -1167,7 +1167,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:8801a637db63955bcccb55539e518558755e14124681fbf907ce858b9d8c9f57
+  content_hash: sha256:eede48c4476a0a62c2aff677b5eb641477015127e814eaf851dda2af8b385aa4
 - kind: project-relative
   target: codex
   value: .codex/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
