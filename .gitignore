@@ -22,15 +22,14 @@ dist/
 # worktree（.wt/<name>/vault/）は下記 .wt/ の無視設定で別途カバーされる）
 vault/
 
-# obsidian-time-tracker 旧パス（vault/への改称前）。移行手順（AGENTS.md）を未実施の
-# 既存チェックアウトで vaults/dev/ が git status に浮上し time-log.md 等を誤コミットしないよう、
-# 改称後も無視対象として残す
+# obsidian-time-tracker 旧パス（vault/ の旧名）。既存チェックアウトに残る vaults/dev/ が
+# git status に浮上し time-log.md 等を誤コミットしないよう、無視対象として残す
 vaults/
 
-# obsidian-time-tracker 本番vault検証前のバックアップ（AGENTS.md の動作確認手順、Git追跡対象外）
+# obsidian-time-tracker 本番vault検証前のバックアップ（Git追跡対象外）
 .backups/
 
-# obsidian-time-tracker worktree（AGENTS.md の worktree 運用規約、Git追跡対象外）
+# obsidian-time-tracker worktree（Git追跡対象外）
 .wt/
 
 # codd-dev の再生成可能キャッシュ（設定の正本は codd/codd.yaml）

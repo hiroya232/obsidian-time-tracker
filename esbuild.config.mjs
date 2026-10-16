@@ -18,7 +18,7 @@ const outdir = 'dist';
 fs.mkdirSync(outdir, { recursive: true });
 fs.copyFileSync('manifest.json', `${outdir}/manifest.json`);
 
-// dist/ → 検証用vaultへの反映（旧symlink運用の代替。AGENTS.md・docs/tech-stack.md 6.2 参照）。
+// dist/ → 検証用vaultへの反映（docs/tech-stack.md 6.2 参照）。
 // vault/ はチェックアウトごとの実ディレクトリ（Git管理外）で、CI・cleanなチェックアウトには存在しない。
 const { id: pluginId } = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 const vaultPluginDir = path.join('vault', '.obsidian', 'plugins', pluginId);
@@ -66,7 +66,7 @@ const deployPlugin = {
         deployToVault();
       } catch (err) {
         // watchは反映失敗で落とさない（ログに出すに留め、次のリビルドを待つ）。
-        // productionの単発ビルドは「ビルド成功=vaultへの反映完了」が前提（AGENTS.md）のため、
+        // productionの単発ビルドは「ビルド成功=vaultへの反映完了」が前提のため、
         // 反映失敗を握りつぶすと古い/中途半端な成果物のままビルド成功扱いになってしまう。
         // ここでは投げ直さず記録だけし、prodかどうかは呼び出し側でexit codeに反映する
         console.error('[deploy] failed:', err);
@@ -112,7 +112,7 @@ const context = await esbuild.context({
 if (prod) {
   await context.rebuild();
   // vaultへの反映に失敗した場合、ビルド自体は成功していても非ゼロで終了する。
-  // 「ビルド成功=vaultへ反映済み」（AGENTS.md）という前提を壊さないため
+  // 「ビルド成功=vaultへ反映済み」という前提を壊さないため
   process.exit(deployFailed ? 1 : 0);
 } else {
   await context.watch();

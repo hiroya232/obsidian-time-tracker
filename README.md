@@ -18,8 +18,9 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 | --- | --- |
 | [docs/requirements.md](docs/requirements.md) | 要件定義 — 背景・スコープ・機能要求・制約 |
 | [docs/spec.md](docs/spec.md) | 仕様 — データモデル・機能仕様・受け入れ基準 |
+| [docs/architecture.md](docs/architecture.md) | アーキテクチャ — 層構成・依存ルール・実装上の不変条件 |
 | [docs/tech-stack.md](docs/tech-stack.md) | 技術選定 — 採用技術と選定理由 |
-| [AGENTS.md](AGENTS.md) | 開発ガイド — 実装上の不変条件・vault 運用 |
+| [AGENTS.md](AGENTS.md) | 開発方針 — 記述規約・段階的実装・YAGNI |
 | [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
 ## AI駆動開発環境
