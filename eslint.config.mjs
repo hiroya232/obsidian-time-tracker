@@ -31,9 +31,7 @@ const forbidMain = {
 export default defineConfig([
   {
     // vault/ は検証用vaultの実ディレクトリ（Git追跡対象外）
-    // .devcontainer/semgrep/tests/ は semgrep ルール検証用フィクスチャで、
-    // eval・require 等の危険パターンを意図的に含むため対象外にする
-    ignores: ['dist/**', 'node_modules/**', 'apm_modules/**', 'vault/**', '.devcontainer/semgrep/tests/**'],
+    ignores: ['dist/**', 'node_modules/**', 'apm_modules/**', 'vault/**'],
   },
   ...obsidianmd.configs.recommended,
   {

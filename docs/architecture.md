@@ -59,6 +59,7 @@ src/
     testing/
       in-memory-ports.ts       ポートのインメモリ実装
       harness.ts               ユースケース一式をインメモリのポートで組み立てる
+      fixtures.ts              app のテストが共有するログ文字列と検証ヘルパー
     *.test.ts
   adapters/
     note-ref.ts                TFile と NoteRef の変換
@@ -100,6 +101,7 @@ src/
 
 `src/app/testing/` は、ポートをメモリ上で実装したテスト専用のコードを置く（`in-memory-ports.ts`）。  
 `harness.ts` は、そのポートで `Tracking`・`History`・`Recalculation` を組み立て、時刻の固定と、計測中セッションの表示への通知の記録を提供する。  
+`fixtures.ts` は、`app` の複数のテストが共有するログ文字列と、`harness.ts` の状態を検証するヘルパーを置く。  
 `app` のテストだけが import する。  
 `main.ts` から辿れないため、本番のバンドルには含まれない。  
 業務判定は持たず、ログの解釈と書式は core の関数をそのまま使う。  
@@ -110,7 +112,7 @@ src/
 `obsidian` は `adapters/`・`ui/`・`main.ts` だけが import する。  
 core と app は `obsidian` に依存しないため、Vitest は `obsidian` のモックなしで実行できる。  
 
-`main.ts` は core・app・adapters・ui のいずれからも import しない。  
+`main.ts` は core・app・adapters・ui のいずれからも import されない。  
 ESLint で強制する。  
 `ui/` が本体の操作を必要とする場合は、`ui/` 側に interface を定義し、`main.ts` のクラスがそれを満たす（例: `src/ui/settings-tab.ts` の `SettingsHost`）。  
 

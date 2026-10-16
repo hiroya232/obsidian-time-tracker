@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# CoDD: pre-commit フック。3段構成（設計意図は AGENTS.md「codd-dev による
-# 整合性チェック」を参照）。
+# CoDD: pre-commit フック。3段構成。
 set -euo pipefail
 
 if ! command -v codd >/dev/null 2>&1; then

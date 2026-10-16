@@ -2,7 +2,6 @@
 # CoDD: Claude Code PostToolUse フック（検知のみ）。
 # 同梱レシピ（codd/hooks/recipes/）は現行 Claude Code と噛み合わないため
 # 自作している。フック入力は環境変数ではなく stdin の JSON（現行仕様）。
-# 設計意図は AGENTS.md「codd-dev による整合性チェック」を参照。
 set -euo pipefail
 
 command -v codd >/dev/null 2>&1 || exit 0
