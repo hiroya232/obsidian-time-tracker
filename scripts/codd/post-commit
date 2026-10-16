@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # CoDD: post-commit フック（検知のみ・非ブロッキング）。
-# 設計意図は AGENTS.md「codd-dev による整合性チェック」を参照。
 set -euo pipefail
 
 command -v codd >/dev/null 2>&1 || exit 0

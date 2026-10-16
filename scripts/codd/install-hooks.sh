@@ -6,8 +6,7 @@
 #     hooks ディレクトリは `.git/hooks` を決め打ちせず
 #     `git rev-parse --git-path hooks` で解決する（worktree・
 #     core.hooksPath 設定時にも対応するため）
-#   - .claude/settings.json（Git非追跡）へ PostToolUse エントリを追加する。
-#     worktree では独立しているため worktree ごとに個別実行が必要
+#   - .claude/settings.json（Git追跡対象）へ PostToolUse エントリを追加する。
 #
 # 使い方: リポジトリルート、または `.wt/<name>` worktree 内で
 # `bash scripts/codd/install-hooks.sh`
@@ -50,4 +49,4 @@ jq --arg cmd "${hook_command}" '
 ' "${settings}" > "${tmp}" && mv "${tmp}" "${settings}"
 
 echo "Updated ${settings} (PostToolUse: Edit|Write -> scripts/codd/claude-post-tool-use.sh)"
-echo "Done. codd コマンドは Dev Container 内でのみ利用可能です（AGENTS.md参照）。"
+echo "Done. codd コマンドは Dev Container 内でのみ利用可能です。"

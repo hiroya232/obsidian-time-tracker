@@ -1,4 +1,4 @@
-# CoDD プロジェクト設定。運用ルールは AGENTS.md「codd-dev による整合性チェック」を参照。
+# CoDD プロジェクト設定。
 
 version: '0.1.0'
 codd_required_version: null
