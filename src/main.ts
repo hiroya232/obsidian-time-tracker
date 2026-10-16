@@ -211,8 +211,8 @@ export default class TimeTrackerPlugin extends Plugin {
   }
 
   /** 設定タブでログファイルのパスを変更した直後に、新しいログの内容へ累計と計測状態を追随させる。 */
-  async refreshFromLogFile(): Promise<void> {
-    await this.runner.enqueue(() => this.recalculation.recalculateAll());
+  refreshFromLogFile(): void {
+    this.runUserOperation(() => this.recalculation.recalculateAll());
   }
 
   /** 予約中のログ監視デバウンスタイマーを破棄する。 */

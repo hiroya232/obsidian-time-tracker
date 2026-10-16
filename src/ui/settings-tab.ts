@@ -7,7 +7,7 @@ export interface SettingsHost {
   saveSettings(): Promise<void>;
   onLogFilePathChanged(): void;
   invalidateUndoSnapshot(): void;
-  refreshFromLogFile(): Promise<void>;
+  refreshFromLogFile(): void;
 }
 
 export class TimeTrackerSettingTab extends PluginSettingTab {
@@ -27,7 +27,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
         this.plugin.settings.logFilePath = value.trim() || DEFAULT_SETTINGS.logFilePath;
         this.plugin.onLogFilePathChanged();
         await this.plugin.saveSettings();
-        await this.plugin.refreshFromLogFile();
+        this.plugin.refreshFromLogFile();
       }),
     );
 
@@ -114,7 +114,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
           // OFFの間に記録したセッションは daily_minutes に反映されていないため、
           // ONに戻した直後に全ノートを再計算して取りこぼしを埋める。
           if (value) {
-            await this.plugin.refreshFromLogFile();
+            this.plugin.refreshFromLogFile();
           }
         }),
       );
