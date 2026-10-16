@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Codex CLI 本体の配置理由は Dockerfile 参照。このスクリプトは、Codex standalone の
-# 旧レイアウト named volume の互換・移行処理である。既存 volume の再生成を許容する運用へ
-# 移行し、かつ移行前に作成された既存 volume がすべて再生成されたら削除できる。
+# Codex CLI 本体の配置理由は Dockerfile 参照。
+# 既存の named volume には Dockerfile の導入結果が入らないため、ここで補う。
+# 既存 volume がすべて再生成されたら削除できる。
 set -uo pipefail
 
 FAILURE_LOG="${1:-}"

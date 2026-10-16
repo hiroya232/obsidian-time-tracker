@@ -54,7 +54,6 @@ if [ "$actual" != "$expected" ]; then
   exit 1
 fi
 
-# 検証済みアーカイブから rtk だけを取り出す。
 tar -xzf "$tmp/rtk.tar.gz" -C "$tmp" rtk
 mkdir -p "$INSTALL_DIR"
 mv "$tmp/rtk" "$INSTALL_DIR/rtk"
