@@ -76,9 +76,10 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
     && codex --version
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
-# 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
-# インストーラのスクリプトも同じタグのコミットに固定している。更新時は RTK_VERSION と URL のコミットを揃える
-RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/b1c0dc00649c50fbe8930f849c800d4d6ca12091/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
+# バージョンとアーカイブの SHA-256 は .devcontainer/install-rtk.sh に固定している。
+# USER node で root 所有のファイルを /tmp から消せないため、node 所有で COPY する。
+COPY --chown=node:node .devcontainer/install-rtk.sh /tmp/install-rtk.sh
+RUN sh /tmp/install-rtk.sh && rm /tmp/install-rtk.sh && rtk --version
 
 # リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI をビルド時に入れる。
 # 実行時はファイアウォールが導入先を塞ぐため、ビルド時に行う。
