@@ -58,6 +58,8 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
 バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
+RTK と mise は、版に加えて配布物の内容も固定している。  
+固定方法は [外部コードの固定](#外部コードの固定)を参照。  
 この image は開発用で、本番環境では使わない。  
 本番用の image は別の Dockerfile で作り、開発用のツールを含めない。  
 
@@ -68,6 +70,27 @@ git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
 - [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。  
   [mise によるツール導入](#mise-によるツール導入)を参照
+
+### 外部コードの固定
+
+image ビルドと CI が取得する外部コードは、タグやブランチではなく内容で固定する。  
+
+| 対象 | 固定方法 | 更新時に書き換える箇所 |
+| --- | --- | --- |
+| RTK | [`.devcontainer/install-rtk.sh`](.devcontainer/install-rtk.sh) が版とプラットフォーム別アーカイブの SHA-256 を持ち、ダウンロード後に照合する | `RTK_VERSION` と 4 つのダイジェスト |
+| mise | `Dockerfile` の `COPY --from=ghcr.io/jdx/mise:<版>@sha256:...` | 版と digest |
+| GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント（Dependabot が追従する） |
+
+RTK のリリースアセットは公開後に差し替えられる。  
+同じリリースの `checksums.txt` も同時に差し替えられると検証を通ってしまうため、期待するダイジェストをリポジトリ側に持つ。  
+RTK のダイジェストは次のコマンドで取得する。  
+
+```bash
+gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'
+```
+
+`install-rtk.sh` は利用側のホスト向けセットアップからも呼べる。  
+導入先は `RTK_INSTALL_DIR` で変える（既定は `~/.local/bin`）。  
 
 ### mise によるツール導入
 
@@ -84,7 +107,7 @@ image のビルド時に `mise install --locked` で導入する。
   `mise.lock` と一緒に `.mise/` もコミットする。  
   uv は 0.12.10 以上にする。  
   0.12.10 未満では mise が依存ロックの生成・再生を拒否する。  
-- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.mise/`・`.devcontainer/init-firewall.sh` を許可する。  
+- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.mise/`・`.devcontainer/init-firewall.sh`・`.devcontainer/install-rtk.sh` を許可する。  
   `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、後続の `mise install --locked` が失敗するか、mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
@@ -129,7 +152,12 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
 
 - **L2: [`.devcontainer/init-firewall.sh`](.devcontainer/init-firewall.sh)**
   egress allowlist 以外をブロック（`postStartCommand` で起動時実行）。  
-  ただし DNS（udp/53）と SSH（tcp/22）は宛先を制限しておらず、allowlist 外への通信路になりうる。
+  SSH（tcp/22）も IPv4 の allowlist（GitHub・許可ドメインの解決 IP・ホストのゲートウェイ）の宛先にだけ通る。  
+  ファイアウォール適用前に確立済みの接続も、allowlist 外への tcp/22 は塞ぐ。  
+  次の経路は L2 では防げない。  
+  - DNS（udp/53）は宛先を限定しないため、DNS 経由の持ち出し。  
+  - IPv6 は `ip6tables` を設定していないため、IPv6 経由の通信。  
+  - tcp/22 以外のポートで確立済みの接続は、`ESTABLISHED,RELATED` の許可により適用後も継続する。  
 - **L1: ユーザレベルの `~/.claude/`（dotfiles 経由で配布）**
   危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知。  
   このテンプレートには同梱せず、dotfiles の `claude/settings.json` + `claude/hooks/` が
