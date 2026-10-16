@@ -23,7 +23,7 @@ if [[ -f "$package_json" ]]; then
   elif [[ -f "$pnpm_lock" ]]; then
     package_manager="pnpm"
     if ! command -v pnpm >/dev/null 2>&1; then
-      echo "==> error: pnpm-lock.yaml があるが pnpm が見つからない。mise.toml または package.json の packageManager で pnpm を導入すること" >&2
+      echo "==> error: pnpm-lock.yaml があるが pnpm が見つからない。mise.toml で pnpm を導入すること（package.json の packageManager は Corepack 経由で版を選ぶだけであり pnpm を導入しない）" >&2
       exit 1
     fi
     echo "==> pnpm install --frozen-lockfile"
