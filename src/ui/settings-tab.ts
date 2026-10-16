@@ -10,6 +10,10 @@ export interface SettingsHost {
   refreshFromLogFile(): void;
 }
 
+type StringSettingKey = {
+  [K in keyof TimeTrackerSettings]: TimeTrackerSettings[K] extends string ? K : never;
+}[keyof TimeTrackerSettings];
+
 export class TimeTrackerSettingTab extends PluginSettingTab {
   constructor(
     app: App,
@@ -43,63 +47,13 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl).setName('実績プロパティ名').addText((text) =>
-      text.setValue(this.plugin.settings.actualHoursProperty).onChange(async (value) => {
-        this.plugin.settings.actualHoursProperty =
-          value.trim() || DEFAULT_SETTINGS.actualHoursProperty;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
-
-    new Setting(containerEl).setName('ステータスプロパティ名').addText((text) =>
-      text.setValue(this.plugin.settings.statusProperty).onChange(async (value) => {
-        this.plugin.settings.statusProperty = value.trim() || DEFAULT_SETTINGS.statusProperty;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
-
-    new Setting(containerEl).setName('着手中ステータス値').addText((text) =>
-      text.setValue(this.plugin.settings.statusInProgress).onChange(async (value) => {
-        this.plugin.settings.statusInProgress = value.trim() || DEFAULT_SETTINGS.statusInProgress;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
-
-    new Setting(containerEl).setName('保留ステータス値').addText((text) =>
-      text.setValue(this.plugin.settings.statusPaused).onChange(async (value) => {
-        this.plugin.settings.statusPaused = value.trim() || DEFAULT_SETTINGS.statusPaused;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
-
-    new Setting(containerEl).setName('完了ステータス値').addText((text) =>
-      text.setValue(this.plugin.settings.statusCompleted).onChange(async (value) => {
-        this.plugin.settings.statusCompleted = value.trim() || DEFAULT_SETTINGS.statusCompleted;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
-
-    new Setting(containerEl).setName('着手日プロパティ名').addText((text) =>
-      text.setValue(this.plugin.settings.startDateProperty).onChange(async (value) => {
-        this.plugin.settings.startDateProperty = value.trim() || DEFAULT_SETTINGS.startDateProperty;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
-
-    new Setting(containerEl).setName('完了日プロパティ名').addText((text) =>
-      text.setValue(this.plugin.settings.completeDateProperty).onChange(async (value) => {
-        this.plugin.settings.completeDateProperty =
-          value.trim() || DEFAULT_SETTINGS.completeDateProperty;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
+    this.addTrimmedTextSetting(containerEl, '実績プロパティ名', 'actualHoursProperty');
+    this.addTrimmedTextSetting(containerEl, 'ステータスプロパティ名', 'statusProperty');
+    this.addTrimmedTextSetting(containerEl, '着手中ステータス値', 'statusInProgress');
+    this.addTrimmedTextSetting(containerEl, '保留ステータス値', 'statusPaused');
+    this.addTrimmedTextSetting(containerEl, '完了ステータス値', 'statusCompleted');
+    this.addTrimmedTextSetting(containerEl, '着手日プロパティ名', 'startDateProperty');
+    this.addTrimmedTextSetting(containerEl, '完了日プロパティ名', 'completeDateProperty');
 
     new Setting(containerEl)
       .setName('日別の内訳を記録する')
@@ -119,14 +73,7 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
         }),
       );
 
-    new Setting(containerEl).setName('日別内訳プロパティ名').addText((text) =>
-      text.setValue(this.plugin.settings.dailyMinutesProperty).onChange(async (value) => {
-        this.plugin.settings.dailyMinutesProperty =
-          value.trim() || DEFAULT_SETTINGS.dailyMinutesProperty;
-        this.plugin.invalidateUndoSnapshot();
-        await this.plugin.saveSettings();
-      }),
-    );
+    this.addTrimmedTextSetting(containerEl, '日別内訳プロパティ名', 'dailyMinutesProperty');
 
     new Setting(containerEl)
       .setName('ログをソースモードで開く')
@@ -139,5 +86,16 @@ export class TimeTrackerSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }),
       );
+  }
+
+  /** 前後の空白を除いて保存し、空文字のときは既定値へ戻すテキスト設定を追加する。 */
+  private addTrimmedTextSetting(containerEl: HTMLElement, name: string, key: StringSettingKey) {
+    new Setting(containerEl).setName(name).addText((text) =>
+      text.setValue(this.plugin.settings[key]).onChange(async (value) => {
+        this.plugin.settings[key] = value.trim() || DEFAULT_SETTINGS[key];
+        this.plugin.invalidateUndoSnapshot();
+        await this.plugin.saveSettings();
+      }),
+    );
   }
 }

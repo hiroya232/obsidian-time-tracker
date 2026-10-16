@@ -29,6 +29,12 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** 先頭の frontmatter ブロックの本文（区切りの `---` を除く）を返す。無ければ null。 */
+function frontmatterBlockOf(content: string): string | null {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  return match ? match[1] : null;
+}
+
 /**
  * frontmatter全体をYAMLとして解釈せず、単純なスカラー形式のプロパティだけを読む。
  * 再計算前のno-op判定に使い、値が変わらないノートをprocessFrontMatterで再保存しない。
@@ -37,12 +43,10 @@ export function frontmatterPropertyValueFor(
   content: string,
   property: string,
 ): FrontmatterPropertyValue {
-  const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!frontmatterMatch) return { present: false, value: undefined };
+  const block = frontmatterBlockOf(content);
+  if (block === null) return { present: false, value: undefined };
 
-  const propertyMatch = new RegExp(`^${escapeRegExp(property)}\\s*:\\s*(.*?)\\s*$`, 'm').exec(
-    frontmatterMatch[1],
-  );
+  const propertyMatch = new RegExp(`^${escapeRegExp(property)}\\s*:\\s*(.*?)\\s*$`, 'm').exec(block);
   if (!propertyMatch) return { present: false, value: undefined };
 
   const rawValue = propertyMatch[1].replace(/\s+#.*$/, '').trim();
@@ -101,10 +105,10 @@ export function frontmatterListPropertyValueFor(
   content: string,
   property: string,
 ): FrontmatterListPropertyValue {
-  const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!frontmatterMatch) return { present: false, value: [] };
+  const block = frontmatterBlockOf(content);
+  if (block === null) return { present: false, value: [] };
 
-  const lines = frontmatterMatch[1].split(/\r?\n/);
+  const lines = block.split(/\r?\n/);
   const keyRe = new RegExp(`^${escapeRegExp(property)}\\s*:\\s*(.*)$`);
 
   for (let i = 0; i < lines.length; i++) {

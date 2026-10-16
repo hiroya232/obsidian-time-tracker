@@ -143,7 +143,11 @@ export class History {
     // 通常の操作は直後に全影響ノートを復元できるので、不要な全ノート走査を避ける。
     let restored: NoteTotals | null = null;
     if (result.entry.operation === null) {
-      await recalculation.recalculateAll();
+      // 書き込んだ内容そのものを渡し、ログの読み直しとパースを省く。
+      const { logBefore } = result.entry;
+      await recalculation.recalculateAll({
+        preloaded: { ref: logRef, content: logBefore, rows: parseLogRows(logBefore) },
+      });
     } else {
       const restoredEntries = entriesOf(parseLogRows(result.entry.logBefore));
       recalculation.warnIfMultipleOpenEntries(restoredEntries);

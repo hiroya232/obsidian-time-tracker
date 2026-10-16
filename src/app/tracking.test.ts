@@ -3,6 +3,18 @@ import { Frontmatter } from '../core/frontmatter';
 import { normalizeLog } from '../core/log';
 import type { TimeTrackerSettings } from '../core/settings';
 import { STATUS_COMPLETED, STATUS_IN_PROGRESS, STATUS_PAUSED } from '../core/status';
+import {
+  ALPHA_0817,
+  ALPHA_OPEN,
+  ALPHA_SWITCHED,
+  ALPHA_WORKING,
+  BETA_OPEN,
+  BETA_OPEN_EARLY,
+  expectDerivedValuesMatchLog,
+  logOf,
+  MULTIPLE_OPEN_WARNING,
+  NO_SNAPSHOT_SUFFIX,
+} from './testing/fixtures';
 import { createHarness, Harness } from './testing/harness';
 import { noteRefOf } from './testing/in-memory-ports';
 
@@ -10,39 +22,16 @@ const ALPHA = '_Tasks/Alpha.md';
 const BETA = '_Tasks/Beta.md';
 const OUTSIDE = 'Inbox/Outside.md';
 
-const HEADER = '| 開始 | 終了 | 分 | 対象ノート | 終了理由 |';
-const SEPARATOR = '| --- | --- | --- | --- | --- |';
-const MULTIPLE_OPEN_WARNING = '⚠️ 未終了のセッションが複数あります。time-log.md を確認してください';
-const NO_SNAPSHOT_SUFFIX =
-  '（記録が無いため status・start_date・completion_date は変更していません）';
 const FRONTMATTER_FAILURE_LOG =
   'Time tracker: frontmatter update failed after the log was committed';
 const RECALCULATION_FAILURE_LOG =
   'Time tracker: recalculation after frontmatter failure also failed';
 
 // ログ本体の正規形（シリアライザの出力と同じ書式）。
-const ALPHA_0817 = '| 2026-08-17 09:00 | 2026-08-17 10:00 | 60 | [[Alpha]] |  |';
-const ALPHA_OPEN = '| 2026-08-18 09:00 |  |  | [[Alpha]] |  |';
 const ALPHA_OPEN_EARLY = '| 2026-08-18 08:00 |  |  | [[Alpha]] |  |';
 /** ALPHA_OPEN を 2026-08-18 10:30 に停止した行。 */
 const ALPHA_CLOSED = '| 2026-08-18 09:00 | 2026-08-18 10:30 | 90 | [[Alpha]] |  |';
-/** ALPHA_OPEN を 2026-08-18 10:00 に自動切替で閉じた行。 */
-const ALPHA_SWITCHED = '| 2026-08-18 09:00 | 2026-08-18 10:00 | 60 | [[Alpha]] | 自動切替 |';
-const BETA_OPEN = '| 2026-08-18 10:00 |  |  | [[Beta]] |  |';
-const BETA_OPEN_EARLY = '| 2026-08-18 08:00 |  |  | [[Beta]] |  |';
 const GHOST_OPEN = '| 2026-08-18 07:00 |  |  | [[Ghost]] |  |';
-
-function logOf(...lines: string[]): string {
-  return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
-}
-
-/** 計測中のノート（累計 1 時間、日別内訳あり）。 */
-const ALPHA_WORKING: Frontmatter = {
-  task_status: STATUS_IN_PROGRESS,
-  start_date: '2026-08-17',
-  actual_workload: 1,
-  daily_minutes: ['2026-08-17 60'],
-};
 
 function setup(
   log: string,
@@ -59,14 +48,6 @@ function stateOf(t: Harness) {
     alpha: t.taskNotes.frontmatterOf(ALPHA),
     beta: t.taskNotes.frontmatterOf(BETA),
   };
-}
-
-/** ログ（正本）から導いた累計と日別内訳が、ノートの frontmatter と一致することを確かめる。 */
-function expectDerivedValuesMatchLog(t: Harness, path: string): void {
-  const derived = t.derivedValuesFromLog(path);
-  const frontmatter = t.taskNotes.frontmatterOf(path);
-  expect(frontmatter.actual_workload).toBe(derived.actualHours);
-  expect(frontmatter.daily_minutes).toEqual(derived.dailyMinutes);
 }
 
 beforeEach(() => {

@@ -18,14 +18,17 @@ export class ObsidianNoteResolverFactory implements NoteResolverFactory {
    */
   create(logRef: NoteRef): LinkResolver<NoteRef> {
     const { vault, metadataCache } = this.deps;
-    const fallbackResolve = createVaultFileFallback(
-      vault.getMarkdownFiles().map(toNoteRef),
-      logRef.path,
-    );
+    // vault 全体の索引は metadataCache で解決できなかった最初のリンクで1度だけ作り、以降は使い回す。
+    let fallbackResolve: ((link: string) => NoteRef | null) | null = null;
     return createLinkResolver<NoteRef>({
       resolve: (link) => {
         const dest = metadataCache.getFirstLinkpathDest(link, logRef.path);
-        return dest instanceof TFile ? toNoteRef(dest) : fallbackResolve(link);
+        if (dest instanceof TFile) return toNoteRef(dest);
+        fallbackResolve ??= createVaultFileFallback(
+          vault.getMarkdownFiles().map(toNoteRef),
+          logRef.path,
+        );
+        return fallbackResolve(link);
       },
       // 同名ノートが複数フォルダに存在する場合はフルパスへ自動的にフォールバックする（Obsidian標準の解決規則）。
       linktext: (ref) => metadataCache.fileToLinktext(fileOfRef(vault, ref), logRef.path, true),

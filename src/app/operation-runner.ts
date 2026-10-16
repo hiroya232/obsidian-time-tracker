@@ -30,7 +30,8 @@ export class OperationRunner {
     // ことがあり、古いインスタンスからのログ・frontmatter書き込みを防ぐ。
     const guarded = (): Promise<T> =>
       this.disposed ? Promise.resolve(undefined as unknown as T) : operation();
-    const result = this.queue.then(guarded, guarded);
+    // queue は常に fulfilled になる（下で reject を握りつぶして代入する）ため、拒否側の引数は要らない。
+    const result = this.queue.then(guarded);
     this.queue = result.then(
       () => undefined,
       () => undefined,

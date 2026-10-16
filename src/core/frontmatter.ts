@@ -232,9 +232,7 @@ export function isReconcileNoop(
   expectedDaily: string[] | null,
 ): boolean {
   const currentHours = frontmatterPropertyValueFor(content, settings.actualHoursProperty);
-  const hoursNoop =
-    actualHoursUpdateFor(currentHours.present ? currentHours.value : undefined, expectedHours) ===
-    null;
+  const hoursNoop = actualHoursUpdateFor(currentHours.value, expectedHours) === null;
 
   let dailyNoop = true;
   if (settings.dailyMinutesEnabled) {

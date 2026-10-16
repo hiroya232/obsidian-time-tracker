@@ -188,21 +188,40 @@ export function startRow(rows: LogRow[], start: string, noteLink: string): LogRo
 }
 
 /**
- * 未終了行のうち開始時刻が最も新しいものを探す（配列上の位置ではなく開始時刻の大小で判定する。
- * docs/spec.md 1.1・4 基準58〜59）。降順に並んだログでは配列の先頭と一致するが、並べ替え未実施の
- * 昇順ログや手修正で順序が崩れたログでも正しく動く。開始時刻が同じ行は配列上でより上にある行
- * （＝より先に見つかった行）を新しいものとして扱う（docs/spec.md 1.1）。
+ * 未終了のエントリのうち開始時刻が最も新しいものの位置を返す。無ければ -1。
+ * 配列上の位置ではなく開始時刻の大小で判定する（docs/spec.md 1.1・4 基準58〜59）。
+ * 降順に並んだログでは配列の先頭と一致するが、並べ替え未実施の昇順ログや手修正で順序が崩れた
+ * ログでも正しく動く。開始時刻が同じ場合は配列上でより上にある要素（＝より先に見つかった要素）を
+ * 新しいものとして扱う（docs/spec.md 1.1）。
+ * `entryOf` はエントリを持たない要素（壊れた行など）に対して null を返す。
  */
-function findNewestOpenRowIndex(rows: LogRow[]): number {
+function findNewestOpenIndex<T>(items: T[], entryOf: (item: T) => TimeLogEntry | null): number {
   let newestIndex = -1;
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    if (row.type !== 'entry' || row.entry.end !== null) continue;
-    if (newestIndex === -1 || row.entry.start > (rows[newestIndex] as EntryRow).entry.start) {
+  let newest: TimeLogEntry | null = null;
+  for (let i = 0; i < items.length; i++) {
+    const entry = entryOf(items[i]);
+    if (entry === null || entry.end !== null) continue;
+    if (newest === null || entry.start > newest.start) {
       newestIndex = i;
+      newest = entry;
     }
   }
   return newestIndex;
+}
+
+function findNewestOpenRowIndex(rows: LogRow[]): number {
+  return findNewestOpenIndex(rows, (row) => (row.type === 'entry' ? row.entry : null));
+}
+
+/** 終了済みのエントリを未終了へ戻す。 */
+function reopenedEntry(entry: TimeLogEntry): TimeLogEntry {
+  return { ...entry, end: null, minutes: null, autoSwitched: false };
+}
+
+/** 指定した位置の行を、与えたエントリを持つエントリ行へ差し替えた新しい配列を返す。 */
+function replaceEntryAt(rows: LogRow[], index: number, entry: TimeLogEntry): LogRow[] {
+  const updated: EntryRow = { type: 'entry', entry };
+  return rows.map((row, i) => (i === index ? updated : row));
 }
 
 /** 指定した行インデックスの未終了行を終了させる。対象が未終了のエントリ行でなければ何もしない。 */
@@ -214,16 +233,12 @@ export function closeOpenRowAt(
 ): LogRow[] {
   const target = rows[index];
   if (!target || target.type !== 'entry' || target.entry.end !== null) return rows;
-  const updated: LogRow = {
-    type: 'entry',
-    entry: {
-      ...target.entry,
-      end,
-      minutes: diffMinutes(target.entry.start, end),
-      autoSwitched,
-    },
-  };
-  return rows.map((row, i) => (i === index ? updated : row));
+  return replaceEntryAt(rows, index, {
+    ...target.entry,
+    end,
+    minutes: diffMinutes(target.entry.start, end),
+    autoSwitched,
+  });
 }
 
 export function planStartTracking(
@@ -248,20 +263,9 @@ export function closeNewestOpenRow(rows: LogRow[], end: string, autoSwitched: bo
   return closeOpenRowAt(rows, index, end, autoSwitched);
 }
 
-/**
- * 未終了エントリのうち開始時刻が最も新しいものを探す（配列上の位置ではなく開始時刻の大小で判定
- * する。docs/spec.md 1.1・4 基準58〜59）。findNewestOpenRowIndex と同じ判定ルールを LogRow では
- * なく TimeLogEntry[] に対して行う版。
- */
+/** 未終了エントリのうち開始時刻が最も新しいものの位置を返す。無ければ -1。 */
 export function findNewestOpenEntryIndex(entries: TimeLogEntry[]): number {
-  let newestIndex = -1;
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i].end !== null) continue;
-    if (newestIndex === -1 || entries[i].start > entries[newestIndex].start) {
-      newestIndex = i;
-    }
-  }
-  return newestIndex;
+  return findNewestOpenIndex(entries, (entry) => entry);
 }
 
 export function countOpenEntries(entries: TimeLogEntry[]): number {
@@ -314,16 +318,10 @@ export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
   const newestIndex = byNewest[0];
   const newestRow = rows[newestIndex] as EntryRow;
   if (newestRow.entry.end !== null) {
-    const reopened: TimeLogEntry = {
-      ...newestRow.entry,
-      end: null,
-      minutes: null,
-      autoSwitched: false,
-    };
-    const updated: EntryRow = { type: 'entry', entry: reopened };
+    const reopened = reopenedEntry(newestRow.entry);
     return {
       kind: 'reopened',
-      rows: rows.map((row, i) => (i === newestIndex ? updated : row)),
+      rows: replaceEntryAt(rows, newestIndex, reopened),
       entry: reopened,
     };
   }
@@ -336,14 +334,8 @@ export function undoLastAction(rows: LogRow[]): UndoLastActionResult {
   if (previousIndex !== -1) {
     const previousRow = rows[previousIndex] as EntryRow;
     if (previousRow.entry.autoSwitched) {
-      reopened = {
-        ...previousRow.entry,
-        end: null,
-        minutes: null,
-        autoSwitched: false,
-      };
-      const updated: EntryRow = { type: 'entry', entry: reopened };
-      workingRows = rows.map((row, i) => (i === previousIndex ? updated : row));
+      reopened = reopenedEntry(previousRow.entry);
+      workingRows = replaceEntryAt(rows, previousIndex, reopened);
     }
   }
 
