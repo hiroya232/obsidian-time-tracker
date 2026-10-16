@@ -3,7 +3,7 @@
 ## 概要  
 
 Issue または PR のコメント・レビュー・Issue 本文/タイトルへの `@claude` の記述で workflow が起動。 [.github/workflows/claude.yml](workflows/claude.yml) (3-22)  
-起動者の権限確認後、デフォルトブランチのマニフェストから `apm install` で `.claude/`（プロジェクト設定）を解決してランナー側に用意し、GitHub-hosted runner 上で `anthropics/claude-code-action` を実行。 [.github/workflows/claude.yml](workflows/claude.yml) (38-132)  
+起動者の権限確認後、デフォルトブランチのマニフェストから `apm install` で `.claude/`（プロジェクト設定）を解決してランナー側に用意し、GitHub-hosted runner 上で `anthropics/claude-code-action` を実行。 [.github/workflows/claude.yml](workflows/claude.yml)  
 
 ## トリガー  
 
@@ -20,12 +20,13 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 
 `.claude/` はプロジェクト側で git 追跡されるが、PR 由来の内容は信頼しない。`.claude/settings.json` 自体も APM プラグインの生成物のため、必ず削除したうえでデフォルトブランチのマニフェストから `apm install` で生成し直す。DevContainer は使わず、ランナー上で apm CLI を直接導入して `apm install` を実行する。  
 
-依存の解決は `$GITHUB_WORKSPACE`（PR の内容）ではなく、**デフォルトブランチを別途チェックアウトした `trusted-default-branch/`** で行う。 [.github/workflows/claude.yml](workflows/claude.yml) (55-70)  
+依存の解決は `$GITHUB_WORKSPACE`（PR の内容）ではなく、**デフォルトブランチを別途チェックアウトした `trusted-default-branch/`** で行う。 [.github/workflows/claude.yml](workflows/claude.yml) の `Checkout default branch for the trusted APM manifest` ステップ  
 `pull_request_review` / `pull_request_review_comment` イベントは `GITHUB_REF` が `refs/pull/N/merge`（PR のマージref）になるため、`ref` を指定しない checkout は PR 投稿者が変更した `apm.yml` / `apm.lock.yaml` を含む。APM プラグインは `.claude/hooks/` 配下に実行可能スクリプトを展開し、`.claude/settings.json` 自体もプラグイン生成物のため、悪意あるマニフェストは自前スクリプトとそれを呼ぶ hook 定義を仕込める。hook は Claude の `allowedTools` の外で動くため、Claude に Bash を許可しないことでは防げない。`agent-kit` に限定した APM 用 App token と同じ環境で実行されるため、依存解決は必ずデフォルトブランチのマニフェストで行う。  
 
-`trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` (72-92)）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（96-99）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) (101-109)  
+`trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` の `Materialize APM artifacts` ステップ）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（`Remove untrusted .claude/ and .mcp.json before Claude Code` ステップ）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) の `Copy trusted .claude/ into the PR workspace` ステップ  
 これにより、PR がコード自体や `.claude/` を改変できても、Claude Code が読み込む `.claude/` の内容（hook・skill を含む）は常にデフォルトブランチのものになる（secret が無い場合は削除のみでコピーされず、`.claude/` 無しで動く）。  
-`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `git checkout HEAD -- .claude .mcp.json` で HEAD 追跡分を復元する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) (122-132)  
+`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `.claude` と `.mcp.json` を別々に `git checkout HEAD -- <パス>` し、HEAD 追跡分を復元する。  
+片方が未追跡でも他方を復元できるよう、失敗は無視する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) の `Restore tracked .claude/ and .mcp.json after Claude Code` ステップ  
 ただし `claude-code-action` がこのステップより前に commit/push を完了させていた場合、既にリモートへ削除が反映されている可能性があり、この復元では防げない。  
 
 `claude-code-action` が使う Claude Code の `settingSources` 既定値は `["user","project","local"]` で、作業ディレクトリ直下に `.claude/` があれば自動で読み込む。追加の入力は不要で、プロジェクト指示は `CLAUDE.md` ではなく `.claude/rules/base.md`（APM 生成）経由でロードされる。`AGENTS.md` は Claude Code がネイティブに読まないため、意図的に依存しない。  
@@ -78,7 +79,7 @@ CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__g
   値は APM 用の GitHub App `apm-auth` の Client ID と private key。  
   App のインストール先は、token で**読まれる側**の APM private dependency（現状は `agent-kit` のみ）。`claude.yml` が動くリポジトリへのインストールは不要。  
   `claude.yml` は `repositories: agent-kit` で token の範囲も限定する。別の private dependency を足す場合は、そのリポジトリへ App をインストールし、`repositories` と `check-claude-workflow.sh` の検査も合わせて更新する。  
-  App 権限は `claude.yml` が要求する Contents: read / Metadata: read とする。 [.github/workflows/claude.yml](workflows/claude.yml) (49-53)  
+  App 権限は `claude.yml` が要求する Contents: read / Metadata: read とする。 [.github/workflows/claude.yml](workflows/claude.yml) の `Create GitHub App token for APM dependencies` ステップ  
 - **一括設定**: 設定は各 non-archived repository に適用する。  
 
   ```bash
