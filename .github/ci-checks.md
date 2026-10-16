@@ -50,13 +50,23 @@ DevContainer に渡す env は次のとおり。
 
 [.github/workflows/ci.yml](workflows/ci.yml) (39-40)  
 
-`run-agent-checks.sh` はルート `package-lock.json` がある場合のみ、`npm run lint` / `test` / `build` の前に `npm ci` で依存をインストールする。  
-`package.json` はあるが `package-lock.json` が無い場合、依存インストールを行わないまま `npm run lint` / `test` / `build` を実行する。  
-`package.json` 自体が無い場合はいずれも行わない（aidd-template 自体がこのケース）。  
-`npm ci` が失敗した場合、`set -euo pipefail` によりスクリプト全体が非0で終了し、直前の `==> npm ci` ログ行でインストール段階の失敗と判別できる。  
+`run-agent-checks.sh` はルートの `package.json` とロックファイルの組み合わせで、使う package manager を決める。  
+
+| `package.json` | `package-lock.json` | `pnpm-lock.yaml` | 動作 |
+| --- | --- | --- | --- |
+| あり | あり | なし | `npm ci` の後、`npm run lint` / `test` / `build` |
+| あり | なし | あり | `pnpm install --frozen-lockfile` の後、`pnpm run lint` / `test` / `build` |
+| あり | あり | あり | どちらを使うか決められないため、理由を出力して非0で終了 |
+| あり | なし | なし | 依存をインストールせず `npm run lint` / `test` / `build` |
+| なし | － | － | いずれも行わない（aidd-template 自体がこのケース） |
+
+pnpm はスクリプトが導入しない。  
+利用側が `mise.toml` または `packageManager` で導入したものを使い、`pnpm` が見つからない場合は原因を出力して非0で終了する。  
+インストールが失敗した場合、`set -euo pipefail` によりスクリプト全体が非0で終了し、直前の `==> npm ci` または `==> pnpm install --frozen-lockfile` のログ行でインストール段階の失敗と判別できる。  
 その後、`scripts/run-fast-checks.sh` を存在すれば実行する。  
 最後に `check-claude-workflow.sh` で `.github/workflows/claude.yml` のセキュリティ前提を静的に検査する。  
 `claude.yml` が無い場合は SKIP し、前提のいずれかが崩れている場合は非0で終了する。  
 aidd-template 自体には `package.json` も `run-fast-checks.sh` も無いため、lint・test・build・fast checks は SKIP となり、claude workflow checks のみ実行される。  
-[.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (6-43)  
+[.github/scripts/run-agent-checks.sh](scripts/run-agent-checks.sh) (6-57)  
+[.github/scripts/test-run-agent-checks.sh](scripts/test-run-agent-checks.sh)（package manager 判定のテスト。`bash .github/scripts/test-run-agent-checks.sh` で実行する）  
 [.github/scripts/check-claude-workflow.sh](scripts/check-claude-workflow.sh)  
