@@ -25,7 +25,8 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 
 `trusted-default-branch/` で `apm install` を実行した後（`.github/workflows/claude.yml` の `Materialize APM artifacts` ステップ）、PR 由来の `$GITHUB_WORKSPACE/.claude/` と `.mcp.json` を secret の有無に関わらず必ず削除し（`Remove untrusted .claude/ and .mcp.json before Claude Code` ステップ）、生成された `trusted-default-branch/.claude/` と（存在すれば）`.mcp.json`（rules・skills・agents・settings）を `$GITHUB_WORKSPACE/` へ明示的にコピーする。 [.github/workflows/claude.yml](workflows/claude.yml) の `Copy trusted .claude/ into the PR workspace` ステップ  
 これにより、PR がコード自体や `.claude/` を改変できても、Claude Code が読み込む `.claude/` の内容（hook・skill を含む）は常にデフォルトブランチのものになる（secret が無い場合は削除のみでコピーされず、`.claude/` 無しで動く）。  
-`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `.claude` と `.mcp.json` を別々に `git checkout HEAD -- <パス>` し、HEAD 追跡分を復元する。片方が未追跡でも他方を復元できるよう、失敗は無視する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) の `Restore tracked .claude/ and .mcp.json after Claude Code` ステップ  
+`.claude/` `.mcp.json` は consumer リポジトリでは git 追跡対象のため、上記の削除がそのまま Claude Code 自身のコミットに「削除」として混入しうる。`Run Claude Code` 直後に `.claude` と `.mcp.json` を別々に `git checkout HEAD -- <パス>` し、HEAD 追跡分を復元する。  
+片方が未追跡でも他方を復元できるよう、失敗は無視する（aidd-template 自身は追跡しないため no-op）。 [.github/workflows/claude.yml](workflows/claude.yml) の `Restore tracked .claude/ and .mcp.json after Claude Code` ステップ  
 ただし `claude-code-action` がこのステップより前に commit/push を完了させていた場合、既にリモートへ削除が反映されている可能性があり、この復元では防げない。  
 
 `claude-code-action` が使う Claude Code の `settingSources` 既定値は `["user","project","local"]` で、作業ディレクトリ直下に `.claude/` があれば自動で読み込む。追加の入力は不要で、プロジェクト指示は `CLAUDE.md` ではなく `.claude/rules/base.md`（APM 生成）経由でロードされる。`AGENTS.md` は Claude Code がネイティブに読まないため、意図的に依存しない。  
