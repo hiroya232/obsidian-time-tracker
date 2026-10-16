@@ -115,8 +115,8 @@ jobs:
         id: claude
         uses: anthropics/claude-code-action@1d6de8cb0c237e7c15e9e1bdf973826ebae490cc # v1
         env:
-          # Stop hook (rename-session-title.sh) は claude_agent_sdk (Python) を
-          # 要求しランナーには未導入のため、再入防止ガードを使って抑止する。
+          # Stop hook (rename-session-title.sh) がランナー上で claude CLI による
+          # タイトル生成を走らせないよう、再入防止ガードを使って抑止する。
           # 効かなくても全経路で fail-open するため実害はない。
           APM_SESSION_TITLE_HOOK_ACTIVE: "1"
         with:

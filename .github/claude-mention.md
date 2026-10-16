@@ -50,8 +50,8 @@ apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメ�
 | hook | 扱い |
 | --- | --- |
 | `PostToolUse` → `scan-injection.sh` | 発火する。Issue/PR 本文という untrusted 入力を扱うため価値が高く、`Materialize APM artifacts` で存在と実行権限を検証する |
-| `PreToolUse:Bash` → `block-dangerous-commands.sh` | Bash が allowedTools に無いため発火しない。検証もしない |
-| `Stop` → `rename-session-title.sh` | `APM_SESSION_TITLE_HOOK_ACTIVE` で抑止。Python の `claude_agent_sdk` を要求しランナーには未導入のため。効かなくても全経路で fail-open するため実害はない |
+| `PreToolUse:Bash\|Read` → `block-dangerous-commands.sh` | `Bash` 側は allowedTools に無いため発火しない。`Read` 側は、`Read` が既定で許可される場合に `.env` 等の読み取りで発火しうる。いずれも検証しない |
+| `Stop` → `rename-session-title.sh` | `APM_SESSION_TITLE_HOOK_ACTIVE` で抑止。ランナー上で `claude` CLI によるタイトル生成を走らせないため。効かなくても全経路で fail-open するため実害はない |
 
 ## skill・agent の露出  
 

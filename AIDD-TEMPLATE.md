@@ -160,7 +160,7 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
   - tcp/22 以外のポートで確立済みの接続は、`ESTABLISHED,RELATED` の許可により適用後も継続する。  
 - **L1: ユーザレベルの `~/.claude/`（dotfiles 経由で配布）**
   危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知。  
-  このテンプレートには同梱せず、dotfiles の `claude/settings.json` + `claude/hooks/` が
+  このテンプレートには同梱せず、dotfiles の `claude/settings.json`（deny ルール）と、agent-kit の `dev` プラグインが配布する hooks が
   コンテナ起動後に `~/.claude/` へ展開されて有効化される。
 
 許可ドメインの追加は [`init-firewall.sh`](.devcontainer/init-firewall.sh) を直接編集する。  
