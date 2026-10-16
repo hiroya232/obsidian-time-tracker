@@ -86,8 +86,9 @@ fi
 
 iptables -A OUTPUT -p udp --dport 53 -j ACCEPT
 iptables -A INPUT  -p udp --sport 53 -j ACCEPT
-iptables -A OUTPUT -p tcp --dport 22 -j ACCEPT
-iptables -A INPUT  -p tcp --sport 22 -m state --state ESTABLISHED -j ACCEPT
+# SSH は専用の許可を設けない。
+# GitHub 宛ては allowed-domains の ACCEPT で通る。
+# それ以外の宛先への SSH は外部への持ち出し経路になるため塞ぐ。
 iptables -A INPUT  -i lo -j ACCEPT
 iptables -A OUTPUT -o lo -j ACCEPT
 
@@ -133,6 +134,9 @@ fi
 iptables -P INPUT DROP
 iptables -P FORWARD DROP
 iptables -P OUTPUT DROP
+# postCreateCommand 中に確立された SSH セッションは conntrack に残り、下の ESTABLISHED 許可で通ってしまう。
+# ESTABLISHED の許可より前に、許可リスト外への tcp/22 を確立済みの接続も含めて塞ぐ。
+iptables -A OUTPUT -p tcp --dport 22 -m set ! --match-set allowed-domains dst -j REJECT --reject-with icmp-admin-prohibited
 iptables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -m set --match-set allowed-domains dst -j ACCEPT
