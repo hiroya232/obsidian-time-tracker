@@ -51,7 +51,9 @@ Issue: https://github.com/hiroya232/obsidian-time-tracker/issues/16
 `src/app/tracking.ts`:
 
 - 開始・停止・完了の各ユースケースが `getSettings()` の設定を上記の関数へ渡す。  
-  書き込みは `src/app/frontmatter-mutation.ts` の `writeFrontmatterUpdates` 経由で `applyFrontmatterUpdates` に届く。  
+  - 開始は `mutateFrontmatter` で `applyStartUpdates` を呼ぶ。  
+  - 停止（自動停止を含む）は `settleNoteAfterClose` が `mutateFrontmatter` で `applyCloseUpdates` を呼び、その中で `applyStopUpdates` に届く。  
+  - 完了は `completionUpdatesFor` の updates を `src/app/frontmatter-mutation.ts` の `writeFrontmatterUpdates` 経由で `applyFrontmatterUpdates` に渡す。  
 
 ### 4. テスト
 
@@ -61,7 +63,8 @@ Issue: https://github.com/hiroya232/obsidian-time-tracker/issues/16
 - 受け入れ条件「設定値を変えた場合の開始・停止・完了の挙動がテストで検証されている」は、次の2層でカバーする。  
   - 「どの値をどの形で書き込むか」を決める `src/core/` の純粋関数（`wrapLikeCurrent`・`pausedStatusFor`・`applyStopUpdates`・`completionUpdatesFor`）を直接検証する。  
     開始側の設定値への追従は `wrapLikeCurrent` のテストで担保する。  
-  - 設定値を純粋関数へ渡す `src/app/tracking.ts` の配線は、in-memory ports を使う `src/app/tracking.test.ts` で検証する（完了時に `statusCompleted` が書かれるケースなど）。  
+  - 設定値を純粋関数へ渡す `src/app/tracking.ts` の配線のうち、完了は in-memory ports を使う `src/app/tracking.test.ts` が `statusCompleted` の追従を検証する。  
+    開始・停止の配線は、`tracking.test.ts` に設定値を変えたケースがなく、自動テストでは検証されない。  
 - 自動テストの対象外とするのは、Obsidian API に依存する `src/main.ts` と `src/adapters/` に限る。  
 
 ### 5. `docs/spec.md`
