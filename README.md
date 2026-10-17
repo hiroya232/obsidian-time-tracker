@@ -9,7 +9,7 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 
 - 1セッション1行の明細を Markdown テーブル（`time-log.md`）に積み上げる。  
 - 各タスクノートの frontmatter に、明細から算出した累計時間・日付ごとの内訳（`daily_minutes`）を書き戻す。  
-- 累計・今日/今月の集計を Bases のテーブルで表示できる（サンプル: [docs/samples/work-time.base](docs/samples/work-time.base)）。  
+- 累計・今日/今月/先月の集計を Bases のテーブルで表示できる（サンプル: [docs/samples/work-time.base](docs/samples/work-time.base)）。  
   タグ別のグループ化や日別・月別の推移表示は運用・拡張で扱う。  
 
 集計軸をどう束ねるか（タグ／リンク／プロパティ）は運用側の判断とし、プラグインは「対象ノートに紐づく時間を正確に記録する」ことだけに責任を持つ。  

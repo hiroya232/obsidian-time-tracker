@@ -11,64 +11,68 @@ Issue: https://github.com/hiroya232/obsidian-time-tracker/issues/16
 
 ## 変更対象
 
-### 1. `src/status.ts`
+### 1. `src/core/status.ts`
 
 - リスト型プロパティ（配列）には要素数1の配列という形を保って書き込む処理を、共有の純粋関数 `wrapLikeCurrent(current: unknown, value: string): unknown` として切り出す（`Array.isArray(current) ? [value] : value`）。  
-  この配列包み直しは `main.ts` の開始処理（`main.ts:542-544`）・停止処理の呼び出し側（`main.ts:523-525`）・`applyFrontmatterUpdates` の汎用分岐（`main.ts:483-488`）の3箇所に重複しているため、停止・完了に設定値を渡す口を増やす際にまとめて解消する。  
-- `startStatusFor(current: unknown, inProgressValue: string): unknown` を追加する。  
-  中身は `wrapLikeCurrent(current, inProgressValue)`。  
-  計測開始時にどの値・どの形（配列/スカラー）で書き込むかを決める。  
-- `pausedStatusFor` のシグネチャを `pausedStatusFor(current: unknown, inProgressValue: string, pausedValue: string): unknown | null` に変更する。  
-  比較対象を引数化し、一致したときの返り値も `wrapLikeCurrent(current, pausedValue)` にする（形まで含めて返すため、呼び出し側の配列包み直しは不要になる）。  
-- `STATUS_IN_PROGRESS` / `STATUS_PAUSED` / `STATUS_COMPLETED` の3定数は残す（`DEFAULT_SETTINGS` の初期値の一次情報源として `settings.ts` から参照する）。  
-- `wrapLikeCurrent` / `startStatusFor` / `pausedStatusFor` をすべて export する（`wrapLikeCurrent` は `main.ts` の `applyFrontmatterUpdates` からも使う）。  
+  開始・停止・完了の3つの書き込みで同じ包み直しが必要になるため、設定値を渡す口を増やす際にまとめて共有する。  
+- `pausedStatusFor` のシグネチャを `pausedStatusFor(current: unknown, inProgressValue: string, pausedValue: string): unknown` にする。  
+  比較対象を引数化し、一致したときの返り値は `wrapLikeCurrent(current, pausedValue)`、一致しなければ `null` にする。  
+  形（配列/スカラー）まで含めて返すため、呼び出し側の配列包み直しは不要になる。  
+- 開始用の専用関数は設けない。  
+  開始は呼び出し側で `wrapLikeCurrent(currentStatus, settings.statusInProgress)` を直接使う。  
+- `STATUS_IN_PROGRESS` / `STATUS_PAUSED` / `STATUS_COMPLETED` の3定数は残す（`DEFAULT_SETTINGS` の初期値の一次情報源として `src/core/settings.ts` から参照する）。  
+- `wrapLikeCurrent` / `pausedStatusFor` を export する（`wrapLikeCurrent` は `src/core/frontmatter.ts` の `applyFrontmatterUpdates` と `applyStartUpdates` からも使う）。  
 
-### 2. `src/settings.ts`
+### 2. 設定の型・既定値・設定画面
 
-- `TimeTrackerSettings` に `statusInProgress: string` / `statusPaused: string` / `statusCompleted: string` を追加する（`settings.ts:8` 付近、`statusProperty` の次）。  
-- `DEFAULT_SETTINGS` に3項目を追加し、値は `status.ts` から import した `STATUS_IN_PROGRESS` / `STATUS_PAUSED` / `STATUS_COMPLETED` を充てる（`settings.ts:16-26`）。  
-- `display()` 内、「ステータスプロパティ名」の設定項目（`settings.ts:71-77`）の直後に3つのテキスト項目を追加する。  
-  既存の `statusProperty` と同一パターン（空なら `DEFAULT_SETTINGS.X` にフォールバック、`this.plugin.invalidateUndoSnapshot()` を呼ぶ）を踏襲する。  
+`src/core/settings.ts`:
+
+- `TimeTrackerSettings` に `statusInProgress: string` / `statusPaused: string` / `statusCompleted: string` を `statusProperty` の次に追加する。  
+- `DEFAULT_SETTINGS` に3項目を追加し、値は `status.ts` から import した `STATUS_IN_PROGRESS` / `STATUS_PAUSED` / `STATUS_COMPLETED` を充てる。  
+
+`src/ui/settings-tab.ts`:
+
+- `TimeTrackerSettingTab.display()` で「ステータスプロパティ名」の設定項目の直後に3つのテキスト項目を追加する。  
+  既存の `addTrimmedTextSetting` を使い、`statusProperty` と同一のパターン（前後の空白を除く、空なら `DEFAULT_SETTINGS.X` にフォールバック、`this.plugin.invalidateUndoSnapshot()` を呼ぶ）を踏襲する。  
   項目名: 「着手中ステータス値」「保留ステータス値」「完了ステータス値」。  
 
-### 3. `src/main.ts`
+### 3. frontmatter の書き込み
 
-- `main.ts:22` の import を `pausedStatusFor` に加えて `startStatusFor`, `wrapLikeCurrent` を追加する形にする（`STATUS_COMPLETED`, `STATUS_IN_PROGRESS` は外す）。  
-- `applyFrontmatterUpdates` の汎用分岐（`main.ts:483-488`）: 独自の配列判定をやめ、`typeof value === 'string'` のときだけ `frontmatter[key] = wrapLikeCurrent(frontmatter[key], value)` を呼ぶ。  
-  `value` が文字列でない場合（undo/redo復元などで既に配列の形で渡された場合）はそのまま代入する分岐を維持する。  
-  この関数は `completeTask` からも呼ばれるため、`completedStatusValue` のような専用関数は追加せず、この汎用分岐だけで完了時のステータス値の形（配列/スカラー）を担保する。  
-- `applyStopFrontmatterUpdates`（`main.ts:519-526`）:  
-  ```
-  const currentStatus = frontmatter[this.settings.statusProperty];
-  const paused = pausedStatusFor(currentStatus, this.settings.statusInProgress, this.settings.statusPaused);
-  if (paused !== null) {
-    frontmatter[this.settings.statusProperty] = paused;
-  }
-  ```
-- `applyStartFrontmatterUpdates`（`main.ts:541-544`）:  
-  ```
-  const currentStatus = frontmatter[this.settings.statusProperty];
-  frontmatter[this.settings.statusProperty] = startStatusFor(currentStatus, this.settings.statusInProgress);
-  ```
-- `completeTask`（`main.ts:907`）: `STATUS_COMPLETED` を `this.settings.statusCompleted` に置き換える。  
-- `main.ts:554` のコメントは `STATUS_IN_PROGRESS` / `STATUS_PAUSED` という識別子名で説明しているが、この2定数への直接依存がなくなるため「着手中の値」「保留の値」という表現に修正する。  
+`src/core/frontmatter.ts`:
+
+- `FrontmatterSettings` の `Pick` に `statusInProgress` / `statusPaused` / `statusCompleted` を加える。  
+- `applyFrontmatterUpdates` の汎用分岐: 独自の配列判定をやめ、ステータスプロパティへ文字列を書くときだけ `frontmatter[key] = wrapLikeCurrent(frontmatter[key], value)` を呼ぶ。  
+  文字列でない値（undo/redo復元などで既に配列の形で渡された値）はそのまま代入する。  
+  完了時の書き込みも `completionUpdatesFor` が返す updates をこの関数で適用するため、完了専用の値決定関数は追加せず、この汎用分岐だけで完了時のステータス値の形（配列/スカラー）を担保する。  
+- `applyStopUpdates`: 現在のステータスと `settings.statusInProgress` / `settings.statusPaused` を `pausedStatusFor` に渡し、`null` でなければその返り値を書く。  
+- `applyStartUpdates`: `wrapLikeCurrent(currentStatus, settings.statusInProgress)` を書く。  
+- `completionUpdatesFor`: ステータスの値に `settings.statusCompleted` を使う。  
+
+`src/app/tracking.ts`:
+
+- 開始・停止・完了の各ユースケースが `getSettings()` の設定を上記の関数へ渡す。  
+  - 開始は `mutateFrontmatter` で `applyStartUpdates` を呼ぶ。  
+  - 停止（自動停止を含む）は `settleNoteAfterClose` が `mutateFrontmatter` で `applyCloseUpdates` を呼び、その中で `applyStopUpdates` に届く。  
+  - 完了は `completionUpdatesFor` の updates を `src/app/frontmatter-mutation.ts` の `writeFrontmatterUpdates` 経由で `applyFrontmatterUpdates` に渡す。  
 
 ### 4. テスト
 
-- `src/status.test.ts`: `pausedStatusFor` の既存12ケースをシグネチャに合わせて更新する（`inProgressValue`/`pausedValue` を明示引数化、配列入力時の期待値を `STATUS_PAUSED` から `[STATUS_PAUSED]` に修正）。  
-- `startStatusFor` の新規テストを追加する: スカラー入力→スカラーで返る、配列入力→要素数1の配列で返る。  
-- `wrapLikeCurrent` の新規テストを追加する: 配列/非配列それぞれの入力で期待した形になることを確認する。  
-- 上記3関数それぞれに、デフォルト値とは異なる任意の文字列（例: `'InProgress'` / `'OnHold'` / `'Finished'`）を渡すケースを最低1件ずつ追加し、戻り値が引数（＝設定値）に追従することを検証する。  
-- 受け入れ条件「設定値を変えた場合の開始・停止・完了の挙動がテストで検証されている」は、開始（`startStatusFor`）・停止（`pausedStatusFor`）・完了（`applyFrontmatterUpdates` が委譲する `wrapLikeCurrent`）が「どの値をどの形で書き込むか」を決める純粋関数に集約されるため、この3関数を `status.test.ts` で直接検証することでカバーする。  
-  `main.ts` 側で `this.settings.statusInProgress` 等を関数に渡す配線部分（Obsidian の `App`/`TFile` に依存するコード）は、既存の `main.ts`/`settings.ts` と同様に自動テストの対象外とする。  
-  このリポジトリには Obsidian 実行時モックの基盤が無く（`obsidian` パッケージは型定義のみで実行時解決不能）、新設は本Issueの要件に必須ではないためスコープに含めない。  
+- `src/core/status.test.ts`: `pausedStatusFor` の既存ケースを新しいシグネチャに合わせる（`inProgressValue` / `pausedValue` を明示引数化し、配列入力時の期待値は `[STATUS_PAUSED]`）。  
+- `wrapLikeCurrent` のテストを追加する: 配列/非配列それぞれの入力で期待した形になることを確認する。  
+- `wrapLikeCurrent` / `pausedStatusFor` と、`src/core/frontmatter.test.ts` の `applyStopUpdates` / `completionUpdatesFor` それぞれに、デフォルト値とは異なる任意の文字列（例: `'InProgress'` / `'OnHold'` / `'Done'`）を渡すケースを最低1件ずつ追加し、戻り値が設定値に追従することを検証する。  
+- 受け入れ条件「設定値を変えた場合の開始・停止・完了の挙動がテストで検証されている」は、次の2層でカバーする。  
+  - 「どの値をどの形で書き込むか」を決める `src/core/` の純粋関数（`wrapLikeCurrent`・`pausedStatusFor`・`applyStopUpdates`・`completionUpdatesFor`）を直接検証する。  
+    開始側の設定値への追従は `wrapLikeCurrent` のテストで担保する。  
+  - 設定値を純粋関数へ渡す `src/app/tracking.ts` の配線のうち、完了は in-memory ports を使う `src/app/tracking.test.ts` が `statusCompleted` の追従を検証する。  
+    開始・停止の配線は、`tracking.test.ts` に設定値を変えたケースがなく、自動テストでは検証されない。  
+- 自動テストの対象外とするのは、Obsidian API に依存する `src/main.ts` と `src/adapters/` に限る。  
 
 ### 5. `docs/spec.md`
 
-- `docs/spec.md:210-225`（2.7 設定項目）の表に、着手中・保留・完了のステータス値設定3項目を追加する。  
-- `docs/spec.md:109` の「ログファイル／frontmatterプロパティ名などの設定変更時も履歴と照合用ログを消去する」という記述に、ステータス値の変更も対象である旨を含める。  
-- `docs/spec.md:72-84`（ステータスの語彙）の表が `30_Paused`/`40_Doing`/`50_Done` を固定値であるかのように記載している箇所を、設定可能なデフォルト値である旨が伝わる表現にする。  
-- `docs/spec.md:187-208`（2.6 コマンド一覧）で `40_Doing`/`30_Paused`/`50_Done` をハードコードして説明している箇所（計測開始・停止・完了のステータス遷移の記述）も同様にする。  
+- 2.7 設定項目の表に、着手中・保留・完了のステータス値設定を追加する。  
+- 2.2 の「取り消した操作をやり直す」コマンドの説明にある「設定変更時も履歴と照合用ログを消去する」という記述が、ステータス値の変更も対象に含むことを明示する。  
+- 1.2 のステータスの語彙の表が `30_Paused` / `40_Doing` / `50_Done` を固定値であるかのように記載している箇所を、設定可能な既定値である旨が伝わる表現にする。  
+- 2.6 コマンド一覧で `40_Doing` / `30_Paused` / `50_Done` をハードコードして説明している箇所（計測開始・停止・完了のステータス遷移の記述）も同様にする。  
 
 ## 対象外（Issueの対象外節と同じ）
 
