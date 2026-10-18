@@ -60,8 +60,11 @@ ENV NPM_CONFIG_PREFIX=/home/node/.local
 
 # APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
 # root 段階ではインストーラが拒否するため node ユーザとして ~/.local に入れる
-# apm.lock.yaml の apm_version と揃えて固定し、無指定インストールによる再現性の崩れを防ぐ
-RUN curl -fsSL https://aka.ms/apm-unix | VERSION=v0.31.0 sh && apm --version
+# インストーラは aka.ms（main ブランチ）ではなく、リリース tag の commit SHA で固定する。
+# VERSION は導入する CLI の版。apm.lock.yaml の apm_version と両方そろえる。
+# 更新: apm_version を上げたら、gh api repos/microsoft/apm/commits/vX.Y.Z --jq .sha で commit SHA を取り、
+# 下の URL の SHA と VERSION= を書き換える（.github/workflows/claude.yml の VERSION= も同版にする）。
+RUN curl -fsSL https://raw.githubusercontent.com/microsoft/apm/8fd10ac5eafee7ca77d41cc34ba139d812fdacd5/install.sh | VERSION=v0.31.0 sh && apm --version
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
