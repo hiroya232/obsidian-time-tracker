@@ -77,7 +77,8 @@ image ビルドと CI が取得する外部コードは、タグやブランチ�
 
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
-| RTK | [`.devcontainer/install-rtk.sh`](.devcontainer/install-rtk.sh) が版とプラットフォーム別アーカイブの SHA-256 を持ち、ダウンロード後に照合する | `RTK_VERSION` と 4 つのダイジェスト |
+| APM | [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) が `microsoft/apm` のタグ付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | タグ URL（`.../apm/<版>/install.sh`）と `VERSION=`。`apm.lock.yaml` の `apm_version` と同じ版にする |
+| RTK | [`.devcontainer/install-rtk.sh`](.devcontainer/install-rtk.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 4 つのダイジェスト |
 | mise | `Dockerfile` の `COPY --from=ghcr.io/jdx/mise:<版>@sha256:...` | 版と digest |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント（Dependabot が追従する） |
 
