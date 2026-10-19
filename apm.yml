@@ -11,8 +11,8 @@ targets:
   - cursor
 dependencies:
   apm:
-    - hiroya232/agent-kit/plugins/core#5c184a4
-    - hiroya232/agent-kit/plugins/dev#5c184a4
+    - hiroya232/agent-kit/plugins/core
+    - hiroya232/agent-kit/plugins/dev
   mcp: []
 includes: auto
 scripts: {}
