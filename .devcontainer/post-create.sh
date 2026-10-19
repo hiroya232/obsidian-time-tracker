@@ -32,7 +32,7 @@ fi
 if [ "$(head -1 README.md 2>/dev/null)" = "# aidd-template" ]; then
   exclude_file=".git/info/exclude"
   mkdir -p "$(dirname "${exclude_file}")" 2>/dev/null || true
-  for dir in /.agents/ /.claude/ /.codex/ /.cursor/ /.mcp.json /.github/agents/ /.github/instructions/ \
+  for dir in /.agents/ /.claude/ /.codex/ /.mcp.json /.github/agents/ /.github/instructions/ \
     /.github/prompts/ /.github/hooks/ /.github/skills/; do
     grep -qxF "${dir}" "${exclude_file}" 2>/dev/null || printf '%s\n' "${dir}" >>"${exclude_file}" 2>/dev/null || true
   done
@@ -48,7 +48,7 @@ fi
 # 取得できない。checksにAPM展開物は不要なため、SKIP_APM_INSTALL=1 でスキップする。
 if [ "${SKIP_APM_INSTALL:-}" = "1" ]; then
   echo "[i] SKIP_APM_INSTALL=1 のため apm install をスキップします" >&2
-elif ! timeout 120 env APM_LEGACY_SKILL_PATHS=1 apm install; then
+elif ! timeout 120 apm install; then
   cat >&2 <<'MSG'
 [!] APM依存のセットアップに失敗しました（コンテナ作成は継続します）。
     GitHub 認証が転送されていない、またはタイムアウト（120秒）した可能性があります。
