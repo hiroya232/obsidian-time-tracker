@@ -8,10 +8,11 @@ author: hiroya232
 targets:
   - claude
   - codex
+  - cursor
 dependencies:
   apm:
-    - hiroya232/agent-kit/plugins/core
-    - hiroya232/agent-kit/plugins/dev
+    - hiroya232/agent-kit/plugins/core#5c184a4
+    - hiroya232/agent-kit/plugins/dev#5c184a4
   mcp: []
 includes: auto
 scripts: {}
