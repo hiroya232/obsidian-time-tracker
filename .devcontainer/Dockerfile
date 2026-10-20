@@ -44,7 +44,7 @@ RUN mkdir -p /home/node/.claude /home/node/.codex /commandhistory \
     && chown -R node:node /home/node/.claude /home/node/.codex /commandhistory
 
 # mise — ランタイムと CLI の導入に使う。
-# 公式イメージはリリース時に署名付きチェックサムで検証したバイナリを格納しており、digest を固定して差し替えを防ぐ。
+# 公式イメージは署名付きチェックサムで検証済みのバイナリを格納しており、digest を固定して差し替えを防ぐ。
 COPY --from=ghcr.io/jdx/mise:2026.10.7@sha256:66d03744d53f7da73eb3065b166151d48314c652985bdc420881376a4458aa67 /usr/local/bin/mise /usr/local/bin/mise
 
 USER node
@@ -60,8 +60,11 @@ ENV NPM_CONFIG_PREFIX=/home/node/.local
 
 # APM (Agent Package Manager) — マーケットプレイス publisher/consumer 運用に使用
 # root 段階ではインストーラが拒否するため node ユーザとして ~/.local に入れる
-# apm.lock.yaml の apm_version と揃えて固定し、無指定インストールによる再現性の崩れを防ぐ
-RUN curl -fsSL https://aka.ms/apm-unix | VERSION=v0.31.0 sh && apm --version
+# インストーラは aka.ms（main ブランチ）ではなく、リリース tag の commit SHA で固定する。
+# VERSION は導入する CLI の版。apm.lock.yaml の apm_version と両方そろえる。
+# 更新: apm_version を上げたら、gh api repos/microsoft/apm/commits/vX.Y.Z --jq .sha で commit SHA を取り、
+# 下の URL の SHA と VERSION= を書き換える。
+RUN curl -fsSL https://raw.githubusercontent.com/microsoft/apm/8fd10ac5eafee7ca77d41cc34ba139d812fdacd5/install.sh | VERSION=v0.31.0 sh && apm --version
 
 RUN curl -fsSL https://claude.ai/install.sh | bash
 
@@ -76,15 +79,21 @@ RUN CODEX_INSTALL_DIR=/home/node/.local/bin \
     && codex --version
 
 # RTK (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用するため image に同梱する
-# 無指定だとインストーラがその時点の latest を取得し再現性が崩れるため、バージョンを固定する
-RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | RTK_VERSION=v0.49.0 sh && rtk --version
+# バージョンとアーカイブの SHA-256 は .devcontainer/install-rtk.sh に固定している。
+# USER node で root 所有のファイルを /tmp から消せないため、node 所有で COPY する。
+COPY --chown=node:node .devcontainer/install-rtk.sh /tmp/install-rtk.sh
+RUN sh /tmp/install-rtk.sh && rm /tmp/install-rtk.sh && rtk --version
 
-# リポジトリの mise.toml / mise.lock に書かれたランタイムと CLI をビルド時に入れる。
-# 実行時はファイアウォールが導入先を塞ぐため、ビルド時に行う。
-# これらはリポジトリ側の所有物で、無い場合は何も入れない。
+# リポジトリの mise.toml / mise.lock / .mise/ に書かれたランタイムと CLI を、ビルド時に入れる。
+# 実行時はファイアウォールが導入先を塞ぐ。
+# どれも無ければ何も入れない。
 # ワイルドカードは一致が無くても COPY を失敗させない。
+# .mise/ は pypi: ツールの依存ロック（サイドカー）で、mise.lock が相対パスで参照する。
+# [.]mise は .mise ディレクトリだけに一致する。
+# 素の .mise だと無い場合に COPY が失敗する。
 WORKDIR /tmp/mise
 COPY --chown=node:node mise.toml* mise.lock* ./
+COPY --chown=node:node [.]mise ./.mise/
 RUN if [ -f mise.toml ]; then mise trust && mise install --locked; fi \
     && rm -rf /home/node/.cache/mise
 

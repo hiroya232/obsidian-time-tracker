@@ -8,6 +8,7 @@ author: hiroya232
 targets:
   - claude
   - codex
+  - cursor
 dependencies:
   apm:
     - hiroya232/agent-kit/plugins/core
