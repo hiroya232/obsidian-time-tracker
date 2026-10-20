@@ -1,4 +1,4 @@
-name: ci
+name: verify-devcontainer
 
 on:
   push:
@@ -13,12 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  build-and-start:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Run checks in the existing DevContainer
+      - name: Build and start the DevContainer
         uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3
         # 削除予定の回避策。
         # Buildx 0.37.2 は bake のファイル読み取り権限（--allow fs.read）の検査を強制する。
@@ -39,9 +39,9 @@ jobs:
         env:
           BUILDX_BAKE_ENTITLEMENTS_FS: "0"
         with:
-          runCmd: .github/scripts/run-agent-checks.sh
+          runCmd: .github/scripts/check-claude-workflow.sh
           # このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定されるため、
-          # 非公開APM依存は取得できない。checksにAPM展開物は不要なので apm install をスキップし、
+          # 非公開APM依存は取得できない。CIの検証にAPM展開物は不要なので apm install をスキップし、
           # トークンはファイアウォール初期化のGitHub Meta API認証にのみ使う。
           env: |
             SKIP_APM_INSTALL=1
