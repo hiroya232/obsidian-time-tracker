@@ -39,7 +39,8 @@ jobs:
         env:
           BUILDX_BAKE_ENTITLEMENTS_FS: "0"
         with:
-          runCmd: .github/scripts/check-claude-workflow.sh
+          # runCmd を省略するとコンテナが起動しない。何もしない true で起動だけを検証する。
+          runCmd: "true"
           # このトークンは読み取り専用で、GitHub Actionsによりこのリポジトリに限定されるため、
           # 非公開APM依存は取得できない。CIの検証にAPM展開物は不要なので apm install をスキップし、
           # トークンはファイアウォール初期化のGitHub Meta API認証にのみ使う。

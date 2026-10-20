@@ -1,6 +1,6 @@
 # AI駆動開発コンテナテンプレート
 
-GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対話的なコーディングと、GitHub Actions 上での `@claude` メンションによる AI 支援を、セキュアに実行するためのテンプレート。
+GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対話的なコーディングを、セキュアに実行するためのテンプレート。
 
 > [!IMPORTANT]
 > このファイルは aidd-template が管理する。  
@@ -77,7 +77,7 @@ image ビルドと CI が取得する外部コードは、タグやブランチ�
 
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
-| APM | [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `install.sh` の commit SHA と `VERSION=`（`apm.lock.yaml` の `apm_version` と同版）。[`.github/workflows/claude.yml`](.github/workflows/claude.yml) の `VERSION=` も同版にする |
+| APM | [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `install.sh` の commit SHA と `VERSION=`（`apm.lock.yaml` の `apm_version` と同版） |
 | RTK | [`.devcontainer/install-rtk.sh`](.devcontainer/install-rtk.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 4 つのダイジェスト |
 | mise | `Dockerfile` の `COPY --from=ghcr.io/jdx/mise:<版>@sha256:...` | 版と digest |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント（Dependabot が追従する） |
@@ -114,7 +114,6 @@ image のビルド時に `mise install --locked` で導入する。
 ### GitHub Actions ワークフロー
 
 - `verify-devcontainer` — push（main）・pull_request で起動し、DevContainer の build と起動を検証する
-- `claude` — Issue・PR コメントの `@claude` メンションで起動し、その場で応答して変更やコミットを行う
 
 一覧・詳細は [`.github/WORKFLOWS.md`](.github/WORKFLOWS.md) を参照。
 
