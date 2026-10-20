@@ -80,7 +80,7 @@ image ビルドと CI が取得する外部コードは、タグやブランチ�
 | APM | [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `install.sh` の commit SHA と `VERSION=`（`apm.lock.yaml` の `apm_version` と同版） |
 | RTK | [`.devcontainer/install-rtk.sh`](.devcontainer/install-rtk.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 4 つのダイジェスト |
 | mise | `Dockerfile` の `COPY --from=ghcr.io/jdx/mise:<版>@sha256:...` | 版と digest |
-| GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント（Dependabot が追従する） |
+| GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
 
 RTK のリリースアセットは公開後に差し替えられる。  
 同じリリースの `checksums.txt` も同時に差し替えられると検証を通ってしまうため、期待するダイジェストをリポジトリ側に持つ。  
