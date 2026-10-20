@@ -14,7 +14,7 @@ DevContainer が build でき、起動時のファイアウォール初期化ま
 | ジョブ | `build-and-start`（`ubuntu-24.04`） |
 | secrets | 不要。`github.token` のみ |
 
-[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml) (3-6, 8-9, 11-13, 15-17, 48-49)  
+[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml)  
 
 リポジトリ設定で次を構成する。  
 
@@ -29,7 +29,7 @@ DevContainer が build でき、起動時のファイアウォール初期化ま
 | --- | --- |
 | `Build and start the DevContainer` | `devcontainers/ci@v0.3` で DevContainer を build して起動する |
 
-[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml) (21-22, 41-43)  
+[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml)  
 
 `runCmd` を省略するとコンテナが起動しないため、何もしない `true` を指定して起動だけを検証する。  
 起動時に `postStartCommand` が `init-firewall.sh` を実行し、example.com の遮断と api.github.com への到達を自己検査する。  
@@ -43,7 +43,7 @@ DevContainer に渡す env は次のとおり。
 | `GITHUB_APM_PAT` | `${{ github.token }}` | `init-firewall.sh` の GitHub Meta API 認証。read-only かつ当該リポジトリ限定 |
 | `GIT_TERMINAL_PROMPT` | `0` | 認証失敗時のハング防止 |
 
-[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml) (47-50)  
+[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml)  
 
 ステップ直下の `env:` は、ホスト側の docker / bake 全体に効く env を渡す。  
 コンテナ内の `runCmd` には渡らず、コンテナ内向けは `with.env` で渡す。  
@@ -52,7 +52,7 @@ DevContainer に渡す env は次のとおり。
 | --- | --- | --- |
 | `BUILDX_BAKE_ENTITLEMENTS_FS` | `0` | bake のファイル読み取り権限（`--allow fs.read`）の検査を無効にする。上流の不具合に対する削除予定の回避策で、原因・上流参照・削除条件は `verify-devcontainer.yml` のコメントに記す |
 
-[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml) (39-40)  
+[.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml)  
 
 ## テスト方針
 
