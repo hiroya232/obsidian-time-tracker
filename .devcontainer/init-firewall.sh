@@ -104,7 +104,7 @@ ALLOWED_DOMAINS=(
   "downloads.claude.ai"
   "console.anthropic.com"
   "registry.npmjs.org"
-  # PyPI — codd-dev の導入用（AGENTS.md 参照）
+  # PyPI — codd-dev の導入用（.devcontainer/Dockerfile の uv tool install 参照）
   "pypi.org"
   "files.pythonhosted.org"
   "sentry.io"

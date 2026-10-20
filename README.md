@@ -23,7 +23,6 @@ Obsidian で 1タスク=1ノートのタスク管理をしていると、**そ�
 | [docs/architecture.md](docs/architecture.md) | アーキテクチャ — 層構成・依存ルール・実装上の不変条件 |
 | [docs/tech-stack.md](docs/tech-stack.md) | 技術選定 — 採用技術と選定理由 |
 | [AGENTS.md](AGENTS.md) | 開発方針 — 記述規約・段階的実装・YAGNI |
-| [SECURITY.md](SECURITY.md) | セキュリティ — ファイアウォール構成・注意事項 |
 
 ## AI駆動開発環境
 

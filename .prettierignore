@@ -11,6 +11,5 @@ docs/
 README.md
 AGENTS.md
 CLAUDE.md
-SECURITY.md
 apm.lock.yaml
 apm.yml
