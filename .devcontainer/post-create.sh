@@ -44,8 +44,8 @@ fi
 # 更新の有無は post-start.sh の apm outdated で通知する。
 # exec </dev/null は標準入力待ちのブロックしか防げず、GitHub認証やネットワークの
 # ハングは防げないため、timeoutで実行時間に上限を設ける。
-# CI（ci.yml）は GITHUB_TOKEN の権限がこのリポジトリに限定され、private なAPM依存を
-# 取得できない。checksにAPM展開物は不要なため、SKIP_APM_INSTALL=1 でスキップする。
+# CI（verify-devcontainer.yml）は GITHUB_TOKEN の権限がこのリポジトリに限定され、private なAPM依存を
+# 取得できない。CIの検証にAPM展開物は不要なため、SKIP_APM_INSTALL=1 でスキップする。
 if [ "${SKIP_APM_INSTALL:-}" = "1" ]; then
   echo "[i] SKIP_APM_INSTALL=1 のため apm install をスキップします" >&2
 elif ! timeout 120 apm install; then

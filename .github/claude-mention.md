@@ -41,7 +41,7 @@ Issue または PR のコメント・レビュー・Issue 本文/タイトルへ
 | `$GITHUB_WORKSPACE/.claude/` | コピー後の実体。`claude-code-action` の `settingSources` (`project`) が読む | 使う |
 | ランナーの `~/.claude` | `settingSources` の `user` が見る場所 | ランナーに存在せず実質無効 |
 
-apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメージ（`.devcontainer/Dockerfile`）は、`ci.yml` が使うが、本経路では**起動しない**。`.claude/` の生成に必要なのは apm CLI のみのため、コンテナのビルドと apt パッケージ群は不要と判断している。  
+apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメージ（`.devcontainer/Dockerfile`）は、`verify-devcontainer.yml` が使うが、本経路では**起動しない**。`.claude/` の生成に必要なのは apm CLI のみのため、コンテナのビルドと apt パッケージ群は不要と判断している。  
 
 ## hooks  
 
@@ -61,7 +61,7 @@ apm CLI・Claude Code CLI・Codex CLI・rtk を同梱した DevContainer イメ�
 
 Claude 自身は検証コマンドを実行しない（`allowedTools` に任意 Bash が無い）。検証は push 後の PR に委ねる。  
 
-Claude GitHub App のトークンで push されたブランチに PR を作ると、`GITHUB_TOKEN` push の再帰防止の対象外なので `ci.yml` の `pull_request` トリガーが発火し、DevContainer 内で既存の検証（`run-agent-checks.sh`）が実行される。  
+Claude GitHub App のトークンで push されたブランチに PR を作ると、`GITHUB_TOKEN` push の再帰防止の対象外なので `verify-devcontainer.yml` の `pull_request` トリガーが発火し、DevContainer の build と起動が検証される。  
 
 CI が落ちた場合は、**PR コメント**に `@claude` と書けば `mcp__github_ci__*` のツールでジョブログを読んで修正できる（PR 文脈でのみ有効。Issue 文脈では利用できない）。この経路には `claude.yml` の `actions: read` 権限が前提になる。  
 

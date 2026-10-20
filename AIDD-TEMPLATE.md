@@ -113,10 +113,13 @@ image のビルド時に `mise install --locked` で導入する。
 
 ### GitHub Actions ワークフロー
 
-- `ci` — push（main）・pull_request で起動し、lint・test・build を行う
+- `verify-devcontainer` — push（main）・pull_request で起動し、DevContainer の build と起動を検証する
 - `claude` — Issue・PR コメントの `@claude` メンションで起動し、その場で応答して変更やコミットを行う
 
 一覧・詳細は [`.github/WORKFLOWS.md`](.github/WORKFLOWS.md) を参照。
+
+テンプレートは利用側の lint・test・build を CI で実行しない。  
+利用側は、自分のワークフローで lint・test・build を実行し、そのチェックを必須ステータスチェックに加える。  
 
 ## PR テンプレート
 
