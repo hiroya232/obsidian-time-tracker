@@ -118,6 +118,8 @@ image のビルド時に `mise install --locked` で導入する。
 
 一覧・詳細は [`.github/WORKFLOWS.md`](.github/WORKFLOWS.md) を参照。
 
+テスト方針は [`.github/verify-devcontainer.md`](.github/verify-devcontainer.md#テスト方針) を参照。
+
 テンプレートは利用側の lint・test・build を CI で実行しない。  
 利用側は、自分のワークフローで lint・test・build を実行し、そのチェックを必須ステータスチェックに加える。  
 

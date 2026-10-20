@@ -55,3 +55,26 @@ DevContainer に渡す env は次のとおり。
 | `BUILDX_BAKE_ENTITLEMENTS_FS` | `0` | bake のファイル読み取り権限（`--allow fs.read`）の検査を無効にする。上流の不具合に対する削除予定の回避策で、原因・上流参照・削除条件は `verify-devcontainer.yml` のコメントに記す |
 
 [.github/workflows/verify-devcontainer.yml](workflows/verify-devcontainer.yml) (39-40)  
+
+## テスト方針
+
+テンプレートは、全プロジェクトが共有する開発環境の前提だけをテストする。  
+利用側のコードと lint・test・build は、利用側の責務としてテストしない。  
+
+| 区分 | 対象 | 手段 |
+| --- | --- | --- |
+| テストする | DevContainer の build と起動 | 上記のワークフロー |
+| テストする | ファイアウォールの自己検査（example.com の遮断と api.github.com への到達） | 起動時に `init-firewall.sh` が実行し、失敗すると起動と CI が失敗する |
+| テストする | `claude.yml` のセキュリティ前提 | `check-claude-workflow.sh`（`claude.yml` がある間だけ） |
+| テストしない | テンプレートのスクリプトの単体テスト | 変更頻度が低く、壊れると起動の失敗として現れる |
+| テストしない | APM・RTK・mise など外部ツールの動作 | 版と配布物の内容の固定で担保する（[外部コードの固定](../AIDD-TEMPLATE.md#外部コードの固定)） |
+
+実行場面ごとの扱いは次のとおり。  
+
+- CI は、PR と main への push で DevContainer の起動を検証する。  
+- 手元では、コンテナの起動のたびにファイアウォールの自己検査が走る。  
+- ホストからの push と `@claude` の実行中は、テンプレートは何も実行しない。  
+
+失敗は理由を出して非0で終了する。  
+`post-create.sh` だけは、ライフサイクルを止めないために失敗しても成功終了する。  
+その失敗は `post-create-failed.log` に記録され、`post-start.sh` が起動時に再掲する。  
