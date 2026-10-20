@@ -75,6 +75,9 @@ DevContainer に渡す env は次のとおり。
 - 手元では、コンテナの起動のたびにファイアウォールの自己検査が走る。  
 - ホストからの push と `@claude` の実行中は、テンプレートは何も実行しない。  
 
-失敗は理由を出して非0で終了する。  
-`post-create.sh` だけは、ライフサイクルを止めないために失敗しても成功終了する。  
-その失敗は `post-create-failed.log` に記録され、`post-start.sh` が起動時に再掲する。  
+ブロックする検査（ビルド、ファイアウォールの自己検査）は、失敗すると理由を出して非0で終了する。  
+次の処理は、ライフサイクルを止めないために失敗しても成功終了し、CI では成否を検証しない。  
+
+- `post-create.sh` の全処理。  
+  失敗は `post-create-failed.log` に記録され、`post-start.sh` が起動時に再掲する。  
+- `post-start.sh` の `rtk init` と `apm outdated`。  

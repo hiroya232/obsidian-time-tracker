@@ -122,6 +122,7 @@ image のビルド時に `mise install --locked` で導入する。
 
 テンプレートは利用側の lint・test・build を CI で実行しない。  
 利用側は、自分のワークフローで lint・test・build を実行し、そのチェックを必須ステータスチェックに加える。  
+ブランチ保護で必須にしている `ci / checks` は、`verify-devcontainer / build-and-start` に置き換える。  
 
 ## PR テンプレート
 
