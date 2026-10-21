@@ -4,7 +4,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 
 > [!IMPORTANT]
 > このファイルは aidd-template が管理する。  
-> 利用側のプロジェクトでは編集・削除しない。
+> 利用側のプロジェクト固有の内容は、利用側の `README.md` に書く。
 
 ## 使い方
 
@@ -30,33 +30,79 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 
 ### `README.md`
 
-- タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。
+- タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。  
+  1行目が `# aidd-template` のままだと、`post-create.sh` がテンプレート自身と誤判定し、`.git/info/exclude` に `.claude/`・`.codex/` など APM 展開物のパスを追加する。  
+  その結果、これらのディレクトリに新しく追加したファイルが `git status` に出なくなり、コミットし忘れる原因になる。
 - 末尾の `## AI駆動開発環境` セクションはそのまま残す。  
-- `AIDD-TEMPLATE.md` は編集も削除もしない。  
-  削除すると、次のマージで modify/delete コンフリクトになる。
+- `.aidd-template/` は削除しない。  
+  削除すると、次の同期で modify/delete コンフリクトになる。
+
+### 初回同期
+
+プレースホルダーの置き換えをコミットした後、[更新の取り込み](#更新の取り込み)の手順で初回同期を行い、`.aidd-template/.version` に基点を記録する。
 
 ## 更新の取り込み
 
-各プロジェクトは aidd-template を remote として登録し、更新をマージして取り込む。  
-共通ファイルは編集しない。
+反映済みのテンプレートのコミットを基点に、3-way マージで取り込む。  
+テンプレートのコミットは利用側の履歴に入らず、同期1回が利用側自身のコミット1つになる。  
+共通の設定はテンプレートで行い、プロジェクト固有の変更は利用側で編集してよい。  
+利用側の編集は残り、双方が同じ行を変えたときだけ競合する。  
 
-```bash
-git remote add template https://github.com/hiroya232/aidd-template.git
-git fetch template
-git merge template/main   # 履歴が繋がらない場合は --allow-unrelated-histories
-```
+最後に反映したテンプレートのコミットの SHA は、利用側の `.aidd-template/.version` に1行で記録する（`#` で始まる行はコメント）。  
+テンプレートは SHA の無い `.version` を持つ。  
+初回同期は、`.version` に SHA が無く、かつその履歴にも SHA が一度も無い場合だけである。  
+`.version` は同期の対象外なので、利用側の値はテンプレートの更新で変わらない。  
 
-`README.md` がコンフリクトした場合は、1行目のプロジェクト名を含めて利用側の版を採用する。  
-利用側の README に `## AI駆動開発環境` セクションがなければ、利用側の内容はそのままに、このセクションを末尾に追記する。  
-1行目が `# aidd-template` のままだと、`post-create.sh` がテンプレート自身と誤判定し、`.git/info/exclude` に `.claude/`・`.codex/` など APM 展開物のパスを追加する。  
-その結果、これらのディレクトリに新しく追加したファイルが `git status` に出なくなり、コミットし忘れる原因になる。
+### 手順
+
+1. テンプレートを remote として登録し、取得する（登録済みなら取得だけ）。
+
+    ```bash
+    git remote add template https://github.com/hiroya232/aidd-template.git
+    git fetch template
+    ```
+
+2. 基点は、`sync.sh` が `.aidd-template/.version` から決める。
+    - SHA があれば、その SHA を使う。
+    - SHA が無く、`git log -p -- .aidd-template/.version` にも SHA が一度も無ければ、初回同期である（`.version` が無い場合を含む）。  
+      基点を `empty` として、全体を取り込む。  
+      利用側が意図して削除したファイルも追加として当たるので、同期後に削除し直す。
+    - SHA が無いのに、履歴に SHA がある場合は、`.version` が消えた・空になったので、`sync.sh` が止まる。  
+      同期を止めて報告する。  
+      復旧は、SHA があった最後のコミットの内容を戻すか、現在の内容に最も近いテンプレートのコミットを基点に引数で指定する。
+    - 浅い clone（`git rev-parse --is-shallow-repository` が `true`）では履歴を判定できないので、`sync.sh` が止まる。  
+      `git fetch --unshallow` してからやり直す。
+3. 基点を共通祖先として、テンプレートの更新を作業ツリーに当てる（作業ツリーはクリーンにしておく）。
+
+    ```bash
+    git show template/main:.aidd-template/sync.sh | bash
+    ```
+
+    基点は引数でも指定できる（`bash -s -- <基点の SHA | empty>`）。  
+    [`sync.sh`](sync.sh) は、通常の 3-way マージを、基点を指定して行う。  
+    コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
+    競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
+    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `AGENTS.md` は `apm.yml` から生成されるため、`apm.yml` と同じ扱いにする。  
+    テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
+    利用側は、必要な APM パッケージを各自でインストールする。  
+4. 競合を解消する。
+5. `.aidd-template/.version` の SHA の行を `git rev-parse template/main` の結果に更新（無ければコメント付きで作成）し、利用側の変更として1コミットにする。
+
+### 競合の解消
+
+- 基本は、利用側の変更の意図を残したうえで、テンプレートの変更を足す。
+- `devcontainer.json` と `compose.yaml` のプレースホルダー（`name`・`service`・サービスキー・`container_name`・`mounts` の接頭辞）は、利用側の値を残す。
+- テンプレートが削除・移動したファイル（`DU`・`UD`）は、利用側の固有の内容が無ければ、削除に従う。
+- 判断できなければ、利用側を暫定採用して報告する。  
+  暫定採用したテンプレートの変更は、次回以降の差分に出ないので、報告に残す。
 
 ## 同梱機能
 
 ### DevContainer のツール
 
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
-インストール定義は [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) を参照。  
+インストール定義は [`.devcontainer/Dockerfile`](../.devcontainer/Dockerfile) を参照。  
 バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
 RTK と mise は、版に加えて配布物の内容も固定している。  
 固定方法は [外部コードの固定](#外部コードの固定)を参照。  
@@ -77,8 +123,8 @@ image ビルドと CI が取得する外部コードは、タグやブランチ�
 
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
-| APM | [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `install.sh` の commit SHA と `VERSION=`（`apm.lock.yaml` の `apm_version` と同版） |
-| RTK | [`.devcontainer/install-rtk.sh`](.devcontainer/install-rtk.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 4 つのダイジェスト |
+| APM | [`.devcontainer/Dockerfile`](../.devcontainer/Dockerfile) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `install.sh` の commit SHA と `VERSION=`（`apm.lock.yaml` の `apm_version` と同版） |
+| RTK | [`.devcontainer/install-rtk.sh`](../.devcontainer/install-rtk.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 4 つのダイジェスト |
 | mise | `Dockerfile` の `COPY --from=ghcr.io/jdx/mise:<版>@sha256:...` | 版と digest |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
 
@@ -115,9 +161,9 @@ image のビルド時に `mise install --locked` で導入する。
 
 - `verify-devcontainer` — push（main）・pull_request で起動し、DevContainer の build と起動を検証する
 
-一覧・詳細は [`.github/WORKFLOWS.md`](.github/WORKFLOWS.md) を参照。
+一覧・詳細は [`.github/WORKFLOWS.md`](../.github/WORKFLOWS.md) を参照。
 
-テスト方針は [`.github/verify-devcontainer.md`](.github/verify-devcontainer.md#テスト方針) を参照。
+テスト方針は [`.github/verify-devcontainer.md`](../.github/verify-devcontainer.md#テスト方針) を参照。
 
 テンプレートは利用側の lint・test・build を CI で実行しない。  
 利用側は、自分のワークフローで lint・test・build を実行し、そのチェックを必須ステータスチェックに加える。  
@@ -125,7 +171,7 @@ image のビルド時に `mise install --locked` で導入する。
 
 ## PR テンプレート
 
-共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) に置く。  
+共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) に置く。  
 GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
 
 Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。  
@@ -156,7 +202,7 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
 
 ### 2 層防御
 
-- **L2: [`.devcontainer/init-firewall.sh`](.devcontainer/init-firewall.sh)**
+- **L2: [`.devcontainer/init-firewall.sh`](../.devcontainer/init-firewall.sh)**
   egress allowlist 以外をブロック（`postStartCommand` で起動時実行）。  
   SSH（tcp/22）も IPv4 の allowlist（GitHub・許可ドメインの解決 IP・ホストのゲートウェイ）の宛先にだけ通る。  
   ファイアウォール適用前に確立済みの接続も、allowlist 外への tcp/22 は塞ぐ。  
@@ -169,7 +215,7 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
   - deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開され、コンテナ起動後に有効になる。  
   - hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に展開するため、APM 展開物が無いリポジトリでは働かない。
 
-許可ドメインの追加は [`init-firewall.sh`](.devcontainer/init-firewall.sh) を直接編集する。  
+許可ドメインの追加は [`init-firewall.sh`](../.devcontainer/init-firewall.sh) を直接編集する。  
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。  
 デフォルトで許可しているドメイン:
 
