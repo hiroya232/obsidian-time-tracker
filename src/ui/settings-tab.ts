@@ -1,5 +1,5 @@
-import { App, Plugin, PluginSettingTab, Setting } from 'obsidian';
-import { DEFAULT_SETTINGS, TimeTrackerSettings } from '../core/settings';
+import { type App, type Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { DEFAULT_SETTINGS, type TimeTrackerSettings } from '../core/settings';
 
 /** 設定タブがプラグイン本体へ求める操作。main を import せず、本体側がこの形を満たす。 */
 export interface SettingsHost {

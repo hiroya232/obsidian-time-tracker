@@ -1,4 +1,4 @@
-import { dailyMinutesOf, hoursOf, NoteTotals } from './aggregate';
+import { dailyMinutesOf, hoursOf, type NoteTotals } from './aggregate';
 import {
   actualHoursUpdateFor,
   dailyMinutesUpdateFor,

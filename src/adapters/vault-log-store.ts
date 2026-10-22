@@ -1,12 +1,12 @@
-import { TFile, Vault } from 'obsidian';
+import { TFile, type Vault } from 'obsidian';
 import { PluginDisposedError } from '../app/operation-runner';
 import type { LogStore, NoteRef } from '../app/ports';
 import {
-  NormalizedLog,
+  type NormalizedLog,
   parseLogRows,
   serializeLogRows,
   serializeTimeLog,
-  LogRow,
+  type LogRow,
 } from '../core/log';
 import { fileOfRef, toNoteRef } from './note-ref';
 

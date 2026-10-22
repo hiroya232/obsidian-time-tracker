@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Frontmatter } from '../core/frontmatter';
+import type { Frontmatter } from '../core/frontmatter';
 import { normalizeLog } from '../core/log';
 import { STATUS_COMPLETED, STATUS_IN_PROGRESS, STATUS_PAUSED } from '../core/status';
 import { UNDO_HISTORY_MAX_AGE_MS, UNDO_HISTORY_MAX_ENTRIES } from '../core/undo';
@@ -16,7 +16,7 @@ import {
   MULTIPLE_OPEN_WARNING,
   NO_SNAPSHOT_SUFFIX,
 } from './testing/fixtures';
-import { createHarness, Harness, LOG_PATH } from './testing/harness';
+import { createHarness, type Harness, LOG_PATH } from './testing/harness';
 import { noteRefOf } from './testing/in-memory-ports';
 
 const ALPHA = '_Tasks/Alpha.md';

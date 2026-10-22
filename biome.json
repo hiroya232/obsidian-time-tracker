@@ -1,0 +1,308 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["src/**", "*.mjs", "*.mts", "*.json"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noNodejsModules": "error"
+      },
+      "security": {
+        "noGlobalEval": "error"
+      },
+      "suspicious": {
+        "noAlert": "warn",
+        "noSelfCompare": "warn",
+        "noConsole": {
+          "level": "error",
+          "options": {
+            "allow": ["warn", "error", "debug"]
+          }
+        }
+      },
+      "style": {
+        "noRestrictedGlobals": {
+          "level": "warn",
+          "options": {
+            "deniedGlobals": {
+              "app": "Avoid using the global app object. Instead use the reference provided by your plugin instance.",
+              "fetch": "Use the built-in `requestUrl` function instead of `fetch` for network requests in Obsidian.",
+              "localStorage": "Prefer `App#saveLocalStorage` / `App#loadLocalStorage` functions to write / read localStorage data that's unique to a vault."
+            }
+          }
+        },
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "axios": {
+                "message": "Use the built-in `requestUrl` function instead of `axios`."
+              },
+              "superagent": {
+                "message": "Use the built-in `requestUrl` function instead of `superagent`."
+              },
+              "got": {
+                "message": "Use the built-in `requestUrl` function instead of `got`."
+              },
+              "ofetch": {
+                "message": "Use the built-in `requestUrl` function instead of `ofetch`."
+              },
+              "ky": {
+                "message": "Use the built-in `requestUrl` function instead of `ky`."
+              },
+              "node-fetch": {
+                "message": "Use the built-in `requestUrl` function instead of `node-fetch`."
+              },
+              "moment": {
+                "message": "The 'moment' package is bundled with Obsidian. Import the `moment` value from 'obsidian' instead."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/core/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "axios": {
+                    "message": "Use the built-in `requestUrl` function instead of `axios`."
+                  },
+                  "superagent": {
+                    "message": "Use the built-in `requestUrl` function instead of `superagent`."
+                  },
+                  "got": {
+                    "message": "Use the built-in `requestUrl` function instead of `got`."
+                  },
+                  "ofetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `ofetch`."
+                  },
+                  "ky": {
+                    "message": "Use the built-in `requestUrl` function instead of `ky`."
+                  },
+                  "node-fetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `node-fetch`."
+                  },
+                  "moment": {
+                    "message": "The 'moment' package is bundled with Obsidian. Import the `moment` value from 'obsidian' instead."
+                  },
+                  "obsidian": {
+                    "message": "obsidian への依存は adapters / ui / main に閉じる（docs/architecture.md）。"
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/app/**"],
+                    "message": "core は app に依存しない。"
+                  },
+                  {
+                    "group": ["**/adapters/**"],
+                    "message": "core は adapters に依存しない。"
+                  },
+                  {
+                    "group": ["**/ui/**"],
+                    "message": "core は ui に依存しない。"
+                  },
+                  {
+                    "group": ["**/main"],
+                    "message": "main は合成ルートで、各層から参照すると循環する。必要な操作は interface 経由で受け取る（docs/architecture.md）。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/app/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "axios": {
+                    "message": "Use the built-in `requestUrl` function instead of `axios`."
+                  },
+                  "superagent": {
+                    "message": "Use the built-in `requestUrl` function instead of `superagent`."
+                  },
+                  "got": {
+                    "message": "Use the built-in `requestUrl` function instead of `got`."
+                  },
+                  "ofetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `ofetch`."
+                  },
+                  "ky": {
+                    "message": "Use the built-in `requestUrl` function instead of `ky`."
+                  },
+                  "node-fetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `node-fetch`."
+                  },
+                  "moment": {
+                    "message": "The 'moment' package is bundled with Obsidian. Import the `moment` value from 'obsidian' instead."
+                  },
+                  "obsidian": {
+                    "message": "obsidian への依存は adapters / ui / main に閉じる（docs/architecture.md）。"
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/adapters/**"],
+                    "message": "app は adapters に依存しない。I/O はポート経由にする。"
+                  },
+                  {
+                    "group": ["**/ui/**"],
+                    "message": "app は ui に依存しない。"
+                  },
+                  {
+                    "group": ["**/main"],
+                    "message": "main は合成ルートで、各層から参照すると循環する。必要な操作は interface 経由で受け取る（docs/architecture.md）。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/adapters/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "axios": {
+                    "message": "Use the built-in `requestUrl` function instead of `axios`."
+                  },
+                  "superagent": {
+                    "message": "Use the built-in `requestUrl` function instead of `superagent`."
+                  },
+                  "got": {
+                    "message": "Use the built-in `requestUrl` function instead of `got`."
+                  },
+                  "ofetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `ofetch`."
+                  },
+                  "ky": {
+                    "message": "Use the built-in `requestUrl` function instead of `ky`."
+                  },
+                  "node-fetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `node-fetch`."
+                  },
+                  "moment": {
+                    "message": "The 'moment' package is bundled with Obsidian. Import the `moment` value from 'obsidian' instead."
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/ui/**"],
+                    "message": "adapters は ui に依存しない。"
+                  },
+                  {
+                    "group": ["**/main"],
+                    "message": "main は合成ルートで、各層から参照すると循環する。必要な操作は interface 経由で受け取る（docs/architecture.md）。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/ui/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "axios": {
+                    "message": "Use the built-in `requestUrl` function instead of `axios`."
+                  },
+                  "superagent": {
+                    "message": "Use the built-in `requestUrl` function instead of `superagent`."
+                  },
+                  "got": {
+                    "message": "Use the built-in `requestUrl` function instead of `got`."
+                  },
+                  "ofetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `ofetch`."
+                  },
+                  "ky": {
+                    "message": "Use the built-in `requestUrl` function instead of `ky`."
+                  },
+                  "node-fetch": {
+                    "message": "Use the built-in `requestUrl` function instead of `node-fetch`."
+                  },
+                  "moment": {
+                    "message": "The 'moment' package is bundled with Obsidian. Import the `moment` value from 'obsidian' instead."
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/main"],
+                    "message": "main は合成ルートで、各層から参照すると循環する。必要な操作は interface 経由で受け取る（docs/architecture.md）。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["esbuild.config.mjs"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "off"
+          },
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    }
+  ]
+}

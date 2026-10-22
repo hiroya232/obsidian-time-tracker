@@ -3,7 +3,7 @@
  * テスト以外から import しない。
  */
 import { expect } from 'vitest';
-import { Frontmatter } from '../../core/frontmatter';
+import type { Frontmatter } from '../../core/frontmatter';
 import { STATUS_IN_PROGRESS } from '../../core/status';
 import type { Harness } from './harness';
 
@@ -23,7 +23,7 @@ export const BETA_OPEN = '| 2026-08-18 10:00 |  |  | [[Beta]] |  |';
 export const BETA_OPEN_EARLY = '| 2026-08-18 08:00 |  |  | [[Beta]] |  |';
 
 export function logOf(...lines: string[]): string {
-  return [HEADER, SEPARATOR, ...lines].join('\n') + '\n';
+  return `${[HEADER, SEPARATOR, ...lines].join('\n')}\n`;
 }
 
 /** 計測中のノート（累計 1 時間、日別内訳あり）。 */

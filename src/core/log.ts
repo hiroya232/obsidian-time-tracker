@@ -141,7 +141,7 @@ function serializeEntryRow(entry: TimeLogEntry): string {
 
 export function serializeLogRows(rows: LogRow[]): NormalizedLog {
   const lines = rows.map((row) => (row.type === 'entry' ? serializeEntryRow(row.entry) : row.line));
-  return ([HEADER, SEPARATOR, ...lines].join('\n') + '\n') as NormalizedLog;
+  return `${[HEADER, SEPARATOR, ...lines].join('\n')}\n` as NormalizedLog;
 }
 
 /** 生のログ内容を正規形へそろえる。ファイルから読んだ文字列を比較に使う前に1度だけ通す。 */
@@ -229,7 +229,7 @@ export function closeOpenRowAt(
   autoSwitched: boolean,
 ): LogRow[] {
   const target = rows[index];
-  if (!target || target.type !== 'entry' || target.entry.end !== null) return rows;
+  if (target?.type !== 'entry' || target.entry.end !== null) return rows;
   return replaceEntryAt(rows, index, {
     ...target.entry,
     end,

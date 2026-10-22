@@ -7,9 +7,9 @@ import {
   matchesViewMode,
   nextViewModeStep,
   SOURCE_MODE,
-  SourceModeLimits,
-  SourceModeProgress,
-  ViewMode,
+  type SourceModeLimits,
+  type SourceModeProgress,
+  type ViewMode,
   viewModeOf,
   viewModeStateFor,
 } from '../core/view-mode';

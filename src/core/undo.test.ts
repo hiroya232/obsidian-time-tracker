@@ -8,13 +8,13 @@ import {
   recordUndo,
   takeOperation,
   takeRedo,
-  TrackedOperation,
+  type TrackedOperation,
   UNDO_HISTORY_MAX_AGE_MS,
   UNDO_HISTORY_MAX_ENTRIES,
-  UndoFrontmatterSnapshot,
-  UndoHistory,
+  type UndoFrontmatterSnapshot,
+  type UndoHistory,
 } from './undo';
-import { normalizeLog, NormalizedLog } from './log';
+import { normalizeLog, type NormalizedLog } from './log';
 import { STATUS_COMPLETED, STATUS_IN_PROGRESS } from './status';
 
 /**
@@ -182,8 +182,22 @@ describe('Undo履歴', () => {
     const doingSnapshot = snapshot({ status: STATUS_IN_PROGRESS });
 
     let history = createUndoHistory();
-    history = recordUndo(history, log('state-3'), log('state-3'), log('state-2'), [doneSnapshot], 1);
-    history = recordUndo(history, log('state-2'), log('state-2'), log('state-1'), [doingSnapshot], 2);
+    history = recordUndo(
+      history,
+      log('state-3'),
+      log('state-3'),
+      log('state-2'),
+      [doneSnapshot],
+      1,
+    );
+    history = recordUndo(
+      history,
+      log('state-2'),
+      log('state-2'),
+      log('state-1'),
+      [doingSnapshot],
+      2,
+    );
     history = recordUndo(history, log('state-1'), log('state-1'), log('state-0'), [], 3);
 
     const first = takeRedo(history, log('state-0'), 4);

@@ -6,7 +6,7 @@ import {
   dailyMinutesOf,
   hoursOf,
 } from './aggregate';
-import { TimeLogEntry } from './log';
+import type { TimeLogEntry } from './log';
 
 describe('aggregateByNote', () => {
   it('同じノートの複数セッションを合計する', () => {

@@ -1,7 +1,7 @@
 import {
   applyFrontmatterUpdates,
-  Frontmatter,
-  FrontmatterSettings,
+  type Frontmatter,
+  type FrontmatterSettings,
   snapshotFrontmatter,
 } from '../core/frontmatter';
 import type { UndoFrontmatterSnapshot } from '../core/undo';

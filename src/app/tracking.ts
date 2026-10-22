@@ -1,7 +1,7 @@
 import { aggregateNotesByResolver, dailyMinutesOf, hoursOf } from '../core/aggregate';
 import { formatDate, formatDateTime } from '../core/duration';
 import { applyCloseUpdates, applyStartUpdates, completionUpdatesFor } from '../core/frontmatter';
-import { isLinkToFile, LinkResolver, resolvesToFile } from '../core/link-resolver';
+import { isLinkToFile, type LinkResolver, resolvesToFile } from '../core/link-resolver';
 import {
   closeNewestOpenRow,
   closeOpenRowAt,
@@ -9,17 +9,17 @@ import {
   findNewestOpenEntryIndex,
   findOpenRowIndexWhere,
   hasOpenEntryWhere,
-  LogRow,
-  NormalizedLog,
+  type LogRow,
+  type NormalizedLog,
   planStartTracking,
   serializeLogRows,
-  TimeLogEntry,
+  type TimeLogEntry,
 } from '../core/log';
 import type { TimeTrackerSettings } from '../core/settings';
 import { isWithinTargetFolder, normalizeTargetFolder } from '../core/target-folder';
 import type { TrackedOperationKind } from '../core/undo';
 import {
-  FrontmatterSnapshotPair,
+  type FrontmatterSnapshotPair,
   mutateFrontmatter,
   writeFrontmatterUpdates,
 } from './frontmatter-mutation';

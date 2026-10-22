@@ -8,7 +8,7 @@ import {
   findOpenRowIndexWhere,
   hasEntryRow,
   hasOpenEntryWhere,
-  LogRow,
+  type LogRow,
   logRewriteFor,
   normalizeLog,
   planStartTracking,
@@ -18,7 +18,7 @@ import {
   serializeTimeLog,
   sortEntriesDescending,
   startRow,
-  TimeLogEntry,
+  type TimeLogEntry,
   undoLastAction,
 } from './log';
 

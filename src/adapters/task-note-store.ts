@@ -1,4 +1,4 @@
-import { FileManager, TFile, Vault } from 'obsidian';
+import { type FileManager, TFile, type Vault } from 'obsidian';
 import type { NoteRef, TaskNoteStore } from '../app/ports';
 import { fileOfRef, toNoteRef } from './note-ref';
 

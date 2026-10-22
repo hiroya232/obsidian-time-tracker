@@ -42,7 +42,7 @@
         "openai.chatgpt",
         "DavidAnson.vscode-markdownlint",
         "mhutchie.git-graph",
-        "esbenp.prettier-vscode",
+        "biomejs.biome",
         "yzhang.markdown-all-in-one"
       ]
     }

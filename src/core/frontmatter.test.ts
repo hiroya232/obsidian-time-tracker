@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NoteTotals } from './aggregate';
+import type { NoteTotals } from './aggregate';
 import {
   applyCloseUpdates,
   applyFrontmatterUpdates,
@@ -8,7 +8,7 @@ import {
   applyStopUpdates,
   completionUpdatesFor,
   derivedPropertyChangesFor,
-  Frontmatter,
+  type Frontmatter,
   isReconcileNoop,
   needsLiveRead,
   snapshotFrontmatter,

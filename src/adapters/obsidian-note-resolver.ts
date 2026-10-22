@@ -1,6 +1,10 @@
-import { MetadataCache, TFile, Vault } from 'obsidian';
+import { type MetadataCache, TFile, type Vault } from 'obsidian';
 import type { NoteRef, NoteResolverFactory } from '../app/ports';
-import { createLinkResolver, createVaultFileFallback, LinkResolver } from '../core/link-resolver';
+import {
+  createLinkResolver,
+  createVaultFileFallback,
+  type LinkResolver,
+} from '../core/link-resolver';
 import { fileOfRef, toNoteRef } from './note-ref';
 
 interface ObsidianNoteResolverDeps {
