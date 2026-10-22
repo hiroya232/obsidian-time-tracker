@@ -56,11 +56,11 @@ DOM も Obsidian API のモックも不要。
 
 ### 3.2 Lint・フォーマッタ: Biome
 
-toolchain 規約で lint・format は Biome に統一している。
-設定は `biome.json` に置き、`pnpm run lint`（`biome check .`）が lint・format・import の検査を 1 コマンドで行う。
-対象は `src/` と、ルートの `*.mjs`・`*.mts`・`*.json`。
+toolchain 規約で lint・format は Biome に統一している。  
+設定は `biome.json` に置き、`pnpm run lint`（`biome check .`）が lint・format・import の検査を 1 コマンドで行う。  
+対象は `src/` と、ルートの `*.mjs`・`*.mts`・`*.json`。  
 
-`biome.json` で有効にしているルールは次のとおり。
+`biome.json` で有効にしているルールは次のとおり。  
 
 | ルール | 防げる事故 |
 | --- | --- |
@@ -70,9 +70,9 @@ toolchain 規約で lint・format は Biome に統一している。
 | `suspicious/noConsole` | `console.warn` / `error` / `debug` 以外を禁止する。`esbuild.config.mjs` だけ除外する |
 | `security/noGlobalEval` | `eval` を禁止する |
 
-Obsidian 固有の ESLint プラグイン（`eslint-plugin-obsidianmd`）は使わない。
-Biome は型情報を使う検査を持たないため、このプラグインが持つ次の検査は行わない。
-モバイル互換と Obsidian API の使い方は、自動検査では守られない。
+Obsidian 固有の ESLint プラグイン（`eslint-plugin-obsidianmd`）は使わない。  
+Biome は型情報を使う検査を持たないため、このプラグインが持つ次の検査は行わない。  
+モバイル互換と Obsidian API の使い方は、自動検査では守られない。  
 
 - API の存在・非推奨の検査（`no-unsupported-api`、`@typescript-eslint/no-deprecated`）
 - `Platform.isDesktop` ガードの検査（`platform`）、`window` のタイマー・ドキュメントの使用（`prefer-window-timers`、`no-global-this`）
@@ -105,9 +105,9 @@ Biome は型情報を使う検査を持たないため、このプラグイン�
 
 ### 4.1 minAppVersion を低く設定しない
 
-`minAppVersion` には実際に動かしている Obsidian の版を入れる。
-これより低い版での動作は検証しておらず、低く設定しても動作の保証にならない。
-Biome は Obsidian API の存在を検査しないため、この値と使用する API の整合は手動で保つ。
+`minAppVersion` には実際に動かしている Obsidian の版を入れる。  
+これより低い版での動作は検証しておらず、低く設定しても動作の保証にならない。  
+Biome は Obsidian API の存在を検査しないため、この値と使用する API の整合は手動で保つ。  
 
 ### 4.2 モバイルでロードされる条件
 
