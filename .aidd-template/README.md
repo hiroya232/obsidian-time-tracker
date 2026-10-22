@@ -75,14 +75,25 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 3. 基点を共通祖先として、テンプレートの更新を作業ツリーに当てる（作業ツリーはクリーンにしておく）。
 
     ```bash
-    git show template/main:.aidd-template/sync.sh | bash
+    sync=$(mktemp "$(git rev-parse --absolute-git-dir)/sync.XXXXXX") &&
+      git show template/main:.aidd-template/sync.sh > "$sync" &&
+      bash "$sync"
+    status=$?
+    rm -f "$sync"
+    test "$status" -eq 0
     ```
 
-    基点は引数でも指定できる（`bash -s -- <基点の SHA | empty>`）。  
-    [`sync.sh`](sync.sh) は、通常の 3-way マージを、基点を指定して行う。  
+    基点は引数でも指定できる（`bash "$sync" <基点の SHA | empty>`）。  
+    `sync.sh` は、通常の 3-way マージを、基点を指定して行う。  
+    パイプで直接シェルに流すと実行の権限チェックで拒否されることがあるため、いったんファイルに保存してから実行する。  
+    利用側にコピーは置かず、毎回テンプレートの最新版を使う。  
+    一時ファイルは `.git` の中に作るので、作業ツリーはクリーンのままになる。  
+    取得か実行に失敗したときは、ブロック全体が失敗で終わる（成功として手順 5 に進まない）。  
+    実行前に内容を確認するには、`git show template/main:.aidd-template/sync.sh` を読む。  
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
     `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     `AGENTS.md` は `apm.yml` から生成されるため、`apm.yml` と同じ扱いにする。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
     利用側は、必要な APM パッケージを各自でインストールする。  
@@ -150,6 +161,15 @@ image のビルド時に `mise install --locked` で導入する。
   `mise.lock` に無いツールがあると、`--locked` によりビルドが失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  
   ベースイメージの Node は、`mise.toml` に Node があれば mise の版が優先される。  
+- uv は mise の Python だけを使う。  
+  `mise.toml` の `[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置く。  
+  uv の既定は、uv 自身が管理する Python を PATH 上の Python より優先する。  
+  置かないと、`mise.toml` で固定した版ではなく、別の版で仮想環境が作られる場合がある。  
+  `only-system` は、uv が自分で管理する Python を使わず、ダウンロードもしない。  
+  mise 経由（`mise exec`・`mise activate`・`mise run`）でだけ有効になる。  
+  PATH に要件を満たす Python が無いと、uv はダウンロードせずに失敗する。  
+  すでに別の Python で作った `.venv` は、`uv run` が再利用する。  
+  設定を置いたあとは、`.venv` を削除してから `uv sync` で作り直す。  
 - `pypi:` のツールは、依存ロックが `.mise/` に生成され、`mise.lock` から参照される。  
   `mise.lock` と一緒に `.mise/` もコミットする。  
   uv は 0.12.10 以上にする。  

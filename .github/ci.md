@@ -36,6 +36,7 @@
 ツールを足したら `mise.lock` も更新してコミットする。  
 `mise.lock` に無いツールがあると、`ci` も DevContainer の `mise install --locked` も失敗する。  
 Python は `uv run --locked` で `uv.lock` の更新漏れも検出する。  
+uv が mise の Python を使うよう、`[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置く。  
 詳細は [mise によるツール導入](../.aidd-template/README.md#mise-によるツール導入) を参照。  
 Python の例は次のとおり。  
 
@@ -43,6 +44,9 @@ Python の例は次のとおり。
 [tools]
 python = "3.13"
 uv = "latest"
+
+[env]
+UV_PYTHON_PREFERENCE = "only-system"
 
 [tasks.lint]
 run = "uv run --locked ruff check . && uv run --locked ruff format --check ."
