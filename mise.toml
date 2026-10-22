@@ -1,0 +1,17 @@
+[tools]
+node = "24.12.0"
+
+[tasks.install]
+run = "npm ci"
+
+[tasks.lint]
+depends = ["install"]
+run = "npm run lint"
+
+[tasks.test]
+depends = ["install"]
+run = "npm run test"
+
+[tasks.build]
+depends = ["install"]
+run = "npm run build"
