@@ -20,7 +20,7 @@ DevContainer が build でき、起動時のファイアウォール初期化ま
 
 - Codex GitHub integration の PR review を有効にする。  
 - `main` への direct push を禁止する。  
-- PR と必須ステータスチェック `verify-devcontainer / build-and-start` を必須にする。  
+- PR と必須ステータスチェック `verify-devcontainer / build-and-start`・`ci / checks`（[ci.md](ci.md)）を必須にする。  
 - 自動マージを無効にする。  
 
 ## 実行内容
@@ -57,7 +57,8 @@ DevContainer に渡す env は次のとおり。
 ## テスト方針
 
 テンプレートは、全プロジェクトが共有する開発環境の前提だけをテストする。  
-利用側のコードと lint・test・build は、利用側の責務としてテストしない。  
+利用側のコードと lint・test・build は、利用側の責務として、テンプレート自身ではテストしない。  
+利用側の `mise.toml` に定義したタスクは、`ci` ワークフロー（[ci.md](ci.md)）が実行する。  
 
 | 区分 | 対象 | 手段 |
 | --- | --- | --- |
@@ -68,7 +69,7 @@ DevContainer に渡す env は次のとおり。
 
 実行場面ごとの扱いは次のとおり。  
 
-- CI は、PR と main への push で DevContainer の起動を検証する。  
+- `verify-devcontainer` は、PR と main への push で DevContainer の起動を検証する。  
 - 手元では、コンテナの起動のたびにファイアウォールの自己検査が走る。  
 - ホストからの push 時は、テンプレートは何も実行しない。  
 

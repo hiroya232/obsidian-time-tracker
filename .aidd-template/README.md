@@ -160,14 +160,21 @@ image のビルド時に `mise install --locked` で導入する。
 ### GitHub Actions ワークフロー
 
 - `verify-devcontainer` — push（main）・pull_request で起動し、DevContainer の build と起動を検証する
+- `ci` — push（main）・pull_request で起動し、利用側の `mise.toml` に定義した `lint`・`test`・`build` タスクを実行する
 
 一覧・詳細は [`.github/WORKFLOWS.md`](../.github/WORKFLOWS.md) を参照。
 
 テスト方針は [`.github/verify-devcontainer.md`](../.github/verify-devcontainer.md#テスト方針) を参照。
 
-テンプレートは利用側の lint・test・build を CI で実行しない。  
-利用側は、自分のワークフローで lint・test・build を実行し、そのチェックを必須ステータスチェックに加える。  
-ブランチ保護で必須にしている `ci / checks` は、`verify-devcontainer / build-and-start` に置き換える。  
+`ci` は同期で全利用側に配布され、利用側のワークフローは不要である。  
+タスクが未定義でも、`mise.toml` が無くても失敗しない。  
+検査の内容は利用側の mise のタスクだけで決まり、`ci.yml` は編集しない。  
+`.mise/tasks` 配下のファイルで定義した `lint`・`test`・`build` も、`mise.toml` が無くてもタスクとして実行される。  
+既存の CI からの移行手順と `mise.toml` の例は [`.github/ci.md`](../.github/ci.md) を参照。  
+
+ブランチ保護の必須ステータスチェックは、`ci / checks` と `verify-devcontainer / build-and-start` の2つにする。  
+`ci / checks` を必須から外していた場合は、加え直す。  
+独自のワークフローを残した検査があれば、そのチェックも必須に加える。  
 
 ## PR テンプレート
 
