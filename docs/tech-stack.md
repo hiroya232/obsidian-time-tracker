@@ -23,7 +23,7 @@ codd:
 | テストランナー | **Vitest** | `^4.1.10` |
 | Lint | **ESLint + eslint-plugin-obsidianmd** | `^9.39.5` + `0.4.1` — **ESLint 10 は採用しない**（[5.4](#54-最新版を採用しない依存)） |
 | フォーマッタ | **Prettier** | `^3.9.6` |
-| パッケージマネージャ | **npm** | Node 24 同梱版 |
+| パッケージマネージャ | **pnpm** | `12.14.0`（`package.json` の `packageManager` と `mise.toml` で一致させる） |
 
 全依存パッケージの一覧は [5.3 採用バージョン一覧](#53-採用バージョン一覧)。選定理由は 2〜3 章。
 
@@ -79,11 +79,11 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 
 `.devcontainer/devcontainer.json` の VS Code 拡張に `esbenp.prettier-vscode` が含まれており、追加の環境構築が不要。  
 
-### 3.4 パッケージマネージャ: npm
+### 3.4 パッケージマネージャ: pnpm
 
-- コンテナに同梱済みで追加作業が発生しない。  
-- 公式サンプルプラグインも `package-lock.json` を使用している。  
-- 単一パッケージ構成のため pnpm のディスク効率・速度の利点が出にくく、`.devcontainer/Dockerfile` への corepack 設定追加に見合わない。  
+- toolchain 規約でパッケージ管理は pnpm に統一している。  
+- 版は `package.json` の `packageManager` と `mise.toml` の `pnpm` で一致させ、`mise.lock` で固定する。  
+- 依存の install script は `pnpm-workspace.yaml` の `allowBuilds` で承認したものだけが走る。  
 
 ---
 
@@ -94,7 +94,7 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 | 項目 | 方針 |
 | --- | --- |
 | `versions.json` | **作らない。** Obsidian 版とプラグイン版の対応表であり、配布しないなら存在意義がない |
-| `version-bump.mjs` / `npm version` | **使わない。** 公式サンプルに同梱されているが、リリース作業用のため不要 |
+| `version-bump.mjs` / `pnpm version` | **使わない。** 公式サンプルに同梱されているが、リリース作業用のため不要 |
 | GitHub Releases への成果物アップロード | **行わない。** ビルドのたびに検証 vault（`vault/`）へ実体コピーで反映する（6.2） |
 | `manifest.json` の `version` | 必須フィールドのため `1.0.0` を入れて固定する。運用上バンプしない |
 | `manifest.json` の `minAppVersion` | **実際に使用している Obsidian の版を入れる**（[requirements.md](requirements.md) 5）。ただし 4.2 のとおり iPhone 側の版を上回らせない |
@@ -123,24 +123,25 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 **インストール時点で LTS／安定版だったものに固定する。浮動指定（`latest` 等）は使わない。**  
 
 ただし固定の強度は層ごとに変える。  
-すべてを完全固定にしても再現性は上がらず（後述のとおり `package-lock.json` が担保する）、更新の手間だけが増えるため。  
+すべてを完全固定にしても再現性は上がらず（後述のとおり `pnpm-lock.yaml` が担保する）、更新の手間だけが増えるため。  
 
 | 層 | 指定方法 | 理由 |
 | --- | --- | --- |
 | Docker image | `node:24-trixie-slim`（**メジャーまで固定**） | ビルド成果物に影響しない層。再ビルドでパッチを自動取得できる。`~/dev/CLAUDE.md` の Docker 規約「LTS の最新ピン留めバージョンタグ・`latest` 禁止」も満たす |
-| npm パッケージ（1.0 以降） | caret（`^x.y.z`）＋ `package-lock.json` をコミット | 再現性は lockfile 側で担保する。caret はパッチを取り込む入口として残す |
+| npm パッケージ（1.0 以降） | caret（`^x.y.z`）＋ `pnpm-lock.yaml` をコミット | 再現性は lockfile 側で担保する。caret はパッチを取り込む入口として残す |
 | npm パッケージ（**0.x 系**） | **完全固定（caret なし）** | semver 上、0.x はマイナー更新で破壊的変更が許される。該当は `esbuild` / `eslint-plugin-obsidianmd` / `@eslint/json`（5.3） |
 | `obsidian` | 導入時点の版に固定 | 公式サンプルは `"latest"` を使っているが、型定義が黙って変わると `no-unsupported-api`（4.1）の判定も変わるため踏襲しない |
 
 > [!warning]
-> **`package-lock.json` を必ずコミットする。**  
+> **`pnpm-lock.yaml` を必ずコミットする。**  
 > 実質の固定装置はこちらで、`package.json` の指定子はその上に乗る更新ポリシーにすぎない。  
-> `npm ci` は caret の有無にかかわらず lockfile どおりに入る。  
+> `pnpm install --frozen-lockfile` は caret の有無にかかわらず lockfile どおりに入る。  
 > 逆に lockfile が無ければ、どれだけ厳密に書いても再現性はない。  
 
 > [!note]
-> `package.json` の `allowScripts` は、npm 11.15 以降の `npm approve-scripts` が管理する **install script の承認記録**であり、本プロジェクトではネイティブバイナリを取得する `esbuild@0.28.2` のみを承認している。  
-> 現状 npm は未承認でも警告に留めるが、将来のリリースで未承認の install script がブロックされる可能性があるため、依存を追加・更新して承認が必要になったらこのフィールドも更新する。  
+> `pnpm-workspace.yaml` の `allowBuilds` は、依存の install script の承認記録である。  
+> 本プロジェクトではネイティブバイナリを取得する `esbuild` のみを承認している。  
+> 未承認の install script がある状態で `pnpm install` すると `ERR_PNPM_IGNORED_BUILDS` で失敗するため、依存を追加・更新して承認が必要になったら `pnpm approve-builds` で更新する。  
 
 ### 5.1 Node.js を 24 系にする
 
@@ -158,7 +159,7 @@ v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期�
 
 - `@types/node` は **Node 本体のメジャーに合わせる**（Node 24 なら `^24`）。  
   ずれると型と実行環境が食い違う。  
-- 更新は `npm update` の自動任せにせず、意図した時点でまとめて実施する。  
+- 更新は `pnpm update` の自動任せにせず、意図した時点でまとめて実施する。  
 
 ### 5.3 採用バージョン一覧
 
@@ -210,7 +211,7 @@ v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期�
 ### 5.5 obsidian の peer 不整合（検証済み・実害なし）
 
 `eslint-plugin-obsidianmd@0.4.1` の `obsidian` 指定は壊れている。  
-ただし **`npm install` は通る**ため、5.3 の一覧をそのまま採用してよい。  
+ただし **`pnpm install` は通る**ため、5.3 の一覧をそのまま採用してよい。  
 
 **壊れている点:**
 
@@ -221,26 +222,16 @@ v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期�
 | `dependencies.obsidian` | `"1.12.3"` — **自身の peer 指定に自分で違反している** |
 | 修正版の有無 | `dist-tags.latest` は `0.4.1`。`0.4.0` も同一指定のため、版を下げても回避できない |
 
-素直に読めば `obsidian: 1.13.1`（5.3）との併用は ERESOLVE で失敗するはずだが、実際には失敗しない。  
-
-**検証結果（2026-08-11 / npm 11.11.0 / Node 24.14.1）:** 5.3 の `devDependencies` 一式だけを書いた `package.json` で `npm install` を実行し、353 packages が ERESOLVE も peer 警告もなく入ることを確認した。  
-`obsidian` は次のように配置される。  
-
-| 配置 | 解決版 |
-| --- | --- |
-| `node_modules/obsidian`（root） | **1.13.1** — 5.3 の指定どおり |
-| `node_modules/eslint-plugin-obsidianmd/node_modules/obsidian` | **1.12.3** — plugin 自身の `dependencies` によるネスト |
-
-plugin の `dependencies.obsidian` がネストに置かれることで peer が自己充足し、root の `1.13.1` と競合しない。  
-同じ機構で `typescript` / `@types/node` も plugin 配下にネストされる。  
+pnpm は root の `obsidian@1.13.1` を peer に充てて、`pnpm install` 後に `pnpm peers check` が `unmet peer obsidian`（wanted `1.8.7`）を警告する。  
+install 自体は成功し、`mise run lint` / `test` / `build` も通る。  
 
 > [!note]
 > **`overrides` は不要。**  
 > 上流が peer 指定を直しても壊れないため、先回りして `overrides` を書かない。  
-> 将来 npm の解決アルゴリズムが変わって失敗するようになったら、そのとき `overrides` で root の `obsidian` を明示する。  
-> `--legacy-peer-deps` は他の peer 検査まで無効化するため使わない。  
+> 将来 install が失敗するようになったら、そのとき `pnpm.overrides` で `obsidian` を明示する。  
+> peer 検査を無効化する設定は他の peer 検査まで無効化するため使わない。  
 
-雛形作成時に `npm install` が落ちた場合は、上の検証手順（一時ディレクトリで 5.3 の依存だけを入れる）で切り分ける。  
+雛形作成時に `pnpm install` が落ちた場合は、一時ディレクトリで 5.3 の依存だけを入れて切り分ける。  
 
 ---
 
@@ -267,7 +258,7 @@ Hot-Reload はこの手動操作を消すためのもの。
 ### 6.2 ビルド成果物は検証 vault へ実体コピーで反映する
 
 `vault/`（チェックアウト直下の実ディレクトリ、Git管理外）が検証用 vault。  
-`esbuild.config.mjs` が `npm run build` / `npm run dev`（watch）のどちらのリビルドでも、ビルド成功のたびに `dist/` の内容を `vault/.obsidian/plugins/time-tracker/` へミラーリングする（`onEnd` フックで実行、Node標準APIのみで実装しrsync等の外部コマンドには依存しない）。  
+`esbuild.config.mjs` が `pnpm run build` / `pnpm run dev`（watch）のどちらのリビルドでも、ビルド成功のたびに `dist/` の内容を `vault/.obsidian/plugins/time-tracker/` へミラーリングする（`onEnd` フックで実行、Node標準APIのみで実装しrsync等の外部コマンドには依存しない）。  
 `vault/` が存在しないチェックアウト（CIなど）では反映処理自体をスキップする。  
 
 反映時に vault 側の次のファイルは除外し、上書き・削除しない。  
@@ -277,7 +268,7 @@ Hot-Reload はこの手動操作を消すためのもの。
 | `data.json` | Obsidian がプラグイン設定として書き込む。`dist/` 側には存在しない |
 | `.hotreload` | Hot-Reload の対象判定用マーカー（下記）。`dist/` から運ぶものではない |
 
-worktree ごとに `vault/` が独立しているため、あるチェックアウトでの `npm run build` が他のチェックアウトの検証 vault に影響することはない。  
+worktree ごとに `vault/` が独立しているため、あるチェックアウトでの `pnpm run build` が他のチェックアウトの検証 vault に影響することはない。  
 
 `vault/.obsidian/plugins/time-tracker/` には `.git` が無いため、Hot-Reload の対象判定（`.git` または `.hotreload` の存在）を自動では満たさない。  
 検証 vault のセットアップ時に `vault/.obsidian/plugins/time-tracker/.hotreload` を空ファイルで作成し、対象判定を通す（反映処理が上表のとおり除外するため、ビルドのたびに消えることはない）。  
@@ -299,7 +290,7 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 | `dist/` のクリーン | ビルドのたびに丸ごと削除しない | `dist/` はビルド成果物のみを持つ自己完結したディレクトリ（Obsidian の `saveData()` が書く `data.json` は検証 vault 側 `vault/.obsidian/plugins/time-tracker/` に同居し、`dist/` には無い。6.2）。削除しないのは、リビルドごとの差分反映（6.2）の前提を単純に保つため |
 
 `manifest.json` の `dist/` への反映はビルド開始時の1回のみ（`esbuild.config.mjs` 冒頭で `fs.copyFileSync` を実行）。  
-`npm run dev`（watch）起動中に編集した場合は再起動が必要になるが、4 のとおり運用上 `version` はバンプしないため編集頻度は事実上ゼロであり、既知の制約として許容する。  
+`pnpm run dev`（watch）起動中に編集した場合は再起動が必要になるが、4 のとおり運用上 `version` はバンプしないため編集頻度は事実上ゼロであり、既知の制約として許容する。  
 
 ---
 
