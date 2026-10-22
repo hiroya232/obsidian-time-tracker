@@ -4,7 +4,7 @@ import {
   dailyMinutesUpdateFor,
   frontmatterListPropertyValueFor,
   frontmatterPropertyValueFor,
-  RecalculateSummary,
+  type RecalculateSummary,
   recalculateSummaryDetail,
 } from './recalculate';
 

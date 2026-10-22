@@ -1,4 +1,4 @@
-import { entriesOf, LogRow } from '../core/log';
+import { entriesOf, type LogRow } from '../core/log';
 import type { LogStore, NoteRef } from './ports';
 import type { Recalculation } from './recalculation';
 

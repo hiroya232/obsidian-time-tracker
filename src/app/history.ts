@@ -1,14 +1,14 @@
-import { aggregateNotesByResolver, NoteTotals } from '../core/aggregate';
+import { aggregateNotesByResolver, type NoteTotals } from '../core/aggregate';
 import { derivedPropertyChangesFor, needsLiveRead } from '../core/frontmatter';
 import type { LinkResolver } from '../core/link-resolver';
 import {
   entriesOf,
-  LogRow,
+  type LogRow,
   normalizeLog,
-  NormalizedLog,
+  type NormalizedLog,
   parseLogRows,
   serializeLogRows,
-  TimeLogEntry,
+  type TimeLogEntry,
   undoLastAction,
 } from '../core/log';
 import type { TimeTrackerSettings } from '../core/settings';
@@ -16,15 +16,15 @@ import {
   createOperationHistory,
   createUndoHistory,
   frontmatterUpdatesForSnapshot,
-  OperationHistory,
+  type OperationHistory,
   pruneUndoHistory,
   recordOperation,
   recordUndo,
   takeOperation,
   takeRedo,
-  TrackedOperation,
-  UndoFrontmatterSnapshot,
-  UndoHistory,
+  type TrackedOperation,
+  type UndoFrontmatterSnapshot,
+  type UndoHistory,
 } from '../core/undo';
 import { writeFrontmatterUpdates } from './frontmatter-mutation';
 import { writeLogRows } from './log-write';

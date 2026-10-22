@@ -8,9 +8,9 @@
 import {
   createLinkResolver,
   createVaultFileFallback,
-  LinkResolver,
+  type LinkResolver,
 } from '../../core/link-resolver';
-import { LogRow, NormalizedLog, parseLogRows, serializeLogRows } from '../../core/log';
+import { type LogRow, type NormalizedLog, parseLogRows, serializeLogRows } from '../../core/log';
 import { PluginDisposedError } from '../operation-runner';
 import type { LogStore, NoteRef, NoteResolverFactory, Notifier, TaskNoteStore } from '../ports';
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createLinkResolver, createVaultFileFallback, isLinkToFile, resolvesToFile } from './link-resolver';
+import {
+  createLinkResolver,
+  createVaultFileFallback,
+  isLinkToFile,
+  resolvesToFile,
+} from './link-resolver';
 
 interface FakeFile {
   path: string;

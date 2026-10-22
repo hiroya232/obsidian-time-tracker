@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import esbuild from 'esbuild';
-import process from 'process';
+import process from 'node:process';
 import builtins from 'builtin-modules';
 
 const banner = `/*

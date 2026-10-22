@@ -1,6 +1,6 @@
 import { MarkdownView, Plugin } from 'obsidian';
-import { entriesOf, TimeLogEntry } from './core/log';
-import { DEFAULT_SETTINGS, TimeTrackerSettings } from './core/settings';
+import { entriesOf, type TimeLogEntry } from './core/log';
+import { DEFAULT_SETTINGS, type TimeTrackerSettings } from './core/settings';
 import { History } from './app/history';
 import { OperationRunner, PluginDisposedError } from './app/operation-runner';
 import type { LogStore, NoteRef, Notifier } from './app/ports';

@@ -5,8 +5,8 @@
  */
 import { aggregateNotesByResolver, dailyMinutesOf, hoursOf } from '../../core/aggregate';
 import { parseDateTime } from '../../core/duration';
-import { entriesOf, parseLogRows, TimeLogEntry } from '../../core/log';
-import { DEFAULT_SETTINGS, TimeTrackerSettings } from '../../core/settings';
+import { entriesOf, parseLogRows, type TimeLogEntry } from '../../core/log';
+import { DEFAULT_SETTINGS, type TimeTrackerSettings } from '../../core/settings';
 import { History } from '../history';
 import { Recalculation } from '../recalculation';
 import { Tracking } from '../tracking';
@@ -16,7 +16,7 @@ import {
   InMemoryTaskNoteStore,
   noteRefOf,
   RecordingNotifier,
-  WriteJournal,
+  type WriteJournal,
 } from './in-memory-ports';
 
 export const LOG_PATH = 'time-log.md';

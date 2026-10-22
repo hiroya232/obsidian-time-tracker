@@ -8,26 +8,21 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint .",
-    "format": "prettier --write ."
+    "lint": "biome check .",
+    "format": "biome check --write ."
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "packageManager": "pnpm@12.14.0",
   "devDependencies": {
-    "obsidian": "1.13.1",
-    "typescript": "^5.8.3",
-    "tslib": "^2.8.1",
+    "@biomejs/biome": "2.5.15",
     "@types/node": "^24.0.0",
-    "esbuild": "0.28.2",
     "builtin-modules": "^5.3.0",
-    "vitest": "^4.1.10",
-    "eslint": "^9.39.5",
-    "@eslint/js": "^9.39.5",
-    "@eslint/json": "0.14.0",
-    "typescript-eslint": "^8.67.0",
-    "eslint-plugin-obsidianmd": "0.4.1",
-    "prettier": "^3.9.6"
+    "esbuild": "0.28.2",
+    "obsidian": "1.13.1",
+    "tslib": "^2.8.1",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.10"
   }
 }

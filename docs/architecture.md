@@ -19,7 +19,7 @@ core ← app ← adapters / ui ← main
 ```
 
 右の層は左の層を import できる。  
-左の層から右の層への import は禁止し、ESLint で強制する（`eslint.config.mjs`）。  
+左の層から右の層への import は禁止し、Biome の `style/noRestrictedImports` で強制する（`biome.json`）。  
 
 | 層 | 置き場所 | 責務 | 禁止する import |
 | --- | --- | --- | --- |
@@ -113,11 +113,12 @@ src/
 core と app は `obsidian` に依存しないため、Vitest は `obsidian` のモックなしで実行できる。  
 
 `main.ts` は core・app・adapters・ui のいずれからも import されない。  
-ESLint で強制する。  
+Biome で強制する。  
 `ui/` が本体の操作を必要とする場合は、`ui/` 側に interface を定義し、`main.ts` のクラスがそれを満たす（例: `src/ui/settings-tab.ts` の `SettingsHost`）。  
 
 ## 外部依存の禁止リスト
 
-`eslint-plugin-obsidianmd` が定める禁止 import（`axios`・`moment` など）は、すべての `.ts` で `@typescript-eslint/no-restricted-imports` により `error` として検査する。  
-層ごとの禁止は同じルールの `patterns` に重ねて書く。  
-`obsidianmd` が無効化コメントを禁止しているため、ルールを回避せずに import の向きを直す。  
+`requestUrl` を使うべき `axios`・`moment` などの import は、すべての `.ts` で `style/noRestrictedImports` の `paths` により `error` として検査する。  
+層ごとの禁止は `biome.json` の `overrides` で `patterns` として重ねる。  
+`overrides` は規則を上書きするため、層ごとの設定にも `paths` の禁止リストを含める。  
+ルールを回避せずに import の向きを直す。  

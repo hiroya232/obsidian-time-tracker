@@ -1,4 +1,4 @@
-import { TFile, Vault } from 'obsidian';
+import { TFile, type Vault } from 'obsidian';
 import type { NoteRef } from '../app/ports';
 
 export function toNoteRef(file: TFile): NoteRef {

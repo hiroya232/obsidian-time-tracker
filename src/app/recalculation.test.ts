@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { normalizeLog, TimeLogEntry } from '../core/log';
-import { DEFAULT_SETTINGS, TimeTrackerSettings } from '../core/settings';
+import { normalizeLog, type TimeLogEntry } from '../core/log';
+import { DEFAULT_SETTINGS, type TimeTrackerSettings } from '../core/settings';
 import { PluginDisposedError } from './operation-runner';
 import { Recalculation } from './recalculation';
 import { ALPHA_OPEN, BETA_OPEN, logOf, MULTIPLE_OPEN_WARNING } from './testing/fixtures';
@@ -11,7 +11,7 @@ import {
   InMemoryTaskNoteStore,
   noteRefOf,
   RecordingNotifier,
-  WriteJournal,
+  type WriteJournal,
 } from './testing/in-memory-ports';
 
 const ALPHA = '_Tasks/Alpha.md';

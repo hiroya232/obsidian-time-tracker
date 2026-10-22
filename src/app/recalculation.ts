@@ -5,12 +5,12 @@ import {
   entriesOf,
   hasEntryRow,
   logRewriteFor,
-  LogRow,
+  type LogRow,
   serializeLogRows,
   sortEntriesDescending,
-  TimeLogEntry,
+  type TimeLogEntry,
 } from '../core/log';
-import { RecalculateSummary, recalculateSummaryDetail } from '../core/recalculate';
+import { type RecalculateSummary, recalculateSummaryDetail } from '../core/recalculate';
 import type { TimeTrackerSettings } from '../core/settings';
 import { PluginDisposedError } from './operation-runner';
 import type { LogStore, NoteRef, NoteResolverFactory, Notifier, TaskNoteStore } from './ports';

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Frontmatter } from '../core/frontmatter';
+import type { Frontmatter } from '../core/frontmatter';
 import { normalizeLog } from '../core/log';
 import type { TimeTrackerSettings } from '../core/settings';
 import { STATUS_COMPLETED, STATUS_IN_PROGRESS, STATUS_PAUSED } from '../core/status';
@@ -15,7 +15,7 @@ import {
   MULTIPLE_OPEN_WARNING,
   NO_SNAPSHOT_SUFFIX,
 } from './testing/fixtures';
-import { createHarness, Harness } from './testing/harness';
+import { createHarness, type Harness } from './testing/harness';
 import { noteRefOf } from './testing/in-memory-ports';
 
 const ALPHA = '_Tasks/Alpha.md';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimeLogEntry } from '../core/log';
-import { StatusBar, StatusBarItem } from './status-bar';
+import { StatusBar, type StatusBarItem } from './status-bar';
 
 class FakeItem implements StatusBarItem {
   readonly classes: string[] = [];

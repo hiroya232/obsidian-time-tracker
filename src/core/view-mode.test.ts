@@ -42,9 +42,9 @@ describe('matchesViewMode', () => {
   });
 
   it('余分なキーがあってもmode/sourceが一致すれば目標状態と一致する', () => {
-    expect(matchesViewMode({ file: 'time-log.md', mode: 'source', source: true }, SOURCE_MODE)).toBe(
-      true,
-    );
+    expect(
+      matchesViewMode({ file: 'time-log.md', mode: 'source', source: true }, SOURCE_MODE),
+    ).toBe(true);
   });
 });
 
@@ -86,7 +86,9 @@ describe('viewModeStateFor', () => {
   });
 
   it('既存のキー（fileなど）を保ったままLIVE_PREVIEW_MODEへ寄せる', () => {
-    expect(viewModeStateFor({ file: 'time-log.md', mode: 'source', source: true }, LIVE_PREVIEW_MODE)).toEqual({
+    expect(
+      viewModeStateFor({ file: 'time-log.md', mode: 'source', source: true }, LIVE_PREVIEW_MODE),
+    ).toEqual({
       file: 'time-log.md',
       mode: 'source',
       source: false,

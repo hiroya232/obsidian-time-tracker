@@ -1,5 +1,5 @@
 import { formatElapsed, parseDateTime } from '../core/duration';
-import { findNewestOpenEntryIndex, TimeLogEntry } from '../core/log';
+import { findNewestOpenEntryIndex, type TimeLogEntry } from '../core/log';
 
 /** ステータスバー項目のうち、このクラスが使う操作。Obsidian の HTMLElement がそのまま満たす。 */
 export interface StatusBarItem {

@@ -21,8 +21,7 @@ codd:
 | バンドラ | esbuild | `0.28.2`（完全固定） |
 | ランタイム | Node.js | `24`（現行 LTS。Docker image で指定） |
 | テストランナー | **Vitest** | `^4.1.10` |
-| Lint | **ESLint + eslint-plugin-obsidianmd** | `^9.39.5` + `0.4.1` — **ESLint 10 は採用しない**（[5.4](#54-最新版を採用しない依存)） |
-| フォーマッタ | **Prettier** | `^3.9.6` |
+| Lint・フォーマッタ | **Biome** | `2.5.15`（完全固定） |
 | パッケージマネージャ | **pnpm** | `12.14.0`（`package.json` の `packageManager` と `mise.toml` で一致させる） |
 
 全依存パッケージの一覧は [5.3 採用バージョン一覧](#53-採用バージョン一覧)。選定理由は 2〜3 章。
@@ -55,31 +54,36 @@ DOM も Obsidian API のモックも不要。
 - 対抗馬の `node:test` は追加依存ゼロだが、TypeScript 実行が Node の type stripping 前提になり、watch・カバレッジの手当てが別途必要になる。  
 - Jest はこの規模では ts-jest 経由の実行コストに見合う利点がない。  
 
-### 3.2 Lint: ESLint + eslint-plugin-obsidianmd
+### 3.2 Lint・フォーマッタ: Biome
 
-公式サンプルプラグインが採用している Obsidian 固有の ESLint プラグイン。  
-本プラグインの事故リスクに直接対応するルールが含まれることを採用理由とする。  
+toolchain 規約で lint・format は Biome に統一している。
+設定は `biome.json` に置き、`pnpm run lint`（`biome check .`）が lint・format・import の検査を 1 コマンドで行う。
+対象は `src/` と、ルートの `*.mjs`・`*.mts`・`*.json`。
+
+`biome.json` で有効にしているルールは次のとおり。
 
 | ルール | 防げる事故 |
 | --- | --- |
-| `no-nodejs-modules` | Node 組み込みモジュールを `Platform.isDesktop` ガードなしで使うと検出。**iPhone から計測を開始・停止できる要件（[requirements.md](requirements.md) 4.2）を静かに壊す実装を防ぐ** |
-| `no-unsupported-api` | `manifest.json` の `minAppVersion` より新しい API の使用を検出 |
-| `vault/iterate` | 全ファイル走査を検出。「累計を再計算」コマンド（[spec.md](spec.md) 2.2）で踏みやすい |
-| `prefer-window-timers` / `no-global-this` | ステータスバーの経過時間タイマー実装での popout ウィンドウ非対応を防ぐ |
-| `settings-tab/*` | 設定タブ（[spec.md](spec.md) 2.7）の実装パターンを矯正 |
+| `correctness/noNodejsModules` | Node 組み込みモジュールの import を禁止する。**iPhone から計測を開始・停止できる要件（[requirements.md](requirements.md) 4.2）を静かに壊す実装を防ぐ**。`esbuild.config.mjs` だけ除外する |
+| `style/noRestrictedImports` | `src/` の層の依存方向（`core ← app ← adapters/ui ← main`）と、`requestUrl` を使うべき `axios`・`moment` などの import を禁止する。層の定義は [architecture.md](architecture.md) を参照 |
+| `style/noRestrictedGlobals` | グローバルの `app`・`fetch`・`localStorage` を警告する |
+| `suspicious/noConsole` | `console.warn` / `error` / `debug` 以外を禁止する。`esbuild.config.mjs` だけ除外する |
+| `security/noGlobalEval` | `eval` を禁止する |
 
-`src/` の層の依存方向（`core ← app ← adapters/ui ← main`）は `@typescript-eslint/no-restricted-imports` で強制する。  
-`eslint-plugin-obsidianmd` の禁止 import リストも同じ設定に含める。  
-層の定義は [architecture.md](architecture.md) を参照。  
+Obsidian 固有の ESLint プラグイン（`eslint-plugin-obsidianmd`）は使わない。
+Biome は型情報を使う検査を持たないため、このプラグインが持つ次の検査は行わない。
+モバイル互換と Obsidian API の使い方は、自動検査では守られない。
 
-Biome は lint と format を単一ツールで高速に処理できるが、**上記の Obsidian 固有ルールを一切持たない**。  
-とくにモバイル互換の事故は自動テストでも検出できないため、機械的に弾ける価値が速度差を上回る。  
+- API の存在・非推奨の検査（`no-unsupported-api`、`@typescript-eslint/no-deprecated`）
+- `Platform.isDesktop` ガードの検査（`platform`）、`window` のタイマー・ドキュメントの使用（`prefer-window-timers`、`no-global-this`）
+- Vault 全体の走査の検出（`vault/iterate`）
+- 設定タブ・コマンド・UI 文言の規約（`settings-tab/*`、`commands/*`、`ui/sentence-case`）
+- DOM 操作の規約（`no-forbidden-elements`、`no-static-styles-assignment`、`prefer-create-el`）
+- `TFile` / `TFolder` のキャスト、`instanceof`、`detachLeaves` などの Obsidian API の使い方
+- 無効化コメントの禁止（`eslint-comments/*`）、`innerHTML` などの危険な DOM 書き込み（`no-unsanitized/*`、`@microsoft/sdl/*`）
+- `package.json` の依存禁止（`depend/ban-dependencies`）
 
-### 3.3 フォーマッタ: Prettier
-
-`.devcontainer/devcontainer.json` の VS Code 拡張に `esbenp.prettier-vscode` が含まれており、追加の環境構築が不要。  
-
-### 3.4 パッケージマネージャ: pnpm
+### 3.3 パッケージマネージャ: pnpm
 
 - toolchain 規約でパッケージ管理は pnpm に統一している。  
 - 版は `package.json` の `packageManager` と `mise.toml` の `pnpm` で一致させ、`mise.lock` で固定する。  
@@ -101,12 +105,9 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 
 ### 4.1 minAppVersion を低く設定しない
 
-直感に反するが、`minAppVersion` は**低いほど不便になる**。  
-`no-unsupported-api` は「その版に存在しない API」を警告するため、低く設定すると使いたい API が軒並み警告対象になりノイズだけが増える。  
-実際に動かしている版を入れれば、それより新しい API はほぼ存在せず、このルールは事実上無音になる。  
-
-本プラグインにとっての `eslint-plugin-obsidianmd` の価値は `no-unsupported-api` ではなく `no-nodejs-modules`（3.2）にある。  
-そちらは `minAppVersion` と無関係に効くため、この方針で失うものはない。  
+`minAppVersion` には実際に動かしている Obsidian の版を入れる。
+これより低い版での動作は検証しておらず、低く設定しても動作の保証にならない。
+Biome は Obsidian API の存在を検査しないため、この値と使用する API の整合は手動で保つ。
 
 ### 4.2 モバイルでロードされる条件
 
@@ -129,8 +130,8 @@ Biome は lint と format を単一ツールで高速に処理できるが、**�
 | --- | --- | --- |
 | Docker image | `node:24-trixie-slim`（**メジャーまで固定**） | ビルド成果物に影響しない層。再ビルドでパッチを自動取得できる。`~/dev/CLAUDE.md` の Docker 規約「LTS の最新ピン留めバージョンタグ・`latest` 禁止」も満たす |
 | npm パッケージ（1.0 以降） | caret（`^x.y.z`）＋ `pnpm-lock.yaml` をコミット | 再現性は lockfile 側で担保する。caret はパッチを取り込む入口として残す |
-| npm パッケージ（**0.x 系**） | **完全固定（caret なし）** | semver 上、0.x はマイナー更新で破壊的変更が許される。該当は `esbuild` / `eslint-plugin-obsidianmd` / `@eslint/json`（5.3） |
-| `obsidian` | 導入時点の版に固定 | 公式サンプルは `"latest"` を使っているが、型定義が黙って変わると `no-unsupported-api`（4.1）の判定も変わるため踏襲しない |
+| npm パッケージ（**0.x 系**・Biome） | **完全固定（caret なし）** | semver 上、0.x はマイナー更新で破壊的変更が許される。該当は `esbuild`（5.3）。Biome は lint ルールの出力が版で変わるため、1.0 以降でも完全固定する |
+| `obsidian` | 導入時点の版に固定 | 公式サンプルは `"latest"` を使っているが、型定義が黙って変わると型検査の結果が変わるため踏襲しない |
 
 > [!warning]
 > **`pnpm-lock.yaml` を必ずコミットする。**  
@@ -176,62 +177,18 @@ v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期�
 | `esbuild` | `0.28.2` | 0.x のため完全固定 |
 | `builtin-modules` | `^5.3.0` | `esbuild.config.mjs` の external 一覧生成に使う |
 | `vitest` | `^4.1.10` | 3.1 |
-| `eslint` | `^9.39.5` | 5.4 参照 |
-| `@eslint/js` | `^9.39.5` | `eslint-plugin-obsidianmd` の peer |
-| `@eslint/json` | `0.14.0` | 同 peer。5.4 参照 |
-| `typescript-eslint` | `^8.67.0` | 同 peer |
-| `eslint-plugin-obsidianmd` | `0.4.1` | 0.x のため完全固定。3.2 |
-| `prettier` | `^3.9.6` | 3.3 |
+| `@biomejs/biome` | `2.5.15` | 完全固定。3.2 |
 
 導入しないもの:
 
-- `jiti` — ESLint 設定は `eslint.config.mjs`（JS）で書くため不要。  
-  `eslint.config.ts` にすると必要になる。  
-- `globals` — 自前の flat config でグローバル宣言をしない方針のため不要（`eslint-plugin-obsidianmd` が内部依存として持つ）。  
 - `version-bump.mjs` 関連 — 4 のとおりリリース運用を行わない。  
 
 ### 5.4 最新版を採用しない依存
 
-**最新版が使えないものが複数ある。**  
-いずれも `eslint-plugin-obsidianmd` / `typescript-eslint` の peerDependencies が上限を決めている。  
-
-| パッケージ | npm の `latest` | 採用 | 上限を決めている制約 |
+| パッケージ | npm の `latest` | 採用 | 理由 |
 | --- | --- | --- | --- |
-| `typescript` | `7.0.2` | `^5.8.3` | `typescript-eslint@8.67.0` の peer が `typescript: ">=4.8.4 <6.1.0"`。**TS 7（Go 実装）は範囲外**。TS 6 は dist-tag が `beta: 6.0.0-beta` で安定版未リリースのため、範囲内の最新安定版は 5.x |
-| `eslint` | `10.8.1` | `^9.39.5` | `eslint-plugin-obsidianmd@0.4.1` の peer が `@eslint/js: "^9.30.1"`。ESLint 10 に上げると `@eslint/js@10.x` が必要になり衝突する。`9.39.5` は npm の `maintenance` タグ |
-| `@eslint/js` | `10.0.1` | `^9.39.5` | 同上 |
-| `@eslint/json` | `2.0.1` | `0.14.0` | 同 plugin の peer が `"0.14.0"` の**完全一致指定** |
+| `typescript` | `7.0.2` | `^5.8.3` | TS 7（Go 実装）は未検証のため採用しない。TS 6 は dist-tag が `beta: 6.0.0-beta` で安定版未リリースのため、安定版の最新は 5.x |
 | `@types/node` | `26.2.0` | `^24.0.0` | Node 本体のメジャーに合わせる（5.2） |
-
-> [!note]
-> 上限は `eslint-plugin-obsidianmd` 側が追随すれば解ける。  
-> TypeScript 7 / ESLint 10 に上げたくなったら、まず同 plugin の peer 範囲を確認する。  
-> 3.2 のとおりモバイル互換の保険が採用理由であり、**plugin を外して最新版に上げる**という順序では判断しない。  
-
-### 5.5 obsidian の peer 不整合（検証済み・実害なし）
-
-`eslint-plugin-obsidianmd@0.4.1` の `obsidian` 指定は壊れている。  
-ただし **`pnpm install` は通る**ため、5.3 の一覧をそのまま採用してよい。  
-
-**壊れている点:**
-
-| 確認事項 | 実際の値 |
-| --- | --- |
-| `peerDependencies.obsidian` | `"1.8.7"`（**完全一致**） |
-| `peerDependenciesMeta` | **未定義**。この peer は optional ではなく必須 |
-| `dependencies.obsidian` | `"1.12.3"` — **自身の peer 指定に自分で違反している** |
-| 修正版の有無 | `dist-tags.latest` は `0.4.1`。`0.4.0` も同一指定のため、版を下げても回避できない |
-
-pnpm は root の `obsidian@1.13.1` を peer に充てて、`pnpm install` 後に `pnpm peers check` が `unmet peer obsidian`（wanted `1.8.7`）を警告する。  
-install 自体は成功し、`mise run lint` / `test` / `build` も通る。  
-
-> [!note]
-> **`overrides` は不要。**  
-> 上流が peer 指定を直しても壊れないため、先回りして `overrides` を書かない。  
-> 将来 install が失敗するようになったら、そのとき `pnpm.overrides` で `obsidian` を明示する。  
-> peer 検査を無効化する設定は他の peer 検査まで無効化するため使わない。  
-
-雛形作成時に `pnpm install` が落ちた場合は、一時ディレクトリで 5.3 の依存だけを入れて切り分ける。  
 
 ---
 
@@ -285,7 +242,7 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 
 | 項目 | 決定 | 根拠 |
 | --- | --- | --- |
-| `manifest.json` の置き場所 | ルート据え置き | `package.json` / `tsconfig.json` と同じリポジトリレベルのメタデータであり、`src/` の実装ファイルとは性質が異なる。加えて `eslint-plugin-obsidianmd` が `fs.readFileSync("manifest.json")` と cwd 決め打ちで読むため（`node_modules/eslint-plugin-obsidianmd/dist/lib/manifest.js:8`）、移動すると読み込みに失敗する |
+| `manifest.json` の置き場所 | ルート据え置き | `package.json` / `tsconfig.json` と同じリポジトリレベルのメタデータであり、`src/` の実装ファイルとは性質が異なる。 |
 | `dist/manifest.json` の実体 | symlink ではなく実ファイル | `dist/` の外へ出るリンクが1本でもあると `cp -R` / `rsync` / `zip` での持ち出しが壊れ、「配布されるプラグインフォルダと同一内容の自己完結したディレクトリ」という `dist/` の目的を損なう。手書きの正本はルートの1つだけなので二重管理にはならない |
 | `dist/` のクリーン | ビルドのたびに丸ごと削除しない | `dist/` はビルド成果物のみを持つ自己完結したディレクトリ（Obsidian の `saveData()` が書く `data.json` は検証 vault 側 `vault/.obsidian/plugins/time-tracker/` に同居し、`dist/` には無い。6.2）。削除しないのは、リビルドごとの差分反映（6.2）の前提を単純に保つため |
 
@@ -306,8 +263,7 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 ## 8. 参照
 
 - [Obsidian 公式サンプルプラグイン `package.json`](https://raw.githubusercontent.com/obsidianmd/obsidian-sample-plugin/master/package.json) — ビルド構成・依存バージョンの基準
-- [npm registry](https://registry.npmjs.org/) — 5.3 / 5.4 のバージョンと peerDependencies の確認元（`https://registry.npmjs.org/<pkg>/latest`、dist-tag は `https://registry.npmjs.org/-/package/<pkg>/dist-tags`）
+- [npm registry](https://registry.npmjs.org/) — 5.3 / 5.4 のバージョンの確認元（`https://registry.npmjs.org/<pkg>/latest`、dist-tag は `https://registry.npmjs.org/-/package/<pkg>/dist-tags`）
 - [Obsidian 公式ドキュメント Build a plugin](https://docs.obsidian.md/Plugins/Getting+started/Build+a+plugin) — 必須ファイル・vault への読み込み方
-- [eslint-plugin-obsidianmd](https://github.com/obsidianmd/eslint-plugin) — ルール一覧
 - [Hot-Reload (pjeby/hot-reload)](https://github.com/pjeby/hot-reload) — 監視対象・対象判定・symlink の制約
 - [Node.js リリース一覧](https://nodejs.org/en/about/previous-releases) — LTS の判定基準

@@ -45,7 +45,9 @@ export function frontmatterPropertyValueFor(
   const block = frontmatterBlockOf(content);
   if (block === null) return { present: false, value: undefined };
 
-  const propertyMatch = new RegExp(`^${escapeRegExp(property)}\\s*:\\s*(.*?)\\s*$`, 'm').exec(block);
+  const propertyMatch = new RegExp(`^${escapeRegExp(property)}\\s*:\\s*(.*?)\\s*$`, 'm').exec(
+    block,
+  );
   if (!propertyMatch) return { present: false, value: undefined };
 
   const rawValue = propertyMatch[1].replace(/\s+#.*$/, '').trim();
@@ -132,7 +134,9 @@ export function frontmatterListPropertyValueFor(
 }
 
 export type DailyMinutesUpdate =
-  { action: 'none' } | { action: 'set'; value: string[] } | { action: 'delete' };
+  | { action: 'none' }
+  | { action: 'set'; value: string[] }
+  | { action: 'delete' };
 
 function isSameStringList(current: unknown, expected: string[]): boolean {
   if (!Array.isArray(current)) return false;

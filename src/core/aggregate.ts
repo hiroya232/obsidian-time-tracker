@@ -1,4 +1,4 @@
-import { TimeLogEntry } from './log';
+import type { TimeLogEntry } from './log';
 import { minutesToQuarterHours } from './duration';
 import type { LinkResolver } from './link-resolver';
 
