@@ -30,9 +30,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code による対話的なコ�
 
 ### `README.md`
 
-- タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。  
-  1行目が `# aidd-template` のままだと、`post-create.sh` がテンプレート自身と誤判定し、`.git/info/exclude` に `.claude/`・`.codex/` など APM 展開物のパスを追加する。  
-  その結果、これらのディレクトリに新しく追加したファイルが `git status` に出なくなり、コミットし忘れる原因になる。
+- タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。
 - 末尾の `## AI駆動開発環境` セクションはそのまま残す。  
 - `.aidd-template/` は削除しない。  
   削除すると、次の同期で modify/delete コンフリクトになる。
@@ -92,7 +90,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code による対話的なコ�
     実行前に内容を確認するには、`git show template/main:.aidd-template/sync.sh` を読む。  
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
-    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・`.claude/settings.json`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
     `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     `AGENTS.md` は `apm.yml` から生成されるため、`apm.yml` と同じ扱いにする。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
@@ -125,6 +123,22 @@ RTK と mise は、版に加えて配布物の内容も固定している。
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
 - [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。  
   [mise によるツール導入](#mise-によるツール導入)を参照
+
+### APM の展開物
+
+`apm install` が展開するスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
+追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
+`.claude/settings.json` は追跡し、プロジェクト固有の設定を書く。  
+APM はこのファイルにフックの項目を書き足すが、ほかのキーは変えない。  
+テンプレートの `.claude/settings.json` は、利用側の設定とぶつからないよう同期で配布しない。  
+作り直すのは次の2か所である。  
+
+- Dev Container の作成時: `post-create.sh` が `apm install` を実行する。  
+- clone・`git worktree add`・checkout の後: `.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
+  エージェントや worktree の作り方によらず働くよう、git のフックにしている。  
+  フックは `core.hooksPath` で有効にし、`post-create.sh` が設定する。  
+  Dev Container を使わない clone では、`git config core.hooksPath .githooks` と `apm install` を実行する（clone 時の checkout はフックの設定前に終わるため）。  
+  展開済みの作業ツリーでは何もしないため、`apm.lock.yaml` を更新したときは `apm install` か `apm update` を実行する。  
 
 ### 外部コードの固定
 

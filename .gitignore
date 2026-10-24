@@ -8,8 +8,20 @@ node_modules/
 # APM dependencies
 apm_modules/
 
-# APM-generated project artifacts はプロジェクト側で git 追跡する
-# ローカル専用ファイルのみ除外
+# APM の展開物。apm.lock.yaml から apm install で作り直すため追跡しない。
+# .claude/settings.json と .codex/hooks.json は、APM がフックを書き足すがプロジェクトの設定も書くため追跡する。
+/.claude/agents/
+/.claude/hooks/
+/.claude/rules/
+/.claude/skills/
+/.claude/apm-hooks.json
+/.codex/agents/
+/.codex/hooks/
+/.codex/apm-hooks.json
+/.agents/skills/
+/.cursor/agents/
+
+# Claude Code のローカル専用ファイル
 .claude/settings.local.json
 .claude/worktrees/
 .claude/scheduled_tasks.lock
