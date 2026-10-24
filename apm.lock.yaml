@@ -4,7 +4,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: 6a5de2f5176f8b5e97edcadd9f3954f72b2e4029
+  resolved_commit: b438142a82b72f07dce2413925b677efa3fb4663
   version: 1.1.1
   virtual_path: plugins/core
   is_virtual: true
@@ -46,7 +46,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: 6a5de2f5176f8b5e97edcadd9f3954f72b2e4029
+  resolved_commit: b438142a82b72f07dce2413925b677efa3fb4663
   version: 6.0.2
   virtual_path: plugins/dev
   is_virtual: true
