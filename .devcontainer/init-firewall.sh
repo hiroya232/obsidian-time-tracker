@@ -113,11 +113,6 @@ ALLOWED_DOMAINS=(
   "marketplace.visualstudio.com"
   "vscode.blob.core.windows.net"
   "update.code.visualstudio.com"
-  # OpenAI Codex CLI (ChatGPT ログイン / API 通信 / codex update のダウンロード元)
-  "auth.openai.com"
-  "chatgpt.com"
-  "api.openai.com"
-  "releases.openai.com"
   "objects.githubusercontent.com"
 )
 

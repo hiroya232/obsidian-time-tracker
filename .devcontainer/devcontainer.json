@@ -6,8 +6,7 @@
   "remoteUser": "node",
   "mounts": [
     "source=obsidian-time-tracker-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
-    "source=obsidian-time-tracker-cc-config-${devcontainerId},target=/home/node/.claude,type=volume",
-    "source=obsidian-time-tracker-codex-config-${devcontainerId},target=/home/node/.codex,type=volume"
+    "source=obsidian-time-tracker-cc-config-${devcontainerId},target=/home/node/.claude,type=volume"
   ],
   "containerEnv": {
     "APM_GIT_PROTOCOL": "ssh",
@@ -39,7 +38,6 @@
     "vscode": {
       "extensions": [
         "Anthropic.claude-code",
-        "openai.chatgpt",
         "DavidAnson.vscode-markdownlint",
         "mhutchie.git-graph",
         "biomejs.biome",

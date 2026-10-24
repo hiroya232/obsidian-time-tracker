@@ -1,6 +1,6 @@
 # AI駆動開発コンテナテンプレート
 
-GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対話的なコーディングを、セキュアに実行するためのテンプレート。
+GitHub Codespaces / Dev Container 上で、Claude Code による対話的なコーディングを、セキュアに実行するためのテンプレート。
 
 > [!IMPORTANT]
 > このファイルは aidd-template が管理する。  
@@ -114,15 +114,13 @@ GitHub Codespaces / Dev Container 上で、Claude Code・Codex CLI による対�
 
 `Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
 インストール定義は [`.devcontainer/Dockerfile`](../.devcontainer/Dockerfile) を参照。  
-バージョンを固定しているのは APM・RTK・mise で、Claude Code・Codex CLI は image ビルド時点の最新版が入る。  
+バージョンを固定しているのは APM・RTK・mise で、Claude Code は image ビルド時点の最新版が入る。  
 RTK と mise は、版に加えて配布物の内容も固定している。  
 固定方法は [外部コードの固定](#外部コードの固定)を参照。  
 この image は開発用で、本番環境では使わない。  
 本番用の image は別の Dockerfile で作り、開発用のツールを含めない。  
 
 - [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
-- [Codex CLI](https://github.com/openai/codex) — VS Code 拡張 (`openai.chatgpt`) も同梱。  
-  更新は `codex update` で行う
 - [APM](https://github.com/microsoft/apm) (Agent Package Manager) — マーケットプレイスの publisher/consumer 運用に使用
 - [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
 - [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。  
@@ -247,36 +245,7 @@ deny ルールの追加は dotfiles の `claude/settings.json` を編集する�
 デフォルトで許可しているドメイン:
 
 - **Anthropic**: `api.anthropic.com`, `claude.ai`, `downloads.claude.ai`, `console.anthropic.com`
-- **OpenAI / Codex**: `auth.openai.com`, `chatgpt.com`, `api.openai.com`, `releases.openai.com`
 - **その他**: GitHub, npm, VS Code Marketplace, Statsig, Sentry
-
-### Codex CLI 用の sandbox 緩和
-
-`/codex:review`（Codex CLI）は内部サンドボックスに `bwrap`（bubblewrap）を使い、非特権ユーザー名前空間
-（`CLONE_NEWUSER`）、mount、`/proc` の再マウントを要求する。  
-Docker の既定 seccomp、AppArmor、`/proc` マスクは
-これを拒否するため、`compose.yaml` の該当サービスに `security_opt: [seccomp:unconfined, apparmor=unconfined,
-systempaths=unconfined]` を設定している。
-
-- **境界は崩さない**: `SYS_ADMIN` や `privileged: true` は付与しない。  
-  コンテナの capability 制限（`cap_add: NET_ADMIN/NET_RAW` のみ）と
-  `init-firewall.sh` による egress ホワイトリストが、Claude Code を `--dangerously-skip-permissions` で
-  安全に運用するための境界として維持される。  
-  OpenAI 公式の secure devcontainer 実装
-  （[openai/codex PR #17547](https://github.com/openai/codex/pull/17547)）も同じ方針（`SYS_ADMIN`/カスタム
-  seccomp プロファイルではなく `seccomp:unconfined`）を採用している
-- 反映には DevContainer の Rebuild が必要（`security_opt` はランタイム反映不可）
-
-### Codex CLI 実行体の配置
-
-Codex CLI の本体は `~/.codex/packages/standalone`（named volume）に置く。  
-background server が
-このパスを固定参照するためで、公式インストーラの既定レイアウトそのものである。  
-`~/.codex` は
-`auth.json` と同居する node 書き込み可の領域なので、実行体が改変されるとコンテナ再作成を跨いで
-持続する。  
-この構成は node 権限の奪取自体を L1/L2 で防ぐ方針を変えるものではなく、
-実行体の改変を疑う場合は volume を削除して再作成する。
 
 ### ⚠️ 信頼できないリポジトリで起動しない
 

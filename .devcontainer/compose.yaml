@@ -15,12 +15,6 @@ services:
     cap_add:
       - NET_ADMIN
       - NET_RAW
-    # Codex CLI の bwrap は userns・mount・/proc 再マウントを要するため、このサービスだけ
-    # seccomp / AppArmor / /proc マスクを外す。
-    security_opt:
-      - seccomp:unconfined
-      - apparmor=unconfined
-      - systempaths=unconfined
     volumes:
       - ..:/workspace:cached
     command: sleep infinity
