@@ -90,7 +90,7 @@ GitHub Codespaces / Dev Container 上で、Claude Code による対話的なコ�
     実行前に内容を確認するには、`git show template/main:.aidd-template/sync.sh` を読む。  
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
-    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・`.claude/settings.json`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
     `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     `AGENTS.md` は `apm.yml` から生成されるため、`apm.yml` と同じ扱いにする。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
@@ -128,9 +128,8 @@ RTK と mise は、版に加えて配布物の内容も固定している。
 
 `apm install` が展開するスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
-`.claude/settings.json` は追跡し、プロジェクト固有の設定を書く。  
-APM はこのファイルにフックの項目を書き足すが、ほかのキーは変えない。  
-テンプレートの `.claude/settings.json` は、利用側の設定とぶつからないよう同期で配布しない。  
+`.claude/settings.json` など `.claude/` 配下は、設定ファイルも追跡しない。  
+プロジェクト固有の設定が必要になったら、`.gitignore` で許可して追跡する。  
 作り直すのは次の2か所である。  
 
 - Dev Container の作成時: `post-create.sh` が `apm install` を実行する。  
