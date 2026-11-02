@@ -139,6 +139,15 @@ RTK と mise は、版に加えて配布物の内容も固定している。
   Dev Container を使わない clone では、`git config core.hooksPath .githooks` と `apm install` を実行する（clone 時の checkout はフックの設定前に終わるため）。  
   展開済みの作業ツリーでは何もしないため、`apm.lock.yaml` を更新したときは `apm install` か `apm update` を実行する。  
 
+### CoDD による文書と実装の整合性
+
+`.githooks/pre-push` は、[CoDD](https://github.com/yohey-w/codd-dev)（codd-dev）を使うリポジトリで、push する差分を `codd impact` に通す。  
+見直しを求められた文書が差分に含まれていなければ、その文書を表示する。  
+誤検知でも作業を止めないよう、push は止めない。  
+`codd/codd.yaml` が無いリポジトリでは何もしない。  
+codd-dev は利用側の `mise.toml` で入れる。  
+フックは post-checkout と同じく `core.hooksPath` で有効になる。  
+
 ### 外部コードの固定
 
 image ビルドと CI が取得する外部コードは、タグやブランチではなく内容で固定する。  

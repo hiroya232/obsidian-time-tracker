@@ -24,10 +24,10 @@ if ! bash .devcontainer/set-window-title.sh; then
   echo "ウィンドウタイトルの設定に失敗しました" >> "${FAILURE_LOG}"
 fi
 
-# 新しい worktree にも APM の展開物を作るため、.githooks/post-checkout を有効にする。
+# .githooks のフックを有効にする（post-checkout: 新しい worktree にも APM の展開物を作る。pre-push: CoDD を使うリポジトリで文書の見直しを知らせる）。
 if ! git config core.hooksPath .githooks; then
-  echo "[!] post-checkout フックの有効化に失敗しました（無視して続行します）" >&2
-  echo "post-checkout フックの有効化に失敗しました" >> "${FAILURE_LOG}"
+  echo "[!] .githooks のフックの有効化に失敗しました（無視して続行します）" >&2
+  echo ".githooks のフックの有効化に失敗しました" >> "${FAILURE_LOG}"
 fi
 
 # APM の展開物（.claude/ .codex/ .agents/ など）は git で追跡しないため、apm.lock.yaml から作り直す。

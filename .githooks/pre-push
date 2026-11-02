@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# CoDD（codd-dev）を使うリポジトリで、push する差分が文書の見直しを求めるのに、
+# その文書が差分に含まれていなければ、見直す文書を表示する。
+# 判定は codd impact に任せる。誤検知でも作業を止めないよう、push は止めない。
+# codd/codd.yaml が無いリポジトリでは何もしない。
+# 有効化: git config core.hooksPath .githooks（.devcontainer/post-create.sh が設定する）
+
+[ -f codd/codd.yaml ] || exit 0
+if ! command -v codd >/dev/null 2>&1; then
+  echo "[!] codd が見つからないため、文書の整合性を確かめませんでした" >&2
+  exit 0
+fi
+
+graph_dir=$(sed -n '/^graph:/,/^[^ #]/s/^  path: *["'"'"']\{0,1\}\([^"'"'"']*\)["'"'"']\{0,1\} *$/\1/p' codd/codd.yaml)
+graph_dir=${graph_dir:-codd/scan}
+zero=$(git hash-object --stdin </dev/null | tr '0-9a-f' '0')
+default_branch=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
+scanned=
+
+while read -r _ local_sha _ remote_sha; do
+  [ "${local_sha}" = "${zero}" ] && continue
+  if [ "${remote_sha}" = "${zero}" ]; then
+    base=$(git merge-base "${default_branch}" "${local_sha}" 2>/dev/null) || continue
+  else
+    base=${remote_sha}
+  fi
+  [ "${base}" = "${local_sha}" ] && continue
+
+  if [ -z "${scanned}" ]; then
+    codd scan >/dev/null 2>&1 || exit 0
+    scanned=1
+  fi
+  mapfile -t changed < <(git -c core.quotePath=false diff --name-only "${base}" "${local_sha}")
+  mapfile -t nodes < <(codd impact --diff "${base}..${local_sha}" 2>/dev/null |
+    sed -n 's/^- \*\*Source\*\*: `\(.*\)`$/\1/p' | sort -u)
+  for node in "${nodes[@]}"; do
+    # 文書のパスは、codd scan が書いたグラフ（codd.yaml の graph.path）から引く。
+    # frontmatter を自前で読むと、YAML の書き方（引用符の有無など）で取りこぼすため。
+    doc=$(grep -F -- "\"id\": \"${node}\"," "${graph_dir}/nodes.jsonl" 2>/dev/null |
+      sed -n 's/.*"path": "\([^"]*\)".*/\1/p' | head -1)
+    [ -n "${doc}" ] || continue
+    printf '%s\n' "${changed[@]}" | grep -qx -- "${doc}" && continue
+    echo "[!] ${doc} の見直しが必要かもしれません（codd impact --diff ${base:0:7}..${local_sha:0:7} で該当する項目が分かります）" >&2
+  done
+done
+exit 0
