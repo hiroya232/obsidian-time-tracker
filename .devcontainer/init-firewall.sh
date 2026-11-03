@@ -103,10 +103,17 @@ ALLOWED_DOMAINS=(
   "claude.ai"
   "downloads.claude.ai"
   "console.anthropic.com"
+  # パッケージマネージャー（規約のツールチェーン: pnpm・uv）
   "registry.npmjs.org"
   # PyPI — codd-dev の導入用（.devcontainer/Dockerfile の uv tool install 参照）
   "pypi.org"
   "files.pythonhosted.org"
+  # mise（ツールの版の一覧と、よく使うランタイムの取得先）
+  "mise-versions.jdx.dev"
+  "nodejs.org"
+  # GitHub のリリースと raw ファイル（mise の多くのツールの取得先。GitHub の IP 範囲の外にある）
+  "release-assets.githubusercontent.com"
+  "raw.githubusercontent.com"
   "sentry.io"
   "statsig.anthropic.com"
   "statsig.com"

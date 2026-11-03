@@ -6,6 +6,8 @@
 # 有効化: git config core.hooksPath .githooks（.devcontainer/post-create.sh が設定する）
 
 [ -f codd/codd.yaml ] || exit 0
+# uv の dev 依存として入れた codd は .venv にあり、mise の shim では PATH に載らない。
+[ -x .venv/bin/codd ] && PATH="$PWD/.venv/bin:$PATH"
 if ! command -v codd >/dev/null 2>&1; then
   echo "[!] codd が見つからないため、文書の整合性を確かめませんでした" >&2
   exit 0
