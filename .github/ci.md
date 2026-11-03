@@ -28,13 +28,13 @@
 未定義のタスクは notice を出してスキップし、ワークフローは失敗しない。  
 タスクが失敗するとそこで止まり、ワークフローも失敗する。  
 
-外部アクションはコミット SHA で、mise 本体の版は DevContainer の `Dockerfile` と同じ版で固定する。  
+外部アクションはコミット SHA で、mise 本体は版で固定する。  
 
 ## 利用側の定義
 
 `mise.toml` にツールの版とタスクを書く。  
 ツールを足したら `mise.lock` も更新してコミットする。  
-`mise.lock` に無いツールがあると、`ci` も DevContainer の `mise install --locked` も失敗する。  
+`mise.lock` に無いツールがあると、`ci` の `mise install --locked` が失敗する。  
 Python は `uv run --locked` で `uv.lock` の更新漏れも検出する。  
 uv が mise の Python を使うよう、`[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置く。  
 詳細は [mise によるツール導入](../.aidd-template/README.md#mise-によるツール導入) を参照。  

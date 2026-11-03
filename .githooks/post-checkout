@@ -5,7 +5,7 @@
 # apm.lock.yaml に記録された最初の展開先ファイルの両方があるかで判定する。
 # 後者は、追跡していた展開物を checkout が消し、apm_modules/ だけ残った場合に備える。
 # checkout の結果を変えないよう、失敗しても 0 で終わる。
-# 有効化: git config core.hooksPath .githooks（.devcontainer/post-create.sh が設定する）
+# 有効化: git config core.hooksPath .githooks
 
 [ "${SKIP_APM_INSTALL:-}" = "1" ] && exit 0
 [ -f apm.yml ] || exit 0

@@ -3,7 +3,7 @@
 # その文書が差分に含まれていなければ、見直す文書を表示する。
 # 判定は codd impact に任せる。誤検知でも作業を止めないよう、push は止めない。
 # codd/codd.yaml が無いリポジトリでは何もしない。
-# 有効化: git config core.hooksPath .githooks（.devcontainer/post-create.sh が設定する）
+# 有効化: git config core.hooksPath .githooks
 
 [ -f codd/codd.yaml ] || exit 0
 # uv の dev 依存として入れた codd は .venv にあり、mise の shim では PATH に載らない。

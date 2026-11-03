@@ -15,7 +15,7 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-24.04
-    # DevContainer のビルドと同じく、mise.lock に無いツールの導入を拒否する。
+    # mise.lock に無いツールの導入を拒否する。
     # mise run が lock にない版を自動で導入して、検査が通るのを防ぐ。
     env:
       MISE_LOCKED: "1"
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # mise.toml のツールを導入する。mise.lock があれば --locked で導入される。
-      # mise 本体の版は、DevContainer の Dockerfile と同じ版に固定する。
+      # mise 本体の版を固定する。
       - uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
         with:
           version: 2026.10.7

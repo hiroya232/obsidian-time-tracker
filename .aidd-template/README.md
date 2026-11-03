@@ -1,32 +1,14 @@
-# AI駆動開発コンテナテンプレート
+# AI駆動開発テンプレート
 
-GitHub Codespaces / Dev Container 上で、Claude Code による対話的なコーディングを、セキュアに実行するためのテンプレート。
+AI エージェントによる開発で共通に使う設定（CI・git フック・PR テンプレートなど）を、各プロジェクトに配布するためのテンプレート。
 
 > [!IMPORTANT]
 > このファイルは aidd-template が管理する。  
 > 利用側のプロジェクト固有の内容は、利用側の `README.md` に書く。
 
-## 使い方
-
-- Codespaces または Dev Container でこのリポジトリを開く
-- 個人設定（zsh / `~/.claude/`）は dotfiles リポジトリ経由で取り込む
-
 ## 初期セットアップ
 
 テンプレートのプレースホルダーを新プロジェクトの内容に置き換える。
-
-### `.devcontainer/devcontainer.json`
-
-- `name`: `"Your Project Name"` → プロジェクト名。  
-  VSCodeのウィンドウタイトルの視認性のため日本語推奨。
-- `service`: `"aidd"` → リポジトリ名、または短い識別子に変更し、`compose.yaml` のサービスキーと必ず一致させる
-- `mounts` の `source=aidd-...`: プレフィックスを上記 `service` に合わせて変更（例: `agent-kit-bashhistory-...`）
-
-### `.devcontainer/compose.yaml`
-
-- サービスキー `aidd:` → `devcontainer.json` の `service` と同じ値
-- `container_name: your_app_name-aidd` → `service` と同じ値、または `<リポジトリ名>-<service>`。  
-  本番/開発の環境区別があるわけではないので `-dev` 等の環境接尾辞は付けない
 
 ### `README.md`
 
@@ -101,28 +83,11 @@ GitHub Codespaces / Dev Container 上で、Claude Code による対話的なコ�
 ### 競合の解消
 
 - 基本は、利用側の変更の意図を残したうえで、テンプレートの変更を足す。
-- `devcontainer.json` と `compose.yaml` のプレースホルダー（`name`・`service`・サービスキー・`container_name`・`mounts` の接頭辞）は、利用側の値を残す。
 - テンプレートが削除・移動したファイル（`DU`・`UD`）は、利用側の固有の内容が無ければ、削除に従う。
 - 判断できなければ、利用側を暫定採用して報告する。  
   暫定採用したテンプレートの変更は、次回以降の差分に出ないので、報告に残す。
 
 ## 同梱機能
-
-### DevContainer のツール
-
-`Dockerfile` で image に組み込み済み（ファイアウォール起動後でも利用可能）。  
-インストール定義は [`.devcontainer/Dockerfile`](../.devcontainer/Dockerfile) を参照。  
-バージョンを固定しているのは APM・RTK・mise で、Claude Code は image ビルド時点の最新版が入る。  
-RTK と mise は、版に加えて配布物の内容も固定している。  
-固定方法は [外部コードの固定](#外部コードの固定)を参照。  
-この image は開発用で、本番環境では使わない。  
-本番用の image は別の Dockerfile で作り、開発用のツールを含めない。  
-
-- [Claude Code](https://claude.ai/) — Dev Container 内のエージェント実行環境
-- [APM](https://github.com/microsoft/apm) (Agent Package Manager) — マーケットプレイスの publisher/consumer 運用に使用
-- [RTK](https://github.com/rtk-ai/rtk) (Token Killer) — Claude Code の Bash hook (`rtk hook claude`) で利用
-- [mise](https://mise.jdx.dev/) — 利用側のランタイム・CLI の導入に使う。  
-  [mise によるツール導入](#mise-によるツール導入)を参照
 
 ### APM の展開物
 
@@ -130,14 +95,12 @@ RTK と mise は、版に加えて配布物の内容も固定している。
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
 `.claude/settings.json` など `.claude/` 配下は、設定ファイルも追跡しない。  
 プロジェクト固有の設定が必要になったら、`.gitignore` で許可して追跡する。  
-作り直すのは次の2か所である。  
-
-- Dev Container の作成時: `post-create.sh` が `apm install` を実行する。  
-- clone・`git worktree add`・checkout の後: `.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
-  エージェントや worktree の作り方によらず働くよう、git のフックにしている。  
-  フックは `core.hooksPath` で有効にし、`post-create.sh` が設定する。  
-  Dev Container を使わない clone では、`git config core.hooksPath .githooks` と `apm install` を実行する（clone 時の checkout はフックの設定前に終わるため）。  
-  展開済みの作業ツリーでは何もしないため、`apm.lock.yaml` を更新したときは `apm install` か `apm update` を実行する。  
+作り直すのは、clone・`git worktree add`・checkout の後である。  
+`.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
+エージェントや worktree の作り方によらず働くよう、git のフックにしている。  
+フックは `core.hooksPath` で有効にする。  
+clone 後は `git config core.hooksPath .githooks` と `apm install` を実行する（clone 時の checkout はフックの設定前に終わるため）。  
+展開済みの作業ツリーでは何もしないため、`apm.lock.yaml` を更新したときは `apm install` か `apm update` を実行する。  
 
 ### CoDD による文書と実装の整合性
 
@@ -150,13 +113,12 @@ codd-dev は利用側の `mise.toml` で入れる。
 
 ### 外部コードの固定
 
-image ビルドと CI が取得する外部コードは、タグやブランチではなく内容で固定する。  
+CI とセットアップスクリプトが取得する外部コードは、タグやブランチではなく内容で固定する。  
 
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
-| APM | [`.devcontainer/Dockerfile`](../.devcontainer/Dockerfile) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `install.sh` の commit SHA と `VERSION=`（`apm.lock.yaml` の `apm_version` と同版） |
-| RTK | [`.devcontainer/install-rtk.sh`](../.devcontainer/install-rtk.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 4 つのダイジェスト |
-| mise | `Dockerfile` の `COPY --from=ghcr.io/jdx/mise:<版>@sha256:...` | 版と digest |
+| APM | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `APM_INSTALLER_SHA` と `APM_VERSION`（`apm.lock.yaml` の `apm_version` と同版） |
+| RTK | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 2 つのダイジェスト |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
 
 RTK のリリースアセットは公開後に差し替えられる。  
@@ -167,20 +129,49 @@ RTK のダイジェストは次のコマンドで取得する。
 gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'
 ```
 
-`install-rtk.sh` は利用側のホスト向けセットアップからも呼べる。  
-導入先は `RTK_INSTALL_DIR` で変える（既定は `~/.local/bin`）。  
+### クラウド開発環境のセットアップ
+
+実行する時ごとに、2つのファイルに分ける。  
+どちらも、リポジトリから呼び出さず、環境の入力欄にそのまま貼り付けて使う。  
+セットアップは private のリポジトリを取得できず、リポジトリと mise が使える前に動くので、呼び出しにできず、CLI を mise で入れるという規約（`AGENTS.md`）の例外にもなる。  
+
+| ファイル | 実行する時 | 内容 | 貼り付け先 |
+| --- | --- | --- | --- |
+| [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM と RTK の導入 | セットアップスクリプトの欄 |
+| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 各リポジトリで `apm install` し、`core.hooksPath` を設定する | スタートスクリプトの欄 |
+
+`cloud-start.sh` を別ファイルにしているのは、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要るためである。  
+`/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
+
+#### スタートスクリプトの欄が無い環境（Claude Code のクラウド）
+
+`cloud-setup.sh` の末尾に、次を追記する。  
+`<cloud-start.sh の全文>` の部分に、`cloud-start.sh` の中身をそのまま貼り付ける。  
+貼り付けた内容は環境側に残り、同期では更新されないので、`cloud-start.sh` を変えたら貼り直す。  
+
+```bash
+cat >/usr/local/bin/cloud-start <<'SCRIPT'
+<cloud-start.sh の全文>
+SCRIPT
+chmod +x /usr/local/bin/cloud-start
+
+# Claude Code の SessionStart フックに登録する（既存の設定は残す）。
+# matcher を指定しないので、startup・resume・clear・compact・fork のすべてで実行する。
+f=~/.claude/settings.json
+mkdir -p ~/.claude && [ -f "$f" ] || echo '{}' >"$f"
+jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+```
 
 ### mise によるツール導入
 
 利用側が使うランタイムと CLI（Node・Python・uv・pnpm など）は、リポジトリ直下の `mise.toml` に書く。  
-image のビルド時に `mise install --locked` で導入する。  
-`mise.toml` が無いリポジトリでは何も導入せず、ビルドは失敗しない。  
+`ci` ワークフローが `mise install --locked` で導入する。  
+`mise.toml` が無いリポジトリでは何も導入しない。  
 
 - `mise.toml` と `mise.lock` は利用側が所有し、テンプレートは持たない。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
-  `mise.lock` に無いツールがあると、`--locked` によりビルドが失敗する。  
+  `mise.lock` に無いツールがあると、`--locked` により導入が失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  
-  ベースイメージの Node は、`mise.toml` に Node があれば mise の版が優先される。  
 - uv は mise の Python だけを使う。  
   `mise.toml` の `[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置く。  
   uv の既定は、uv 自身が管理する Python を PATH 上の Python より優先する。  
@@ -194,17 +185,12 @@ image のビルド時に `mise install --locked` で導入する。
   `mise.lock` と一緒に `.mise/` もコミットする。  
   uv は 0.12.10 以上にする。  
   0.12.10 未満では mise が依存ロックの生成・再生を拒否する。  
-- ルートに `.dockerignore` を置く場合は、`mise.toml`・`mise.lock`・`.mise/`・`.devcontainer/init-firewall.sh`・`.devcontainer/install-rtk.sh` を許可する。  
-  `compose.yaml` の build context がリポジトリルートのため、除外すると COPY が失敗するか、後続の `mise install --locked` が失敗するか、mise のツールが入らない。  
 
 ### GitHub Actions ワークフロー
 
-- `verify-devcontainer` — push（main）・pull_request で起動し、DevContainer の build と起動を検証する
 - `ci` — push（main）・pull_request で起動し、利用側の `mise.toml` に定義した `lint`・`test`・`build` タスクを実行する
 
 一覧・詳細は [`.github/WORKFLOWS.md`](../.github/WORKFLOWS.md) を参照。
-
-テスト方針は [`.github/verify-devcontainer.md`](../.github/verify-devcontainer.md#テスト方針) を参照。
 
 `ci` は同期で全利用側に配布され、利用側のワークフローは不要である。  
 タスクが未定義でも、`mise.toml` が無くても失敗しない。  
@@ -212,8 +198,7 @@ image のビルド時に `mise install --locked` で導入する。
 `.mise/tasks` 配下のファイルで定義した `lint`・`test`・`build` も、`mise.toml` が無くてもタスクとして実行される。  
 既存の CI からの移行手順と `mise.toml` の例は [`.github/ci.md`](../.github/ci.md) を参照。  
 
-ブランチ保護の必須ステータスチェックは、`ci / checks` と `verify-devcontainer / build-and-start` の2つにする。  
-`ci / checks` を必須から外していた場合は、加え直す。  
+ブランチ保護の必須ステータスチェックは、`ci / checks` にする。  
 独自のワークフローを残した検査があれば、そのチェックも必須に加える。  
 
 ## PR テンプレート
@@ -247,27 +232,15 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
 
 ## セキュリティ
 
-### 2 層防御
+### 危険コマンドの防御
 
-- **L2: [`.devcontainer/init-firewall.sh`](../.devcontainer/init-firewall.sh)**
-  egress allowlist 以外をブロック（`postStartCommand` で起動時実行）。  
-  SSH（tcp/22）も IPv4 の allowlist（GitHub・許可ドメインの解決 IP・ホストのゲートウェイ）の宛先にだけ通る。  
-  ファイアウォール適用前に確立済みの接続も、allowlist 外への tcp/22 は塞ぐ。  
-  次の経路は L2 では防げない。  
-  - DNS（udp/53）は宛先を限定しないため、DNS 経由の持ち出し。  
-  - IPv6 は `ip6tables` を設定していないため、IPv6 経由の通信。  
-  - tcp/22 以外のポートで確立済みの接続は、`ESTABLISHED,RELATED` の許可により適用後も継続する。  
-- **L1: 危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知**
-  このテンプレートには同梱せず、次の2つで構成する。  
-  - deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開され、コンテナ起動後に有効になる。  
-  - hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に展開するため、APM 展開物が無いリポジトリでは働かない。
+危険コマンド deny / 機密パスアクセス検知 / プロンプトインジェクション検知は、このテンプレートには同梱せず、次の2つで構成する。  
+ネットワークの隔離は、エージェントを動かす環境（クラウド環境の VM など）が担い、このテンプレートは持たない。  
 
-許可ドメインの追加は [`init-firewall.sh`](../.devcontainer/init-firewall.sh) を直接編集する。  
-deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。  
-デフォルトで許可しているドメイン:
+- deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開される。  
+- hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に展開するため、APM 展開物が無いリポジトリでは働かない。
 
-- **Anthropic**: `api.anthropic.com`, `claude.ai`, `downloads.claude.ai`, `console.anthropic.com`
-- **その他**: GitHub, npm, VS Code Marketplace, Statsig, Sentry
+deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。
 
 ### ⚠️ 信頼できないリポジトリで起動しない
 
