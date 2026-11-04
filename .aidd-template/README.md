@@ -74,7 +74,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
     `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
     `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
-    `AGENTS.md` は `apm.yml` から生成されるため、`apm.yml` と同じ扱いにする。  
+    `AGENTS.md` はプロジェクト固有の指示を書くファイルなので、`apm.yml` と同じく利用側が持つ。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
     利用側は、必要な APM パッケージを各自でインストールする。  
 4. 競合を解消する。
@@ -91,10 +91,15 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
 ### APM の展開物
 
-`apm install` が展開するスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
+共通の規約やスキルは、`apm install -g` でグローバルにインストールしておく前提とする。  
+プロジェクトの `apm.yml` に書いた依存は、`apm install` がプロジェクトに展開する。  
+展開されるスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
-`.claude/settings.json` など `.claude/` 配下は、設定ファイルも追跡しない。  
-プロジェクト固有の設定が必要になったら、`.gitignore` で許可して追跡する。  
+`AGENTS.md` には、そのプロジェクト固有の指示だけを書く。  
+`.claude/` などのエージェントのディレクトリは、丸ごとは除外しない。  
+`.claude/settings.json` など、プロジェクト固有の設定ファイルは追跡する。  
+`apm install` はフックの登録を `.claude/settings.json` などに書き足すので、その差分には APM 由来のエントリが入りうる。  
+個人用の `.claude/settings.local.json` は追跡しない。  
 作り直すのは、clone・`git worktree add`・checkout の後である。  
 `.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
 エージェントや worktree の作り方によらず働くよう、git のフックにしている。  
@@ -215,7 +220,7 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
 `.github/PULL_REQUEST_TEMPLATE.md` は編集しない。
 
 1. `.github/PULL_REQUEST_TEMPLATE/<name>.md` を作成する
-2. `AGENTS.md` の `<!-- apm:end -->` より外側に、次の1行を追記する（マーカー内側は `apm compile` が上書きする）
+2. `AGENTS.md` に、次の1行を追記する
 
     ```markdown
     PR本文は `.github/PULL_REQUEST_TEMPLATE/<name>.md` に従う。
