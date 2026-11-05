@@ -170,10 +170,25 @@ run = ["uv run --locked codd scan", "uv run --locked codd validate"]
 [tasks."codd:propagate"]
 run = ["uv run --locked codd scan", "uv run --locked codd propagate --diff main"]
 
-# 更新が要る文書を AI で書き換える。使用量がかかるため、結果は人が読んでから確定する。
+# 更新が要る文書を AI で書き換え、書き換えた文書に依存する文書を出す。
+# 使用量がかかるため、結果は人が読んでから確定する。
 [tasks."codd:update"]
-run = ["uv run --locked codd scan", "uv run --locked codd propagate --diff main --update"]
+run = [
+  "uv run --locked codd scan",
+  "uv run --locked codd propagate --diff main --update",
+  "uv run --locked codd scan",
+  "uv run --locked codd impact --diff main",
+]
+
+# 要件や設計文書を直したとき、依存する文書（depends_on）を出す。
+[tasks."codd:impact"]
+run = ["uv run --locked codd scan", "uv run --locked codd impact --diff main"]
 ```
+
+- `propagate` は、コードの変更から更新が要る文書を見つける（コード → 文書）。  
+  `impact` は、変更した文書に依存する文書を出す（文書 → 文書）。  
+  `codd:update` は、`propagate` で文書を更新したあとに `impact` を続けて実行し、更新した文書の下流を確かめる。  
+- `impact` の下流は、`depends_on` を人が書いただけでは確度が低く（Gray）、情報として出るだけで、フックは `impact` を見ない。  
 
 - `claude` コマンドの認証がサブスクリプションなら、その枠を使う。`ANTHROPIC_API_KEY` が環境にあれば、API 課金になる。  
 - `src/` 直下のファイルはモジュールに属さないため、対象にならない。  
