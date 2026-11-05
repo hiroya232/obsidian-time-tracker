@@ -46,3 +46,6 @@ vaults/
 
 # codd-dev の再生成可能キャッシュ（設定の正本は codd/codd.yaml）
 .codd/
+
+# Playwright CLI の出力。状態ファイル（state-save）は平文でトークンを含むため追跡しない
+.playwright-cli/

@@ -109,12 +109,76 @@ clone 後は `git config core.hooksPath .githooks` と `apm install` を実行�
 
 ### CoDD による文書と実装の整合性
 
-`.githooks/pre-push` は、[CoDD](https://github.com/yohey-w/codd-dev)（codd-dev）を使うリポジトリで、push する差分を `codd impact` に通す。  
-見直しを求められた文書が差分に含まれていなければ、その文書を表示する。  
+[CoDD](https://github.com/yohey-w/codd-dev)（codd-dev）は、設計文書と実装の対応を保つ。  
+設計文書の frontmatter に `modules`（`source_dirs` の直下のディレクトリ名）を書くと、`codd propagate` が変更したファイルからその文書を見つけ、`--update` で AI が該当箇所を書き換える。  
+テンプレートは codd-dev を入れず、`codd/codd.yaml` があるリポジトリでだけ働く `.githooks/pre-push` を配る。  
+フックは push する差分を `codd propagate` に通し、更新が要る文書が差分に含まれていなければその文書を表示する。  
 誤検知でも作業を止めないよう、push は止めない。  
 `codd/codd.yaml` が無いリポジトリでは何もしない。  
-codd-dev は利用側の `mise.toml` で入れる。  
 フックは post-checkout と同じく `core.hooksPath` で有効になる。  
+
+導入するリポジトリでは、次を用意する。  
+
+`pyproject.toml`（codd-dev は uv の dev 依存で入れ、版を固定する。mise には Python と uv だけを入れる）
+
+```toml
+[dependency-groups]
+dev = ["codd-dev==3.37.0"]
+
+[tool.uv]
+package = false
+```
+
+`codd/codd.yaml`（`source_dirs` と `doc_dirs` はリポジトリに合わせる）
+
+```yaml
+version: "0.1.0"
+
+project:
+  name: "<リポジトリ名>"
+  language: "typescript"
+
+scan:
+  source_dirs:
+    - "src/"
+  doc_dirs:
+    - "docs/"
+  exclude:
+    - "**/node_modules/**"
+
+graph:
+  store: "jsonl"
+  path: "codd/scan"
+
+# AI（claude コマンド）で文書を書くときのモデルと effort。
+# 既定の Opus・effort max は、差分に合わせて文書の一部を直す propagate には過剰なため、
+# 全体は Sonnet・effort medium にし、文書をゼロから作る generate だけ Opus・effort high にする。
+ai_command: 'claude --print --model sonnet --effort medium --tools ""'
+ai_commands:
+  generate: 'claude --print --model opus --effort high --tools ""'
+```
+
+`mise.toml`
+
+```toml
+# 文書の frontmatter の検証。CI は lint として実行する。
+[tasks."codd:check"]
+alias = "lint"
+run = ["uv run --locked codd scan", "uv run --locked codd validate"]
+
+# コードの変更で更新が要る文書を出す（AI は使わない）。
+[tasks."codd:propagate"]
+run = ["uv run --locked codd scan", "uv run --locked codd propagate --diff main"]
+
+# 更新が要る文書を AI で書き換える。使用量がかかるため、結果は人が読んでから確定する。
+[tasks."codd:update"]
+run = ["uv run --locked codd scan", "uv run --locked codd propagate --diff main --update"]
+```
+
+- `claude` コマンドの認証がサブスクリプションなら、その枠を使う。`ANTHROPIC_API_KEY` が環境にあれば、API 課金になる。  
+- `src/` 直下のファイルはモジュールに属さないため、対象にならない。  
+- `codd.yaml` と mise タスクは、リポジトリごとに内容が違うため同期の対象にしない。  
+  `codd/codd.yaml` があるかどうかが、フックを有効にする条件になるためでもある。  
 
 ### 外部コードの固定
 
@@ -125,6 +189,8 @@ CI とセットアップスクリプトが取得する外部コードは、タ�
 | APM | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `APM_INSTALLER_SHA` と `APM_VERSION`（`apm.lock.yaml` の `apm_version` と同版） |
 | RTK | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 2 つのダイジェスト |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
+| mise | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がリリース tag の tar.gz を取得し、プラットフォーム別 SHA-256 を照合する | `MISE_VERSION` と 2 つのダイジェスト（`ci.yml` の mise と同版） |
+| Playwright CLI・Node | [`.mise/conf.d/aidd-template.toml`](../.mise/conf.d/aidd-template.toml) で版を完全一致で指定し、`.mise/mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
 
 RTK のリリースアセットは公開後に差し替えられる。  
 同じリリースの `checksums.txt` も同時に差し替えられると検証を通ってしまうため、期待するダイジェストをリポジトリ側に持つ。  
@@ -142,8 +208,8 @@ gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.diges
 
 | ファイル | 実行する時 | 内容 | 貼り付け先 |
 | --- | --- | --- | --- |
-| [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM と RTK の導入 | セットアップスクリプトの欄 |
-| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 各リポジトリで `apm install` し、`core.hooksPath` を設定する | スタートスクリプトの欄 |
+| [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM・RTK・mise の導入 | セットアップスクリプトの欄 |
+| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 各リポジトリで `apm install` と `mise install` を行い、`core.hooksPath` を設定し、mise の shims を PATH に足す | スタートスクリプトの欄 |
 
 `cloud-start.sh` を別ファイルにしているのは、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要るためである。  
 `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
@@ -167,6 +233,30 @@ mkdir -p ~/.claude && [ -f "$f" ] || echo '{}' >"$f"
 jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 ```
 
+### ブラウザ操作（Playwright CLI）
+
+エージェントのブラウザ操作ツールの標準は、Playwright CLI（`@playwright/cli`、コマンドは `playwright-cli`）とする。  
+自分のアプリの動作確認・バグ再現・E2E テストの下書きに使う。  
+使い分けの規約は agent-kit の `dev` プラグインの instructions（`browser.instructions.md`）にあり、`apm install -g` で配布される。  
+
+- [`.mise/conf.d/aidd-template.toml`](../.mise/conf.d/aidd-template.toml) が Playwright CLI と Node を持ち、同期で全利用側に配られる。  
+  ロックは `.mise/mise.lock` と `.mise/locks/` にあり、利用側の `mise.lock` とは別のファイルである。  
+  CLI は 0.1.x で版ごとに仕様が変わり、スキルも CLI と同じ版のものが要るので、版を固定する。  
+  更新するときは `aidd-template.toml` の版を書き換え、`mise lock --platform macos-arm64,linux-arm64,linux-x64` でロックを作り直す。  
+- クラウド開発環境では、`cloud-start.sh` が `mise install` と `playwright-cli install --skills -g` を実行し、スキルを `~/.claude/skills` に入れる。  
+  手元では、同じコマンドを自分で実行する。  
+- 利用側の `mise.toml` に同じツールがあれば、`mise.toml` が優先される。  
+  Node を使わない利用側は、`mise.toml` に `node` を書かなければ、`aidd-template.toml` の版が使われる。  
+- 依存の Playwright は alpha 版に固定されている。  
+- Linux の同梱 Chromium は、サンドボックスが既定で無効（0.1.20 以降）である。  
+- 実行時の出力（スナップショット・状態ファイル）は `.playwright-cli/` に出る。  
+  状態ファイル（`state-save`）は平文でトークンを含むため、`.gitignore` で追跡から外している。  
+  `--profile` でリポジトリ内の別の場所に保存する場合は、その場所も追跡から外す。  
+
+外部サービスを本物のアカウントで操作するリポジトリには、agent-browser をそのリポジトリのローカルプラグイン（`.apm-plugins/<name>/`）として追加する。  
+テンプレートには入れない。  
+Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。  
+
 ### mise によるツール導入
 
 利用側が使うランタイムと CLI（Node・Python・uv・pnpm など）は、リポジトリ直下の `mise.toml` に書く。  
@@ -174,6 +264,7 @@ jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", t
 `mise.toml` が無いリポジトリでは何も導入しない。  
 
 - `mise.toml` と `mise.lock` は利用側が所有し、テンプレートは持たない。  
+  テンプレートが配るツールは `.mise/conf.d/aidd-template.toml` に置き、ロックは `.mise/mise.lock` と `.mise/locks/` に出る（`conf.d` のファイルは、親ディレクトリの `mise.lock` を共有する）。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
   `mise.lock` に無いツールがあると、`--locked` により導入が失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  
