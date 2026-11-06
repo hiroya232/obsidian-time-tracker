@@ -21,9 +21,20 @@ for repo in /home/user/*/; do
   apm install
   # .mise/conf.d/ のツール（Playwright CLI など）と、利用側の mise.toml のツールを入れる。
   mise install
+  # プロジェクトのスレッドは /home/user で始まり、リポジトリの外では .mise/conf.d/ が読まれないため、同じ版をグローバルの設定にも置く。
+  if [ -f .mise/conf.d/aidd-template.toml ]; then
+    mkdir -p ~/.config/mise/conf.d
+    cp .mise/conf.d/aidd-template.toml ~/.config/mise/conf.d/
+  fi
   # スキルは CLI と同じ版のものを入れる。ツールが無いリポジトリでは何もしない。
   mise which playwright-cli >/dev/null 2>&1 && mise exec -- playwright-cli install --skills -g
 done
+
+# 利用側の mise.toml が同じツールの版を上書きすると、リポジトリでの mise install ではグローバルの設定の版が入らない。
+# そのため、リポジトリの外でもう一度 mise install を実行する。
+if [ -f ~/.config/mise/conf.d/aidd-template.toml ]; then
+  (cd ~ && mise install)
+fi
 
 # mise が入れたコマンドをエージェントの Bash から呼べるよう、shims を PATH に足す。
 # CLAUDE_ENV_FILE に書いた export は、以降のコマンドに引き継がれる。

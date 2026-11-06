@@ -249,7 +249,7 @@ gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.diges
 | ファイル | 実行する時 | 内容 | 貼り付け先 |
 | --- | --- | --- | --- |
 | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM・RTK・mise の導入 | セットアップスクリプトの欄 |
-| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install` を行い、`core.hooksPath` を設定し、mise の shims を PATH に足す | スタートスクリプトの欄 |
+| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install` を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す | スタートスクリプトの欄 |
 
 `cloud-start.sh` を別ファイルにしているのは、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要るためである。  
 `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
@@ -285,6 +285,9 @@ jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", t
   更新するときは `aidd-template.toml` の版を書き換え、`mise lock --platform macos-arm64,linux-arm64,linux-x64` でロックを作り直す。  
 - クラウド開発環境では、`cloud-start.sh` が `mise install` と `playwright-cli install --skills -g` を実行し、スキルを `~/.claude/skills` に入れる。  
   手元では、同じコマンドを自分で実行する。  
+- クラウド開発環境では、`cloud-start.sh` が `aidd-template.toml` を `~/.config/mise/conf.d/` にも置き、リポジトリの外（プロジェクトのスレッドが始まる `/home/user` など）でも同じ版の `playwright-cli` を使えるようにする。  
+  複数のリポジトリにある場合は、最後に処理したリポジトリのものが残る。  
+  利用側の `mise.toml` が版を上書きしていてもその版が入るよう、リポジトリの外でも `mise install` を実行する。  
 - 利用側の `mise.toml` に同じツールがあれば、`mise.toml` が優先される。  
   Node を使わない利用側は、`mise.toml` に `node` を書かなければ、`aidd-template.toml` の版が使われる。  
 - 依存の Playwright は alpha 版に固定されている。  
