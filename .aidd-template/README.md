@@ -112,12 +112,31 @@ clone 後は `git config core.hooksPath .githooks` と `apm install` を実行�
 
 [CoDD](https://github.com/yohey-w/codd-dev)（codd-dev）は、設計文書と実装の対応を保つ。  
 設計文書の frontmatter に `modules`（`source_dirs` の直下のディレクトリ名）を書くと、`codd propagate` が変更したファイルからその文書を見つけ、`--update` で AI が該当箇所を書き換える。  
-テンプレートは codd-dev を入れず、`codd/codd.yaml` があるリポジトリでだけ働く `.githooks/pre-push` を配る。  
-フックは push する差分を `codd propagate` と `codd impact` に通し、見直しが要る文書が差分に含まれていなければその文書を表示する。  
-`propagate` は `modules` でコードの変更を文書に対応づけ、`impact` は frontmatter の `conventions` に挙げたファイルの変更を文書に対応づける。  
-誤検知でも作業を止めないよう、push は止めない。  
-`codd/codd.yaml` が無いリポジトリでは何もしない。  
-フックは post-checkout と同じく `core.hooksPath` で有効になる。  
+テンプレートは codd-dev を入れず、`codd/codd.yaml` があるリポジトリでだけ働く git フックを配る。  
+どの AI エージェントで開発しても同じように働くよう、エージェントの指示ではなく git フックにしている。  
+
+`.githooks/pre-push` が、push する差分ごとに次を順に実行する。  
+
+| 順 | 実行するもの | push を止める条件 |
+| --- | --- | --- |
+| 1 | `codd propagate --update`。AI が書き換えた文書をコミットする | 文書をコミットしたとき（もう一度 push すると、文書のコミットも送る）、codd の失敗、更新する文書が未追跡か未コミットの変更を持つとき |
+| 2 | `codd impact`。影響を受ける文書のうち、差分に含まれないものを表示する | 止めない |
+| 3 | `codd check`（最後に1回） | gate の失敗 |
+
+- 文書と実装の乖離が問題になるのは push・PR の時点のため、コミットごとではなく push ごとに直す。  
+  AI を呼ぶ回数が push の回数までで済む。  
+- push 中のコミットには文書を足せないため、文書の修正は `CoDD-Propagated: true` の印を付けた別のコミットにする。  
+  次の push では、印のコミットより後の差分だけを文書に反映し、同じ差分で AI を呼び直さない。  
+  直す所が無かったときも、印だけのコミットを作る。  
+- コードを正として文書を合わせるため、確認なしに文書を書き換える。  
+  書き換えはコミットの差分に出るため、PR のレビューで読む。  
+  更新が要る文書が無ければ AI は呼ばない。  
+- 更新する文書に未コミットの変更があると止めるのは、AI の書き換えがその変更を上書きするのを防ぐため。  
+- `impact` の候補は修正漏れとは限らないため、表示するだけで止めない。  
+  確度の低い候補（Gray）は表示しない。  
+- 更新と検査を飛ばすときは `git push --no-verify`。  
+- codd が見つからないときは、警告だけ出して push を止めない。  
+- フックは post-checkout と同じく `core.hooksPath` で有効になる。  
 
 導入するリポジトリでは、次を用意する。  
 
@@ -187,10 +206,13 @@ run = [
 run = ["uv run --locked codd scan", "uv run --locked codd impact --diff main"]
 ```
 
-- `propagate` は、コードの変更から更新が要る文書を見つける（コード → 文書）。  
-  `impact` は、変更した文書に依存する文書を出す（文書 → 文書）。  
+- `impact` は、変更したファイルから依存グラフ（`depends_on` と `conventions`）をたどって影響を受ける文書を出し、書き換えはしない。  
+  コードの変更が `impact` の起点になるのは、`conventions` に挙げたファイルだけ。  
   `codd:update` は、`propagate` で文書を更新したあとに `impact` を続けて実行し、更新した文書の下流を確かめる。  
-- `impact` の下流は、`depends_on` を人が書いただけでは確度が低く（Gray）、情報として出るだけで、フックは `impact` を見ない。  
+- `impact` の下流は、`depends_on` を人が書いただけでは確度が低い（Gray）。  
+- `propagate` は、変更したコードに対応する文書が無いとき、変更した文書に依存する文書を更新の対象にする。  
+  要件定義だけを直した push でも、依存する仕様書を AI で直す。  
+  コードに対応する文書が見つかった push では、依存する文書は直さず、候補として表示する。  
 
 - `claude` コマンドの認証がサブスクリプションなら、その枠を使う。`ANTHROPIC_API_KEY` が環境にあれば、API 課金になる。  
 - モジュールは `source_dirs` の直下のディレクトリ名で、直下に置いたファイル（`src/worker.ts` など）や、`source_dirs` の外のファイル（`scripts/`・`wrangler.jsonc` など）は属さない。  
