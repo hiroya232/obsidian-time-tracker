@@ -92,6 +92,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 ### APM の展開物
 
 共通の規約やスキルは、`apm install -g` でグローバルにインストールしておく前提とする。  
+クラウド開発環境では、`scripts/cloud-start.sh` がセッション開始のたびに入れる。  
 プロジェクトの `apm.yml` に書いた依存は、`apm install` がプロジェクトに展開する。  
 展開されるスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
@@ -226,7 +227,7 @@ gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.diges
 | ファイル | 実行する時 | 内容 | 貼り付け先 |
 | --- | --- | --- | --- |
 | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM・RTK・mise の導入 | セットアップスクリプトの欄 |
-| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 各リポジトリで `apm install` と `mise install` を行い、`core.hooksPath` を設定し、mise の shims を PATH に足す | スタートスクリプトの欄 |
+| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install` を行い、`core.hooksPath` を設定し、mise の shims を PATH に足す | スタートスクリプトの欄 |
 
 `cloud-start.sh` を別ファイルにしているのは、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要るためである。  
 `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
