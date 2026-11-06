@@ -112,7 +112,8 @@ clone 後は `git config core.hooksPath .githooks` と `apm install` を実行�
 [CoDD](https://github.com/yohey-w/codd-dev)（codd-dev）は、設計文書と実装の対応を保つ。  
 設計文書の frontmatter に `modules`（`source_dirs` の直下のディレクトリ名）を書くと、`codd propagate` が変更したファイルからその文書を見つけ、`--update` で AI が該当箇所を書き換える。  
 テンプレートは codd-dev を入れず、`codd/codd.yaml` があるリポジトリでだけ働く `.githooks/pre-push` を配る。  
-フックは push する差分を `codd propagate` に通し、更新が要る文書が差分に含まれていなければその文書を表示する。  
+フックは push する差分を `codd propagate` と `codd impact` に通し、見直しが要る文書が差分に含まれていなければその文書を表示する。  
+`propagate` は `modules` でコードの変更を文書に対応づけ、`impact` は frontmatter の `conventions` に挙げたファイルの変更を文書に対応づける。  
 誤検知でも作業を止めないよう、push は止めない。  
 `codd/codd.yaml` が無いリポジトリでは何もしない。  
 フックは post-checkout と同じく `core.hooksPath` で有効になる。  
@@ -191,7 +192,8 @@ run = ["uv run --locked codd scan", "uv run --locked codd impact --diff main"]
 - `impact` の下流は、`depends_on` を人が書いただけでは確度が低く（Gray）、情報として出るだけで、フックは `impact` を見ない。  
 
 - `claude` コマンドの認証がサブスクリプションなら、その枠を使う。`ANTHROPIC_API_KEY` が環境にあれば、API 課金になる。  
-- `src/` 直下のファイルはモジュールに属さないため、対象にならない。  
+- モジュールは `source_dirs` の直下のディレクトリ名で、直下に置いたファイル（`src/worker.ts` など）や、`source_dirs` の外のファイル（`scripts/`・`wrangler.jsonc` など）は属さない。  
+  そうしたファイルを文書に対応づけるときは、文書の frontmatter の `conventions` に `file:<パス>` を挙げる。`impact` とフックが見る。  
 - `codd.yaml` と mise タスクは、リポジトリごとに内容が違うため同期の対象にしない。  
   `codd/codd.yaml` があるかどうかが、フックを有効にする条件になるためでもある。  
 
