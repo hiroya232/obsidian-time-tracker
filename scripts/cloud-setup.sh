@@ -1,39 +1,23 @@
 #!/bin/bash
-# クラウド開発環境のセットアップスクリプトに、全体をそのまま貼り付けて使う。
-# セットアップスクリプトは private のリポジトリを取得できないため、呼び出しではなく貼り付けで使う。
-# リポジトリと mise が使える前に動くので、CLI は mise で入れる規約（AGENTS.md）の例外として直接入れる。
-#
-# 行うのはセットアップ時に1回の処理（CLI の導入）だけである。
-# セッション開始のたびに行う処理は scripts/cloud-start.sh にある。
+# クラウド開発環境のセットアップスクリプトの欄に、全体をそのまま貼り付ける。
+# 理由と版の更新手順は .aidd-template/README.md の「クラウド開発環境のセットアップ」にある。
 set -euo pipefail
 
-# APM (Agent Package Manager)
-# インストーラは main ブランチではなく、リリース tag の commit SHA で固定する。
-# 更新手順: apm.lock.yaml の apm_version を上げたら、次のコマンドで commit SHA を取り、
-# APM_VERSION と APM_INSTALLER_SHA を揃えて書き換える。
-#   gh api repos/microsoft/apm/commits/vX.Y.Z --jq .sha
+# ===== セットアップ時に1回実行する部分（CLI の導入） =====
+
 APM_VERSION=v0.31.0
 APM_INSTALLER_SHA=8fd10ac5eafee7ca77d41cc34ba139d812fdacd5
+RTK_VERSION=v0.49.0
+MISE_VERSION=v2026.10.7
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# パイプで sh に渡すと、取得に失敗しても空の入力で成功扱いになるため、いったんファイルに保存する。
+# パイプで sh に渡すと、取得に失敗しても空の入力で成功扱いになるため、保存してから実行する。
 curl -fsSL "https://raw.githubusercontent.com/microsoft/apm/${APM_INSTALLER_SHA}/install.sh" -o "$tmp/apm-install.sh"
 VERSION="$APM_VERSION" APM_INSTALL_DIR=/usr/local/bin APM_LIB_DIR=/usr/local/lib/apm sh "$tmp/apm-install.sh"
 apm --version
 
-# RTK (Token Killer) と mise
-# 上流のリリースはアセットを後から差し替えられる（immutable release ではない）。
-# アーカイブと同じリリースの checksums.txt では、両方が差し替えられても検査を通る。
-# そのため期待する SHA-256 をこのファイルに固定する。
-# 更新手順: 版と、アーキテクチャごとのダイジェストを揃えて書き換える。
-#   RTK:  gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'
-#   mise: curl -fsSL https://github.com/jdx/mise/releases/download/<tag>/SHASUMS256.txt
-# mise の版は .github/workflows/ci.yml の mise と同じにする。
-# mise で入れるツール（Playwright CLI など）は .mise/conf.d/ にあり、セッション開始のたびに scripts/cloud-start.sh が入れる。
-RTK_VERSION=v0.49.0
-MISE_VERSION=v2026.10.7
 case "$(uname -m)" in
   x86_64 | amd64)
     rtk_target=x86_64-unknown-linux-musl
@@ -54,7 +38,6 @@ case "$(uname -m)" in
 esac
 
 # install_cli <名前> <URL> <期待する SHA-256> <アーカイブ内の実行ファイルのパス>
-# 検査に失敗すると sha256sum が非 0 で終わり、set -e で止まる。
 install_cli() {
   curl -fsSL "$2" -o "$tmp/$1.tar.gz"
   echo "$3  $tmp/$1.tar.gz" | sha256sum -c --quiet -
@@ -66,6 +49,49 @@ install_cli() {
 install_cli rtk "https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-${rtk_target}.tar.gz" "$rtk_expected" rtk
 install_cli mise "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-${mise_target}.tar.gz" "$mise_expected" mise/bin/mise
 
-# RTK のフックを ~/.claude/settings.json に追加する。
 mkdir -p ~/.claude
 rtk init -g --auto-patch
+
+# ===== セッション開始のたびに実行する部分（cloud-start） =====
+# リポジトリと認証はセッション開始後にしか無いため、ファイルに書き出して SessionStart フックで実行する。
+
+cat >/usr/local/bin/cloud-start <<'SCRIPT'
+#!/bin/bash
+# 1つの失敗で他のリポジトリの導入を止めないよう、set -e は使わない。
+exec >/tmp/cloud-start.log 2>&1
+
+apm install -g -t claude hiroya232/agent-kit/plugins/core hiroya232/agent-kit/plugins/dev
+
+for repo in /home/user/*/; do
+  cd "$repo" || continue
+  [ -f apm.yml ] || continue
+  # .githooks/ が無いリポジトリで設定すると、.git/hooks/ のフックも動かなくなる。
+  if [ -d .githooks ]; then
+    git config core.hooksPath .githooks
+  fi
+  apm install
+  mise install
+  # .githooks/pre-push は CoDD を .venv/bin/codd から使う。
+  [ -f uv.lock ] && mise exec -- uv sync --locked
+  if [ -f .mise/conf.d/aidd-template.toml ]; then
+    mkdir -p ~/.config/mise/conf.d
+    cp .mise/conf.d/aidd-template.toml ~/.config/mise/conf.d/
+  fi
+  mise which playwright-cli >/dev/null 2>&1 && mise exec -- playwright-cli install --skills -g
+done
+
+if [ -f ~/.config/mise/conf.d/aidd-template.toml ]; then
+  (cd ~ && mise install)
+fi
+
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  # shellcheck disable=SC2016 # $PATH は書き込んだ先で展開する
+  echo 'export PATH="$HOME/.local/share/mise/shims:$PATH"' >>"${CLAUDE_ENV_FILE}"
+fi
+SCRIPT
+chmod +x /usr/local/bin/cloud-start
+
+# matcher を指定せず、startup・resume・clear・compact・fork のすべてで実行する。
+f=~/.claude/settings.json
+[ -f "$f" ] || echo '{}' >"$f"
+jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"

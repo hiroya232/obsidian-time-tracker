@@ -96,7 +96,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 ### APM の展開物
 
 共通の規約やスキルは、`apm install -g` でグローバルにインストールしておく前提とする。  
-クラウド開発環境では、`scripts/cloud-start.sh` がセッション開始のたびに入れる。  
+クラウド開発環境では、[`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) の cloud-start がセッション開始のたびに入れる。  
 プロジェクトの `apm.yml` に書いた依存は、`apm install` がプロジェクトに展開する。  
 展開されるスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
@@ -143,7 +143,7 @@ clone 後は `git config core.hooksPath .githooks` と `apm install` を実行�
 - 更新と検査を飛ばすときは `git push --no-verify`。  
 - codd が見つからないときは、警告だけ出して push を止めない。  
   codd は利用側の uv の dev 依存として `.venv` に入れる。  
-  クラウド開発環境では `cloud-start.sh` が `uv sync --locked` で入れる。  
+  クラウド開発環境では、`cloud-setup.sh` の cloud-start が `uv sync --locked` で入れる。  
 - フックは post-checkout と同じく `core.hooksPath` で有効になる。  
 
 導入するリポジトリでは、次を用意する。  
@@ -234,10 +234,10 @@ CI とセットアップスクリプトが取得する外部コードは、タ�
 
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
-| APM | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `APM_INSTALLER_SHA` と `APM_VERSION`（`apm.lock.yaml` の `apm_version` と同版） |
+| APM | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `APM_INSTALLER_SHA`（`gh api repos/microsoft/apm/commits/<tag> --jq .sha`）と `APM_VERSION`（`apm.lock.yaml` の `apm_version` と同版） |
 | RTK | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 2 つのダイジェスト |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
-| mise | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がリリース tag の tar.gz を取得し、プラットフォーム別 SHA-256 を照合する | `MISE_VERSION` と 2 つのダイジェスト（`ci.yml` の mise と同版） |
+| mise | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がリリース tag の tar.gz を取得し、プラットフォーム別 SHA-256 を照合する | `MISE_VERSION` と 2 つのダイジェスト（`https://github.com/jdx/mise/releases/download/<tag>/SHASUMS256.txt`。版は `ci.yml` の mise と同じ） |
 | Playwright CLI・Node | [`.mise/conf.d/aidd-template.toml`](../.mise/conf.d/aidd-template.toml) で版を完全一致で指定し、`.mise/mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
 
 RTK のリリースアセットは公開後に差し替えられる。  
@@ -250,36 +250,25 @@ gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.diges
 
 ### クラウド開発環境のセットアップ
 
-実行する時ごとに、2つのファイルに分ける。  
-どちらも、リポジトリから呼び出さず、環境の入力欄にそのまま貼り付けて使う。  
-セットアップは private のリポジトリを取得できず、リポジトリと mise が使える前に動くので、呼び出しにできず、CLI を mise で入れるという規約（`AGENTS.md`）の例外にもなる。  
+[`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) の全体を、環境のセットアップスクリプトの欄にそのまま貼り付ける。  
+貼り付けた内容は環境側に残り、同期では更新されないので、`cloud-setup.sh` を変えたら貼り直す。  
+Claude Code のクラウドの入力欄は100行・1行200バイトまでなので、その範囲に収める。  
 
-| ファイル | 実行する時 | 内容 | 貼り付け先 |
-| --- | --- | --- | --- |
-| [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM・RTK・mise の導入 | セットアップスクリプトの欄 |
-| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す | スタートスクリプトの欄 |
+1つのファイルの中で、実行する時ごとに次の2つに分かれる（境目はファイル内の `=====` のコメント）。  
 
-`cloud-start.sh` を別ファイルにしているのは、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要るためである。  
-`/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
+| 部分 | 実行する時 | 内容 |
+| --- | --- | --- |
+| セットアップ | セットアップ時に1回 | APM・RTK・mise の導入、RTK のフックの登録 |
+| cloud-start | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
 
-#### スタートスクリプトの欄が無い環境（Claude Code のクラウド）
-
-`cloud-setup.sh` の末尾に、次を追記する。  
-`<cloud-start.sh の全文>` の部分に、`cloud-start.sh` の中身をそのまま貼り付ける。  
-貼り付けた内容は環境側に残り、同期では更新されないので、`cloud-start.sh` を変えたら貼り直す。  
-
-```bash
-cat >/usr/local/bin/cloud-start <<'SCRIPT'
-<cloud-start.sh の全文>
-SCRIPT
-chmod +x /usr/local/bin/cloud-start
-
-# Claude Code の SessionStart フックに登録する（既存の設定は残す）。
-# matcher を指定しないので、startup・resume・clear・compact・fork のすべてで実行する。
-f=~/.claude/settings.json
-mkdir -p ~/.claude && [ -f "$f" ] || echo '{}' >"$f"
-jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
-```
+- 呼び出しではなく貼り付けにするのは、セットアップスクリプトが private のリポジトリを取得できないため。  
+- セットアップの部分は、リポジトリと mise が使える前に動くので、CLI を mise で入れる規約（`AGENTS.md`）の例外として直接入れる。  
+- cloud-start は、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要る。  
+  そのため `/usr/local/bin/cloud-start` に書き出し、Claude Code の SessionStart フックに登録する。  
+  matcher を指定しないので、startup・resume・clear・compact・fork のすべてで実行する。  
+- cloud-start は `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
+  ログは `/tmp/cloud-start.log` に出る。  
+- プロジェクトのスレッドは `/home/user` で始まり、リポジトリ内の `.claude/` は読み込まれないので、共通の規約とスキルは `~/.claude` にグローバルに入れる。  
 
 ### ブラウザ操作（Playwright CLI）
 
@@ -291,9 +280,9 @@ jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", t
   ロックは `.mise/mise.lock` と `.mise/locks/` にあり、利用側の `mise.lock` とは別のファイルである。  
   CLI は 0.1.x で版ごとに仕様が変わり、スキルも CLI と同じ版のものが要るので、版を固定する。  
   更新するときは `aidd-template.toml` の版を書き換え、`mise lock --platform macos-arm64,linux-arm64,linux-x64` でロックを作り直す。  
-- クラウド開発環境では、`cloud-start.sh` が `mise install` と `playwright-cli install --skills -g` を実行し、スキルを `~/.claude/skills` に入れる。  
+- クラウド開発環境では、`cloud-setup.sh` の cloud-start が `mise install` と `playwright-cli install --skills -g` を実行し、スキルを `~/.claude/skills` に入れる。  
   手元では、同じコマンドを自分で実行する。  
-- クラウド開発環境では、`cloud-start.sh` が `aidd-template.toml` を `~/.config/mise/conf.d/` にも置き、リポジトリの外（プロジェクトのスレッドが始まる `/home/user` など）でも同じ版の `playwright-cli` を使えるようにする。  
+- クラウド開発環境では、`cloud-setup.sh` の cloud-start が `aidd-template.toml` を `~/.config/mise/conf.d/` にも置き、リポジトリの外（プロジェクトのスレッドが始まる `/home/user` など）でも同じ版の `playwright-cli` を使えるようにする。  
   複数のリポジトリにある場合は、最後に処理したリポジトリのものが残る。  
   利用側の `mise.toml` が版を上書きしていてもその版が入るよう、リポジトリの外でも `mise install` を実行する。  
 - 利用側の `mise.toml` に同じツールがあれば、`mise.toml` が優先される。  
