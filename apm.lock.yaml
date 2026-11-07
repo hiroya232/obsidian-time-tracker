@@ -4,7 +4,7 @@ dependencies:
 - repo_url: hiroya232/agent-kit
   name: core
   host: github.com
-  resolved_commit: ca31fa393d30e610b8d799552d52a5e2454c1d07
+  resolved_commit: 9302e733b500138fc09e31fc5dc18f4a9dd4bec7
   version: 1.1.1
   virtual_path: plugins/core
   is_virtual: true
@@ -41,12 +41,12 @@ dependencies:
     .claude/skills/deep-research/SKILL.md: sha256:a3473371982ba69d678469fcd8eec829618399af750972f617fc304a0830dee3
     .claude/skills/proofread/SKILL.md: sha256:b5ed7d443ce507edd2d3dbf38863a97a63f3fe8aa3f63cbb746d7c24e1976b8b
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
-  content_hash: sha256:d29b0d38c7da2b7bcce9ab62314200fba224e42e7a43cfdb1a7cbc4406a216ba
+  content_hash: sha256:d2d6bf6ad7ef7324480086b0dcc1f432f407c5e3ab4a112cb2ee058171d2af05
   declared_license: UNLICENSED
 - repo_url: hiroya232/agent-kit
   name: dev
   host: github.com
-  resolved_commit: ca31fa393d30e610b8d799552d52a5e2454c1d07
+  resolved_commit: 9302e733b500138fc09e31fc5dc18f4a9dd4bec7
   version: 6.0.2
   virtual_path: plugins/dev
   is_virtual: true
@@ -64,6 +64,7 @@ dependencies:
   - .claude/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh
   - .claude/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh
   - .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh
+  - .claude/rules/browser.md
   - .claude/rules/development-policy.md
   - .claude/rules/testing.md
   - .claude/rules/toolchain.md
@@ -92,7 +93,7 @@ dependencies:
   - .claude/skills/sync-projects
   - .claude/skills/sync-projects/SKILL.md
   deployed_file_hashes:
-    .claude/agents/code-reviewer.md: sha256:c84eacab170ec2abeb184a5c17e0845f5e511bf99b786cb239ed13927292a55e
+    .claude/agents/code-reviewer.md: sha256:d3abec2e657ebf3fb988f930d391df94df8b6a08020b04ab6b82f8a9932f53c6
     .claude/agents/debugger.md: sha256:52d617fceee0331dd6d5041d0b97b6b15902f4324c83c46df57251a4efffc1a7
     .claude/agents/implementer.md: sha256:789c1ad6c9a6ee1c24b6d71068e4e0b292cc8f576597b98e36b70426943abea4
     .claude/agents/plan-risk-reviewer.md: sha256:f7acbfba8e9562988fa342aaa6a9ee4a2201a49d48a7240843e67f53c6ac20dd
@@ -104,23 +105,24 @@ dependencies:
     .claude/hooks/dev/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:865c318d856012f53e3c2ca610ff34ac0fdf3c9d6086270617c9cab079ea76ed
     .claude/hooks/dev/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .claude/hooks/dev/.apm/hooks/scripts/scan-injection.sh: sha256:830f747458b599c80323dce731c1eeae88948b1b7630e7bce7e6713a0abea07a
-    .claude/rules/development-policy.md: sha256:f86815918159fe83e7c4bb0bb26f4446a8dd24d9df94d561a86678d05115ea5f
+    .claude/rules/browser.md: sha256:7d063a40cf44d8d68ec515df2ad6eae44deb2a946890795be83a153451d025a4
+    .claude/rules/development-policy.md: sha256:f345510f85d3cd710ae077eaa1e1423a8c3d831c3075d169821c966c073d67c8
     .claude/rules/testing.md: sha256:3b417cdf378226d5266c5a826f9bd273ac3c429c6b5ce1008a0b54df265ca94a
     .claude/rules/toolchain.md: sha256:3bada046efb69051cea17a22d6e5e2651cb21a6d33a1eda77ee3e495a4d5548b
     .claude/skills/auto-handle-pr-review/SKILL.md: sha256:693b8c34e46b477af8da00a9abddecc8db40b3f5808bef59e98d6281ac545f98
     .claude/skills/auto-handle-pr-review/scripts/watch-pr.sh: sha256:3aa99fc2baa4381189a8fed10f21fede4b6e0bd7913cb16daf657ac064aef588
     .claude/skills/commit/SKILL.md: sha256:e14cee981b6c226d6ac07ebf671acdbb01a20e4983083cbc1e5b0911b30957c7
-    .claude/skills/create-pr/SKILL.md: sha256:895fa50d321161832506f61a1a890d7016b38660ffd3ba077931119c7a057cb2
-    .claude/skills/dispatch/SKILL.md: sha256:eecfb70d239ea5343e2f0bf868c994c6b6424cb3fcaace58b484b985ebbbba78
+    .claude/skills/create-pr/SKILL.md: sha256:77a83b6b141524f2ee6fead946e7ac56a311e2980402a9518915bf50698863ff
+    .claude/skills/dispatch/SKILL.md: sha256:7a0654ddb6586163363e3a7049a4779576157b5311ac1b4845ea959a16a3257b
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .claude/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
-    .claude/skills/edit-agent-kit/SKILL.md: sha256:7671175b8c65c484aeecdce6b4be69d739cd449e0e4e470e667fb6984a9d5f13
+    .claude/skills/edit-agent-kit/SKILL.md: sha256:b4acc180df4394b37281f6c285d0fff322e68cdc59ff06da64ddd863ed12a64d
     .claude/skills/git-worktree/SKILL.md: sha256:890e296c0bf5e36367c9a7df0ee75028a7302534dc7858bae1aca92b5934a784
     .claude/skills/manage-issues/SKILL.md: sha256:ff3196f620a127c2754f5db049051dd74257154a93c3af29effb5fed92751686
     .claude/skills/review-plan/SKILL.md: sha256:db2291f31363e93e7ac9efc80dcde0871ddb5da192b23c45737a2b5cf52501cf
     .claude/skills/sync-projects/SKILL.md: sha256:afe85f61ae0bbf2a265b3261cbe241b14dff0219708ed6e4f5131bc6e4014496
-  content_hash: sha256:ef80089c7f780d28925806383544c52244dd904fa4faebca8f9d89184465d9c9
+  content_hash: sha256:d6da87d5859ffdcd943b96daf350e31516a3e1d0036a17d8095c6ef0c8a28c99
   declared_license: UNLICENSED
 deployments:
 - kind: project-relative
@@ -131,7 +133,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:c84eacab170ec2abeb184a5c17e0845f5e511bf99b786cb239ed13927292a55e
+  content_hash: sha256:d3abec2e657ebf3fb988f930d391df94df8b6a08020b04ab6b82f8a9932f53c6
 - kind: project-relative
   target: claude
   value: .claude/agents/debugger.md
@@ -305,13 +307,22 @@ deployments:
   content_hash: sha256:d3ee76582ec1eaf417bbac173eccdde6e39cd801b703611cbbf1a5a5412f7899
 - kind: project-relative
   target: claude
+  value: .claude/rules/browser.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/agent-kit/plugins/dev
+  active_owner: hiroya232/agent-kit/plugins/dev
+  content_hash: sha256:7d063a40cf44d8d68ec515df2ad6eae44deb2a946890795be83a153451d025a4
+- kind: project-relative
+  target: claude
   value: .claude/rules/development-policy.md
   runtime: null
   scope: project
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:f86815918159fe83e7c4bb0bb26f4446a8dd24d9df94d561a86678d05115ea5f
+  content_hash: sha256:f345510f85d3cd710ae077eaa1e1423a8c3d831c3075d169821c966c073d67c8
 - kind: project-relative
   target: claude
   value: .claude/rules/testing.md
@@ -419,7 +430,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:895fa50d321161832506f61a1a890d7016b38660ffd3ba077931119c7a057cb2
+  content_hash: sha256:77a83b6b141524f2ee6fead946e7ac56a311e2980402a9518915bf50698863ff
 - kind: project-relative
   target: claude
   value: .claude/skills/deep-research
@@ -455,7 +466,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:eecfb70d239ea5343e2f0bf868c994c6b6424cb3fcaace58b484b985ebbbba78
+  content_hash: sha256:7a0654ddb6586163363e3a7049a4779576157b5311ac1b4845ea959a16a3257b
 - kind: project-relative
   target: claude
   value: .claude/skills/docker
@@ -518,7 +529,7 @@ deployments:
   owners:
   - hiroya232/agent-kit/plugins/dev
   active_owner: hiroya232/agent-kit/plugins/dev
-  content_hash: sha256:7671175b8c65c484aeecdce6b4be69d739cd449e0e4e470e667fb6984a9d5f13
+  content_hash: sha256:b4acc180df4394b37281f6c285d0fff322e68cdc59ff06da64ddd863ed12a64d
 - kind: project-relative
   target: claude
   value: .claude/skills/git-worktree
