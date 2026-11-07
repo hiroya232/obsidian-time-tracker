@@ -4,7 +4,6 @@
 set -euo pipefail
 
 # ===== セットアップ時に1回実行する部分（CLI の導入） =====
-
 APM_VERSION=v0.31.0
 APM_INSTALLER_SHA=8fd10ac5eafee7ca77d41cc34ba139d812fdacd5
 RTK_VERSION=v0.49.0
@@ -48,7 +47,6 @@ install_cli() {
 
 install_cli rtk "https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-${rtk_target}.tar.gz" "$rtk_expected" rtk
 install_cli mise "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-${mise_target}.tar.gz" "$mise_expected" mise/bin/mise
-
 mkdir -p ~/.claude
 rtk init -g --auto-patch
 
@@ -60,7 +58,12 @@ cat >/usr/local/bin/cloud-start <<'SCRIPT'
 # 1つの失敗で他のリポジトリの導入を止めないよう、set -e は使わない。
 exec >/tmp/cloud-start.log 2>&1
 
-apm install -g -t claude hiroya232/agent-kit/plugins/core hiroya232/agent-kit/plugins/dev
+/usr/bin/python3 -c 'import glob, os, sys, yaml; print("hiroya232/agent-kit/plugins/core\nhiroya232/agent-kit/plugins/dev")
+for f in glob.glob("/home/user/*/apm.yml"):
+  try: deps = ((yaml.safe_load(open(f)) or {}).get("dependencies") or {}).get("apm") or []
+  except Exception as e: deps = []; print(f, e, file=sys.stderr)
+  for d in deps:
+    if isinstance(d, str) and d: print(os.path.normpath(os.path.join(os.path.dirname(f), d)) if d.startswith((".", "/")) else d)' | sort -u | xargs -r -d '\n' apm install -g -t claude --
 
 for repo in /home/user/*/; do
   cd "$repo" || continue
@@ -69,7 +72,6 @@ for repo in /home/user/*/; do
   if [ -d .githooks ]; then
     git config core.hooksPath .githooks
   fi
-  apm install
   mise install
   # .githooks/pre-push は CoDD を .venv/bin/codd から使う。
   [ -f uv.lock ] && mise exec -- uv sync --locked
@@ -87,6 +89,7 @@ fi
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   # shellcheck disable=SC2016 # $PATH は書き込んだ先で展開する
   echo 'export PATH="$HOME/.local/share/mise/shims:$PATH"' >>"${CLAUDE_ENV_FILE}"
+  echo 'export SKIP_APM_INSTALL=1' >>"${CLAUDE_ENV_FILE}"
 fi
 SCRIPT
 chmod +x /usr/local/bin/cloud-start

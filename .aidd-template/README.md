@@ -96,8 +96,8 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 ### APM の展開物
 
 共通の規約やスキルは、`apm install -g` でグローバルにインストールしておく前提とする。  
-クラウド開発環境では、[`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) の cloud-start がセッション開始のたびに入れる。  
 プロジェクトの `apm.yml` に書いた依存は、`apm install` がプロジェクトに展開する。  
+クラウド開発環境では、[`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) の cloud-start が、共通のものも各リポジトリの `apm.yml` のものも、セッション開始のたびにグローバルに入れる（理由は[クラウド開発環境のセットアップ](#クラウド開発環境のセットアップ)）。  
 展開されるスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
 `AGENTS.md` には、そのプロジェクト固有の指示だけを書く。  
@@ -259,7 +259,7 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 | 部分 | 実行する時 | 内容 |
 | --- | --- | --- |
 | セットアップ | セットアップ時に1回 | APM・RTK・mise の導入、RTK のフックの登録 |
-| cloud-start | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
+| cloud-start | セッション開始のたび | 共通の規約とスキルと各リポジトリの `apm.yml` の依存を `apm install -g` で入れ、各リポジトリで `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
 
 - 呼び出しではなく貼り付けにするのは、セットアップスクリプトが private のリポジトリを取得できないため。  
 - セットアップの部分は、リポジトリと mise が使える前に動くので、CLI を mise で入れる規約（`AGENTS.md`）の例外として直接入れる。  
@@ -268,7 +268,12 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
   matcher を指定しないので、startup・resume・clear・compact・fork のすべてで実行する。  
 - cloud-start は `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
   ログは `/tmp/cloud-start.log` に出る。  
-- プロジェクトのスレッドは `/home/user` で始まり、リポジトリ内の `.claude/` は読み込まれないので、共通の規約とスキルは `~/.claude` にグローバルに入れる。  
+- プロジェクトのスレッドは `/home/user` で始まり、リポジトリ内の `.claude/` は読み込まれないので、APM の依存はすべて `~/.claude` にグローバルに入れる。  
+  プロジェクトにも展開すると、同じフックが2回ずつ動き、`apm install` が書き足したフックで `.claude/settings.json` が変更済みになるので、プロジェクトには展開しない。  
+  worktree の作成などで `.githooks/post-checkout` が展開しないよう、`SKIP_APM_INSTALL=1` を `CLAUDE_ENV_FILE` に書く。  
+  環境は一時的なものなので、`apm.lock.yaml` の版ではなく `apm.yml` の指定どおりに解決する。  
+- `apm.yml` は、mise の Python には PyYAML が無いので、システムの Python（`/usr/bin/python3`）で読む。  
+  ローカルパスの依存は、リポジトリの外から入れるため絶対パスにし、文字列でない依存は入れない。  
 
 ### ブラウザ操作（Playwright CLI）
 
@@ -374,7 +379,7 @@ Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。
 ネットワークの隔離は、エージェントを動かす環境（クラウド環境の VM など）が担い、このテンプレートは持たない。  
 
 - deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開される。  
-- hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に展開するため、APM 展開物が無いリポジトリでは働かない。
+- hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に（クラウド開発環境では `apm install -g` が `~/.claude/hooks/dev/` に）展開するため、APM 展開物が無い環境では働かない。
 
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。
 
