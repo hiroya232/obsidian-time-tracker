@@ -21,6 +21,9 @@ for repo in /home/user/*/; do
   apm install
   # .mise/conf.d/ のツール（Playwright CLI など）と、利用側の mise.toml のツールを入れる。
   mise install
+  # uv の dev 依存（CoDD など）は .venv に入る。
+  # .githooks/pre-push は .venv/bin/codd を使うため、ここで作る。
+  [ -f uv.lock ] && mise exec -- uv sync --locked
   # プロジェクトのスレッドは /home/user で始まり、リポジトリの外では .mise/conf.d/ が読まれないため、同じ版をグローバルの設定にも置く。
   if [ -f .mise/conf.d/aidd-template.toml ]; then
     mkdir -p ~/.config/mise/conf.d

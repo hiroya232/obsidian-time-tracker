@@ -68,17 +68,21 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     パイプで直接シェルに流すと実行の権限チェックで拒否されることがあるため、いったんファイルに保存してから実行する。  
     利用側にコピーは置かず、毎回テンプレートの最新版を使う。  
     一時ファイルは `.git` の中に作るので、作業ツリーはクリーンのままになる。  
-    取得か実行に失敗したときは、ブロック全体が失敗で終わる（成功として手順 5 に進まない）。  
+    取得か実行に失敗したときは、ブロック全体が失敗で終わる（成功として手順 6 に進まない）。  
     実行前に内容を確認するには、`git show template/main:.aidd-template/sync.sh` を読む。  
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
     `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
     `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
+    利用側に `.aidd-template/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
+    `.claude/settings.json`・`.codex/hooks.json` は、`apm install` が書き足したフックの登録ごと、コミット済みの状態に戻す（未追跡なら削除する）。  
+    これらのファイルを手で編集したときは、同期の前にコミットしておく。  
     `AGENTS.md` はプロジェクト固有の指示を書くファイルなので、`apm.yml` と同じく利用側が持つ。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
     利用側は、必要な APM パッケージを各自でインストールする。  
 4. 競合を解消する。
-5. `.aidd-template/.version` の SHA の行を `git rev-parse template/main` の結果に更新（無ければコメント付きで作成）し、利用側の変更として1コミットにする。
+5. `apm install` を実行し、戻したフックの登録を作り直す。
+6. `.aidd-template/.version` の SHA の行を `git rev-parse template/main` の結果に更新（無ければコメント付きで作成）し、利用側の変更として1コミットにする。
 
 ### 競合の解消
 
@@ -99,7 +103,9 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 `AGENTS.md` には、そのプロジェクト固有の指示だけを書く。  
 `.claude/` などのエージェントのディレクトリは、丸ごとは除外しない。  
 `.claude/settings.json` など、プロジェクト固有の設定ファイルは追跡する。  
-`apm install` はフックの登録を `.claude/settings.json` などに書き足すので、その差分には APM 由来のエントリが入りうる。  
+`apm install` はフックの登録を `.claude/settings.json` などに書き足す。  
+APM 由来のエントリはコミットしない。  
+コミットすると、次の `apm install` が同じエントリをもう一度書き足し、フックが2回ずつ動く。  
 個人用の `.claude/settings.local.json` は追跡しない。  
 作り直すのは、clone・`git worktree add`・checkout の後である。  
 `.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
@@ -136,6 +142,8 @@ clone 後は `git config core.hooksPath .githooks` と `apm install` を実行�
   確度の低い候補（Gray）は表示しない。  
 - 更新と検査を飛ばすときは `git push --no-verify`。  
 - codd が見つからないときは、警告だけ出して push を止めない。  
+  codd は利用側の uv の dev 依存として `.venv` に入れる。  
+  クラウド開発環境では `cloud-start.sh` が `uv sync --locked` で入れる。  
 - フックは post-checkout と同じく `core.hooksPath` で有効になる。  
 
 導入するリポジトリでは、次を用意する。  
@@ -249,7 +257,7 @@ gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.diges
 | ファイル | 実行する時 | 内容 | 貼り付け先 |
 | --- | --- | --- | --- |
 | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) | セットアップ時に1回 | APM・RTK・mise の導入 | セットアップスクリプトの欄 |
-| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install` を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す | スタートスクリプトの欄 |
+| [`scripts/cloud-start.sh`](../scripts/cloud-start.sh) | セッション開始のたび | 共通の規約とスキルを `apm install -g` で入れ、各リポジトリで `apm install` と `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す | スタートスクリプトの欄 |
 
 `cloud-start.sh` を別ファイルにしているのは、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要るためである。  
 `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
