@@ -1,6 +1,6 @@
 # AI駆動開発テンプレート
 
-AI エージェントによる開発で共通に使う設定（CI・git フック・PR テンプレートなど）を、各プロジェクトに配布するためのテンプレート。
+AI エージェントによる開発で共通に使う設定（CI・git フックなど）を、各プロジェクトに配布するためのテンプレート。
 
 > [!IMPORTANT]
 > このファイルは aidd-template が管理する。  
@@ -341,35 +341,6 @@ Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。
 
 ブランチ保護の必須ステータスチェックは、`ci / checks` にする。  
 独自のワークフローを残した検査があれば、そのチェックも必須に加える。  
-
-## PR テンプレート
-
-共通 PR テンプレートは [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) に置く。  
-GitHub が PR 作成時に自動適用するのはこの単一ファイルだけである。
-
-Issue は `.github/ISSUE_TEMPLATE/task.yml` の Form を使う。  
-`概要`・`背景`・`要件`・`対象外` を必須とし、`関連リソース` は必要な場合に記載する。  
-
-### プロジェクト固有のテンプレート
-
-共通テンプレートを残したまま、用途別のテンプレートを追加できる。  
-`.github/PULL_REQUEST_TEMPLATE.md` は編集しない。
-
-1. `.github/PULL_REQUEST_TEMPLATE/<name>.md` を作成する
-2. `AGENTS.md` に、次の1行を追記する
-
-    ```markdown
-    PR本文は `.github/PULL_REQUEST_TEMPLATE/<name>.md` に従う。
-    ```
-
-3. 人間が Web UI から固有テンプレートを使う場合は、PR 作成 URL に `?quick_pull=1&template=<name>.md` を付ける
-
-ディレクトリ配下のファイルは GitHub Web UI では自動適用されない。  
-固有テンプレートを持つプロジェクトでも、Web UI から PR を作ると共通テンプレートが入る。  
-`AGENTS.md` の指示はエージェント向けであり、Web UI の挙動は変えない。
-
-`template` クエリパラメータの仕様は [Using query parameters to create a pull request](https://docs.github.com/en/pull-requests/reference/using-query-parameters-to-create-a-pull-request) を参照。  
-`expand=1` は公式ドキュメントにない。
 
 ## セキュリティ
 
