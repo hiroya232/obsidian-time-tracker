@@ -178,6 +178,7 @@ v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期�
 | `builtin-modules` | `^5.3.0` | `esbuild.config.mjs` の external 一覧生成に使う |
 | `vitest` | `^4.1.10` | 3.1 |
 | `@biomejs/biome` | `2.5.15` | 完全固定。3.2 |
+| `yaml` | `2.9.0` | CLI（6.5）で frontmatter を書き換える。変えたキーだけを書き戻し、他の行の書式とコメントを保てる文書 API を持つため採用。vite が使う版に揃える |
 
 導入しないもの:
 
@@ -248,6 +249,20 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 
 `manifest.json` の `dist/` への反映はビルド開始時の1回のみ（`esbuild.config.mjs` 冒頭で `fs.copyFileSync` を実行）。  
 `pnpm run dev`（watch）起動中に編集した場合は再起動が必要になるが、4 のとおり運用上 `version` はバンプしないため編集頻度は事実上ゼロであり、既知の制約として許容する。  
+
+### 6.5 スキルの CLI はビルド結果をコミットする
+
+`pnpm run build` は、`src/cli/main.ts` から `plugins/time-tracker/.apm/skills/time-tracker/scripts/time-tracker.cjs` も生成する。  
+APM はリポジトリをビルドせずにスキルのディレクトリを配るため、生成物をコミットする。  
+CI の `build` タスクは、ビルド後にこのファイルがコミット済みの内容と一致しなければ失敗させ、ソースだけ変えて生成物を更新し忘れるのを防ぐ。  
+
+### 6.6 文書は push のたびに CoDD が実装へ合わせる
+
+`.githooks/pre-push` は、push する差分に対応する文書（frontmatter の `modules` が合う文書）を `codd propagate --update` で書き換え、別のコミットにして push を止める（仕組みは [.aidd-template/README.md](../.aidd-template/README.md) の「CoDD による文書と実装の整合性」）。  
+書き換えるコマンドは `codd/codd.yaml` の `ai_command`（`claude --print`）で、差分に合わせて一部を直すだけなので Sonnet・effort medium にしている。  
+書き換えた文書はコミットの差分に出るため、PR のレビューで確かめる。  
+codd-dev は `pyproject.toml` の dev 依存で版を固定し、`uv sync --locked` で `.venv` に入れる（クラウド環境は `scripts/cloud-setup.sh` が実行する）。  
+`.venv/bin/codd` が無いときと、`git config core.hooksPath .githooks` を設定していないときは、文書を書き換えない。  
 
 ---
 

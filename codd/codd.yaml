@@ -9,10 +9,11 @@ project:
   language: 'typescript'
   frameworks: []
 
-# AI生成コマンド（generate/restore/plan/implement、propagate --update 等）は
-# スコープ外（Issue #6）。誤って呼び出しても実際にAIが起動しないよう常に
-# 失敗するコマンドに固定する。
-ai_command: 'false'
+# propagate --update で文書を書き換えるコマンド。.githooks/pre-push が push のたびに呼ぶ。
+# 書き換えた文書は別のコミットになり、PR の差分でレビューする。
+# 既定の Opus・effort max は、差分に合わせて文書の一部を直すには過剰なため Sonnet・effort medium にする。
+# generate / restore / plan / implement は使わない（Issue #6）。
+ai_command: 'claude --print --model sonnet --effort medium --tools ""'
 
 coding_principles: null
 
@@ -25,6 +26,8 @@ scan:
   test_dirs: []
   doc_dirs:
     - 'docs/'
+    # スキルの説明はプラグインの振る舞いに従うため、src の変更で更新が要る文書として扱う。
+    - 'plugins/time-tracker/.apm/skills/'
   config_files: []
   # fnmatch の "**/" は直前に "/" があることを要求するため、直下ディレクトリ
   # には素の "<dir>/**" も併記する（"**/<dir>/**" だけでは直下にマッチしない）。

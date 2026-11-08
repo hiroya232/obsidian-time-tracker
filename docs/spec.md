@@ -5,7 +5,8 @@ codd:
   modules: ["src"]
   depends_on:
     - id: "req:obsidian-time-tracker"
-  depended_by: []
+  depended_by:
+    - id: "doc:time-tracker-skill"
 ---
 
 # 仕様
@@ -284,6 +285,17 @@ Redo 履歴は次のルールで管理する。
 - > [!warning]
   > **既知の制約**: 操作スタック（2.3）に対応するエントリが無い状態（プラグイン再読み込み後・他端末で記録された行・ログを手修正した後など）での「直前の操作を取り消す」は、ログの巻き戻しと `actual_workload` の再計算のみ行い、`task_status`・`start_date`・`completion_date` は推測で書き換えず一切変更しない。  
   > その旨をトースト通知で明示する。  
+
+### 2.6.1 Obsidian の外からの操作（CLI）
+
+スキル `time-tracker`（`plugins/time-tracker/`）が同梱する CLI は、「計測を開始」「計測を停止」「タスクを完了」と同じ処理を、アクティブノートの代わりに引数で指定したノートへ行う。  
+ログと frontmatter への書き込みは上表と同じ。  
+CLI は vault のルートで実行し、設定は `.obsidian/plugins/time-tracker/data.json` を読む。  
+対象のノートは vault からのパスか、vault 内で一意なノート名で指定する。  
+同名のノートが複数あるときに名前だけで指定すると、どれか1つを推測せずにエラーにする。  
+時刻は CLI を実行したプロセスのローカル時刻で記録する。  
+Undo・Redo・累計の再計算・並べ替えは CLI に無く、Obsidian のコマンドで行う。  
+Obsidian を開いていれば、CLI によるログの書き込みは外部からの変更として 2.2 の自動再計算の対象になり、計測中の表示も更新される。  
 
 ### 2.7 設定項目
 

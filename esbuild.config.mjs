@@ -104,8 +104,22 @@ const context = await esbuild.context({
   plugins: [deployPlugin],
 });
 
+// スキルが vault で実行する CLI。APM はリポジトリをビルドせずに配るため、ビルド結果をコミットする。
+const cliOutfile = 'plugins/time-tracker/.apm/skills/time-tracker/scripts/time-tracker.cjs';
+
 if (prod) {
   await context.rebuild();
+  await esbuild.build({
+    banner: { js: `#!/usr/bin/env node\n${banner}` },
+    entryPoints: ['src/cli/main.ts'],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node20',
+    logLevel: 'info',
+    minify: true,
+    outfile: cliOutfile,
+  });
   // 「ビルド成功=vaultへ反映済み」を保つため、反映失敗時は非ゼロで終了する。
   process.exit(deployFailed ? 1 : 0);
 } else {
