@@ -1,0 +1,10 @@
+[project]
+name = "obsidian-time-tracker"
+version = "0.0.0"
+requires-python = ">=3.13"
+
+[dependency-groups]
+dev = ["codd-dev==3.37.0"]
+
+[tool.uv]
+package = false

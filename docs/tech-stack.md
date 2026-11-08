@@ -256,6 +256,14 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 APM はリポジトリをビルドせずにスキルのディレクトリを配るため、生成物をコミットする。  
 CI の `build` タスクは、ビルド後にこのファイルがコミット済みの内容と一致しなければ失敗させ、ソースだけ変えて生成物を更新し忘れるのを防ぐ。  
 
+### 6.6 文書は push のたびに CoDD が実装へ合わせる
+
+`.githooks/pre-push` は、push する差分に対応する文書（frontmatter の `modules` が合う文書）を `codd propagate --update` で書き換え、別のコミットにして push を止める（仕組みは [.aidd-template/README.md](../.aidd-template/README.md) の「CoDD による文書と実装の整合性」）。  
+書き換えるコマンドは `codd/codd.yaml` の `ai_command`（`claude --print`）で、差分に合わせて一部を直すだけなので Sonnet・effort medium にしている。  
+書き換えた文書はコミットの差分に出るため、PR のレビューで確かめる。  
+codd-dev は `pyproject.toml` の dev 依存で版を固定し、`uv sync --locked` で `.venv` に入れる（クラウド環境は `scripts/cloud-setup.sh` が実行する）。  
+`.venv/bin/codd` が無いときと、`git config core.hooksPath .githooks` を設定していないときは、文書を書き換えない。  
+
 ---
 
 ## 7. 環境上の制約
