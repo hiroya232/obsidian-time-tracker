@@ -202,6 +202,45 @@
       }
     },
     {
+      "includes": ["src/cli/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "off"
+          },
+          "suspicious": {
+            "noConsole": "off"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "obsidian": {
+                    "message": "obsidian への依存は adapters / ui / main に閉じる（docs/architecture.md）。"
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": ["**/adapters/**"],
+                    "message": "cli は Obsidian の adapters に依存しない。I/O は cli/node-ports.ts で実装する。"
+                  },
+                  {
+                    "group": ["**/ui/**"],
+                    "message": "cli は ui に依存しない。"
+                  },
+                  {
+                    "group": ["**/main"],
+                    "message": "main は合成ルートで、各層から参照すると循環する。必要な操作は interface 経由で受け取る（docs/architecture.md）。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/adapters/**"],
       "linter": {
         "rules": {

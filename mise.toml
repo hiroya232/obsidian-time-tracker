@@ -15,4 +15,8 @@ run = "pnpm run test"
 
 [tasks.build]
 depends = ["install"]
-run = "pnpm run build"
+# スキルの CLI はビルド結果をコミットするため、CI では更新し忘れを検出する（docs/tech-stack.md 6.5）。
+run = [
+  "pnpm run build",
+  "[ -z \"$CI\" ] || git diff --exit-code -- plugins/time-tracker/.apm/skills/time-tracker/scripts/",
+]

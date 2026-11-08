@@ -16,6 +16,7 @@ codd:
 
 ```
 core ← app ← adapters / ui ← main
+core ← app ← cli
 ```
 
 右の層は左の層を import できる。  
@@ -27,6 +28,7 @@ core ← app ← adapters / ui ← main
 | app | `src/app/` | ユースケースとポート（interface）。ポートの背後にある I/O を呼び出して手順を組み立てる | `obsidian`、`adapters`、`ui`、`main` |
 | adapters | `src/adapters/` | ポートの Obsidian 実装。I/O だけを行い、業務判定を持たない | `ui`、`main` |
 | ui | `src/ui/` | 設定タブ・ステータスバー・表示モード制御など、画面に関わる配線。計測中セッションの保持もここに置く | `main` |
+| cli | `src/cli/` | Obsidian の外（スキル）から開始・停止・完了を行う CLI。ポートの Node.js 実装（`node-ports.ts`）と、それで `Tracking` を組み立てる合成ルート（`main.ts`）。esbuild のエントリ | `obsidian`、`adapters`、`ui`、`main` |
 | main | `src/main.ts` | 合成ルート。ライフサイクル、コマンド・イベントの登録、依存の組み立て、ファイル監視のデバウンスと設定の世代管理、アクティブファイルの取得。ユースケースの本体は持たない。esbuild のエントリのため `src/` 直下に置く | なし |
 
 ## ファイル構成
@@ -67,6 +69,10 @@ src/
     task-note-store.ts         TaskNoteStore の実装
     obsidian-note-resolver.ts  NoteResolverFactory の実装
     notice-notifier.ts         Notifier の実装
+  cli/
+    main.ts                    CLI の合成ルートと引数の解釈
+    node-ports.ts              ポートの Node.js 実装（ファイルの読み書き、YAML の frontmatter の書き換え、リンク解決）
+    *.test.ts
   ui/
     settings-tab.ts            設定タブ。SettingsHost を定義する
     status-bar.ts              計測中セッションの保持と表示
@@ -106,6 +112,15 @@ src/
 `main.ts` から辿れないため、本番のバンドルには含まれない。  
 業務判定は持たず、ログの解釈と書式は core の関数をそのまま使う。  
 ここで再現するのは、保存・書き込みの記録・自己書き込みの目印・dispose 後の書き込み拒否といった I/O の振る舞いだけにする。  
+
+## CLI
+
+`src/cli/` は、プラグインと同じユースケース（`Tracking`）を Node.js のポートで動かす。  
+ログと frontmatter の書き換えをプラグインと同じコードで行うため、Obsidian の外から操作しても値が食い違わない。  
+`node-ports.ts` の frontmatter の書き換えは、`processFrontMatter` と同じくライブの frontmatter を渡し、変わったキーだけを YAML の文書へ反映する。  
+他の行の書式とコメントを保ち、Obsidian が書く行と差分を出さないため。  
+リンク表記は、Obsidian の `fileToLinktext` と同じく basename が一意ならノート名、重複すればフルパスにする。  
+undo・redo は、操作履歴がプロセスの終了で消えるため持たない。  
 
 ## `obsidian` を import できる範囲
 
