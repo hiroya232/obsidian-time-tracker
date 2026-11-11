@@ -97,4 +97,4 @@ chmod +x /usr/local/bin/cloud-start
 # matcher を指定せず、startup・resume・clear・compact・fork のすべてで実行する。
 f=~/.claude/settings.json
 [ -f "$f" ] || echo '{}' >"$f"
-jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}] | .attribution.sessionUrl = false' "$f" >"$f.tmp" && mv "$f.tmp" "$f"

@@ -258,7 +258,7 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 
 | 部分 | 実行する時 | 内容 |
 | --- | --- | --- |
-| セットアップ | セットアップ時に1回 | APM・RTK・mise の導入、RTK のフックの登録 |
+| セットアップ | セットアップ時に1回 | APM・RTK・mise の導入、RTK のフックの登録、`~/.claude/settings.json` の `attribution.sessionUrl: false` の設定 |
 | cloud-start | セッション開始のたび | 共通の規約とスキルと各リポジトリの `apm.yml` の依存を `apm install -g` で入れ、各リポジトリで `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
 
 - 呼び出しではなく貼り付けにするのは、セットアップスクリプトが private のリポジトリを取得できないため。  
@@ -266,6 +266,9 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 - cloud-start は、リポジトリが無いセットアップ時には実行できず、private の APM 依存の取得にセッションの認証が要る。  
   そのため `/usr/local/bin/cloud-start` に書き出し、Claude Code の SessionStart フックに登録する。  
   matcher を指定しないので、startup・resume・clear・compact・fork のすべてで実行する。  
+- `attribution.sessionUrl: false` は、クラウドセッションが作るコミットと PR 本文に入るセッション URL を省く。  
+  手元のユーザー設定はクラウドに届かないので、セットアップスクリプトでクラウド側の `~/.claude/settings.json` に書く。  
+  `Co-Authored-By` 行と「Generated with Claude Code」行は、AI の関与を示す記録として残す。  
 - cloud-start は `/home/user/` 下のリポジトリを対象にしており、Claude Code のクラウドの配置を前提とする。  
   ログは `/tmp/cloud-start.log` に出る。  
 - プロジェクトのスレッドは `/home/user` で始まり、リポジトリ内の `.claude/` は読み込まれないので、APM の依存はすべて `~/.claude` にグローバルに入れる。  
