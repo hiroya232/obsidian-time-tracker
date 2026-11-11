@@ -353,7 +353,7 @@ Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。
 ネットワークの隔離は、エージェントを動かす環境（クラウド環境の VM など）が担い、このテンプレートは持たない。  
 
 - deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開される。  
-- hooks: agent-kit の `dev` プラグイン。`apm install` がプロジェクトの `.claude/hooks/dev/` に（クラウド開発環境では `apm install -g` が `~/.claude/hooks/dev/` に）展開するため、APM 展開物が無い環境では働かない。
+- hooks: agent-kit の `core` プラグイン。`apm install` がプロジェクトの `.claude/hooks/core/` に（クラウド開発環境では `apm install -g` が `~/.claude/hooks/core/` に）展開するため、APM 展開物が無い環境では働かない。
 
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。
 
