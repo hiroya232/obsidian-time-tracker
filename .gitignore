@@ -14,10 +14,8 @@ apm_modules/
 /.claude/hooks/
 /.claude/rules/
 /.claude/skills/
-/.claude/apm-hooks.json
 /.codex/agents/
 /.codex/hooks/
-/.codex/apm-hooks.json
 /.agents/skills/
 /.cursor/agents/
 

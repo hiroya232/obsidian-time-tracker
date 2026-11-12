@@ -72,10 +72,12 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     実行前に内容を確認するには、`git show template/main:.aidd-template/sync.sh` を読む。  
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
-    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・各エージェントの `apm-hooks.json`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
     `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     利用側に `.aidd-template/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
     `.claude/settings.json`・`.codex/hooks.json` は、`apm install` が書き足したフックの登録ごと、コミット済みの状態に戻す（未追跡なら削除する）。  
+    各エージェントの `apm-hooks.json`（`.claude/apm-hooks.json` など）も、追跡していればコミット済みの状態に戻す。  
+    未追跡なら残す（理由は [APM の展開物](#apm-の展開物)）。  
     これらのファイルを手で編集したときは、同期の前にコミットしておく。  
     `AGENTS.md` はプロジェクト固有の指示を書くファイルなので、`apm.yml` と同じく利用側が持つ。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
@@ -103,9 +105,10 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 `AGENTS.md` には、そのプロジェクト固有の指示だけを書く。  
 `.claude/` などのエージェントのディレクトリは、丸ごとは除外しない。  
 `.claude/settings.json` など、プロジェクト固有の設定ファイルは追跡する。  
-`apm install` はフックの登録を `.claude/settings.json` などに書き足す。  
-APM 由来のエントリはコミットしない。  
-コミットすると、次の `apm install` が同じエントリをもう一度書き足し、フックが2回ずつ動く。  
+`apm install` はフックの登録を `.claude/settings.json` などに書き足し、書き足したエントリを同じディレクトリの `apm-hooks.json` に記録する。  
+`.claude/settings.json` などは APM 由来のエントリごとコミットし、`apm-hooks.json` も一緒に追跡する。  
+`apm-hooks.json` が無いと、apm はコミット済みのエントリを自分のものと認識できず、新しい clone や worktree の `apm install` が同じエントリをもう一度書き足し、フックが2回ずつ動く。  
+apm は、すでに入った重複を取り除かない。  
 個人用の `.claude/settings.local.json` は追跡しない。  
 作り直すのは、clone・`git worktree add`・checkout の後である。  
 `.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
