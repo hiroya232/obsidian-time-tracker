@@ -3,7 +3,7 @@
 AI エージェントによる開発で共通に使う設定（CI・git フックなど）を、各プロジェクトに配布するためのテンプレート。
 
 > [!IMPORTANT]
-> このファイルは aidd-template が管理する。  
+> このファイルは aidd リポジトリが管理する。  
 > 利用側のプロジェクト固有の内容は、利用側の `README.md` に書く。
 
 ## 初期セットアップ
@@ -14,12 +14,12 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
 - タイトルをプロジェクト名に変え、内容はプロジェクトに合わせて自由に書く。
 - 末尾の `## AI駆動開発環境` セクションはそのまま残す。  
-- `.aidd-template/` は削除しない。  
+- `.aidd/` は削除しない。  
   削除すると、次の同期で modify/delete コンフリクトになる。
 
 ### 初回同期
 
-プレースホルダーの置き換えをコミットした後、[更新の取り込み](#更新の取り込み)の手順で初回同期を行い、`.aidd-template/.version` に基点を記録する。
+プレースホルダーの置き換えをコミットした後、[更新の取り込み](#更新の取り込み)の手順で初回同期を行い、`.aidd/.version` に基点を記録する。
 
 ## 更新の取り込み
 
@@ -28,7 +28,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 共通の設定はテンプレートで行い、プロジェクト固有の変更は利用側で編集してよい。  
 利用側の編集は残り、双方が同じ行を変えたときだけ競合する。  
 
-最後に反映したテンプレートのコミットの SHA は、利用側の `.aidd-template/.version` に1行で記録する（`#` で始まる行はコメント）。  
+最後に反映したテンプレートのコミットの SHA は、利用側の `.aidd/.version` に1行で記録する（`#` で始まる行はコメント）。  
 テンプレートは SHA の無い `.version` を持つ。  
 初回同期は、`.version` に SHA が無く、かつその履歴にも SHA が一度も無い場合だけである。  
 `.version` は同期の対象外なので、利用側の値はテンプレートの更新で変わらない。  
@@ -38,13 +38,13 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 1. テンプレートを remote として登録し、取得する（登録済みなら取得だけ）。
 
     ```bash
-    git remote add template https://github.com/hiroya232/aidd-template.git
+    git remote add template https://github.com/hiroya232/aidd.git
     git fetch template
     ```
 
-2. 基点は、`sync.sh` が `.aidd-template/.version` から決める。
+2. 基点は、`sync.sh` が `.aidd/.version` から決める。
     - SHA があれば、その SHA を使う。
-    - SHA が無く、`git log -p -- .aidd-template/.version` にも SHA が一度も無ければ、初回同期である（`.version` が無い場合を含む）。  
+    - SHA が無く、`git log -p -- .aidd/.version` にも SHA が一度も無ければ、初回同期である（`.version` が無い場合を含む）。  
       基点を `empty` として、全体を取り込む。  
       利用側が意図して削除したファイルも追加として当たるので、同期後に削除し直す。
     - SHA が無いのに、履歴に SHA がある場合は、`.version` が消えた・空になったので、`sync.sh` が止まる。  
@@ -56,7 +56,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
     ```bash
     sync=$(mktemp "$(git rev-parse --absolute-git-dir)/sync.XXXXXX") &&
-      git show template/main:.aidd-template/sync.sh > "$sync" &&
+      git show template/main:.aidd/sync.sh > "$sync" &&
       bash "$sync"
     status=$?
     rm -f "$sync"
@@ -69,12 +69,12 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     利用側にコピーは置かず、毎回テンプレートの最新版を使う。  
     一時ファイルは `.git` の中に作るので、作業ツリーはクリーンのままになる。  
     取得か実行に失敗したときは、ブロック全体が失敗で終わる（成功として手順 6 に進まない）。  
-    実行前に内容を確認するには、`git show template/main:.aidd-template/sync.sh` を読む。  
+    実行前に内容を確認するには、`git show template/main:.aidd/sync.sh` を読む。  
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
-    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・各エージェントの `apm-hooks.json`・`.aidd-template/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
-    `.aidd-template/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
-    利用側に `.aidd-template/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
+    `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・各エージェントの `apm-hooks.json`・`.aidd/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `.aidd/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
+    利用側に `.aidd/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
     `.claude/settings.json`・`.codex/hooks.json` は、`apm install` が書き足したフックの登録ごと、コミット済みの状態に戻す（未追跡なら削除する）。  
     各エージェントの `apm-hooks.json`（`.claude/apm-hooks.json` など）も、追跡していればコミット済みの状態に戻す。  
     未追跡なら残す（理由は [APM の展開物](#apm-の展開物)）。  
@@ -84,7 +84,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     利用側は、必要な APM パッケージを各自でインストールする。  
 4. 競合を解消する。
 5. `apm install` を実行し、戻したフックの登録を作り直す。
-6. `.aidd-template/.version` の SHA の行を `git rev-parse template/main` の結果に更新（無ければコメント付きで作成）し、利用側の変更として1コミットにする。
+6. `.aidd/.version` の SHA の行を `git rev-parse template/main` の結果に更新（無ければコメント付きで作成）し、利用側の変更として1コミットにする。
 
 ### 競合の解消
 
@@ -241,7 +241,7 @@ CI とセットアップスクリプトが取得する外部コードは、タ�
 | RTK | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 2 つのダイジェスト |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
 | mise | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がリリース tag の tar.gz を取得し、プラットフォーム別 SHA-256 を照合する | `MISE_VERSION` と 2 つのダイジェスト（`https://github.com/jdx/mise/releases/download/<tag>/SHASUMS256.txt`。版は `ci.yml` の mise と同じ） |
-| Playwright CLI・Node | [`.mise/conf.d/aidd-template.toml`](../.mise/conf.d/aidd-template.toml) で版を完全一致で指定し、`.mise/mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
+| Playwright CLI・Node | [`.mise/conf.d/aidd.toml`](../.mise/conf.d/aidd.toml) で版を完全一致で指定し、`.mise/mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
 
 RTK のリリースアセットは公開後に差し替えられる。  
 同じリリースの `checksums.txt` も同時に差し替えられると検証を通ってしまうため、期待するダイジェストをリポジトリ側に持つ。  
@@ -293,17 +293,17 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 自分のアプリの動作確認・バグ再現・E2E テストの下書きに使う。  
 使い分けの規約は agent-kit の `dev` プラグインの instructions（`browser.instructions.md`）にあり、`apm install -g` で配布される。  
 
-- [`.mise/conf.d/aidd-template.toml`](../.mise/conf.d/aidd-template.toml) が Playwright CLI と Node を持ち、同期で全利用側に配られる。  
+- [`.mise/conf.d/aidd.toml`](../.mise/conf.d/aidd.toml) が Playwright CLI と Node を持ち、同期で全利用側に配られる。  
   ロックは `.mise/mise.lock` と `.mise/locks/` にあり、利用側の `mise.lock` とは別のファイルである。  
   CLI は 0.1.x で版ごとに仕様が変わり、スキルも CLI と同じ版のものが要るので、版を固定する。  
-  更新するときは `aidd-template.toml` の版を書き換え、`mise lock --platform macos-arm64,linux-arm64,linux-x64` でロックを作り直す。  
+  更新するときは `aidd.toml` の版を書き換え、`mise lock --platform macos-arm64,linux-arm64,linux-x64` でロックを作り直す。  
 - クラウド開発環境では、`cloud-setup.sh` の cloud-start が `mise install` と `playwright-cli install --skills -g` を実行し、スキルを `~/.claude/skills` に入れる。  
   手元では、同じコマンドを自分で実行する。  
-- クラウド開発環境では、`cloud-setup.sh` の cloud-start が `aidd-template.toml` を `~/.config/mise/conf.d/` にも置き、リポジトリの外（プロジェクトのスレッドが始まる `/home/user` など）でも同じ版の `playwright-cli` を使えるようにする。  
+- クラウド開発環境では、`cloud-setup.sh` の cloud-start が `aidd.toml` を `~/.config/mise/conf.d/` にも置き、リポジトリの外（プロジェクトのスレッドが始まる `/home/user` など）でも同じ版の `playwright-cli` を使えるようにする。  
   複数のリポジトリにある場合は、最後に処理したリポジトリのものが残る。  
   利用側の `mise.toml` が版を上書きしていてもその版が入るよう、リポジトリの外でも `mise install` を実行する。  
 - 利用側の `mise.toml` に同じツールがあれば、`mise.toml` が優先される。  
-  Node を使わない利用側は、`mise.toml` に `node` を書かなければ、`aidd-template.toml` の版が使われる。  
+  Node を使わない利用側は、`mise.toml` に `node` を書かなければ、`aidd.toml` の版が使われる。  
 - 依存の Playwright は alpha 版に固定されている。  
 - Linux の同梱 Chromium は、サンドボックスが既定で無効（0.1.20 以降）である。  
 - 実行時の出力（スナップショット・状態ファイル）は `.playwright-cli/` に出る。  
@@ -321,7 +321,7 @@ Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。
 `mise.toml` が無いリポジトリでは何も導入しない。  
 
 - `mise.toml` と `mise.lock` は利用側が所有し、テンプレートは持たない。  
-  テンプレートが配るツールは `.mise/conf.d/aidd-template.toml` に置き、ロックは `.mise/mise.lock` と `.mise/locks/` に出る（`conf.d` のファイルは、親ディレクトリの `mise.lock` を共有する）。  
+  テンプレートが配るツールは `.mise/conf.d/aidd.toml` に置き、ロックは `.mise/mise.lock` と `.mise/locks/` に出る（`conf.d` のファイルは、親ディレクトリの `mise.lock` を共有する）。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする。  
   `mise.lock` に無いツールがあると、`--locked` により導入が失敗する。  
 - Python と Node の版は `mise.toml` だけに書く。  

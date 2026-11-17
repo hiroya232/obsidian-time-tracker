@@ -4,7 +4,7 @@
 
 利用側の `mise.toml` に定義した `lint`・`test`・`build` タスクを CI で実行する。  
 テンプレートが持つのはこのワークフローだけで、検査の内容は利用側の `mise.toml` が決める。  
-ワークフローは `.aidd-template/sync.sh` の同期で全利用側に配布されるため、利用側のワークフローは不要で、`ci.yml` も編集しない。  
+ワークフローは `.aidd/sync.sh` の同期で全利用側に配布されるため、利用側のワークフローは不要で、`ci.yml` も編集しない。  
 
 | 項目 | 値 |
 | --- | --- |
@@ -37,7 +37,7 @@
 `mise.lock` に無いツールがあると、`ci` の `mise install --locked` が失敗する。  
 Python は `uv run --locked` で `uv.lock` の更新漏れも検出する。  
 uv が mise の Python を使うよう、`[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置く。  
-詳細は [mise によるツール導入](../.aidd-template/README.md#mise-によるツール導入) を参照。  
+詳細は [mise によるツール導入](../.aidd/README.md#mise-によるツール導入) を参照。  
 Python の例は次のとおり。  
 
 ```toml

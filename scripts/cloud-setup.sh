@@ -1,6 +1,6 @@
 #!/bin/bash
 # クラウド開発環境のセットアップスクリプトの欄に、全体をそのまま貼り付ける。
-# 理由と版の更新手順は .aidd-template/README.md の「クラウド開発環境のセットアップ」にある。
+# 理由と版の更新手順は .aidd/README.md の「クラウド開発環境のセットアップ」にある。
 set -euo pipefail
 
 # ===== セットアップ時に1回実行する部分（CLI の導入） =====
@@ -75,14 +75,14 @@ for repo in /home/user/*/; do
   mise install
   # .githooks/pre-push は CoDD を .venv/bin/codd から使う。
   [ -f uv.lock ] && mise exec -- uv sync --locked
-  if [ -f .mise/conf.d/aidd-template.toml ]; then
+  if [ -f .mise/conf.d/aidd.toml ]; then
     mkdir -p ~/.config/mise/conf.d
-    cp .mise/conf.d/aidd-template.toml ~/.config/mise/conf.d/
+    cp .mise/conf.d/aidd.toml ~/.config/mise/conf.d/
   fi
   mise which playwright-cli >/dev/null 2>&1 && mise exec -- playwright-cli install --skills -g
 done
 
-if [ -f ~/.config/mise/conf.d/aidd-template.toml ]; then
+if [ -f ~/.config/mise/conf.d/aidd.toml ]; then
   (cd ~ && mise install)
 fi
 

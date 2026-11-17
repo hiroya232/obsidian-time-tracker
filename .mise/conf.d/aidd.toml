@@ -1,4 +1,4 @@
-# aidd-template が配るツール。同期で利用側に配られるので、利用側では編集しない。
+# aidd リポジトリが配るツール。同期で利用側に配られるので、利用側では編集しない。
 # 利用側の mise.toml に同じツールがあれば、mise.toml が優先される。
 # ロックは .mise/mise.lock と .mise/locks/ にあり、利用側の mise.lock とは別である。
 
