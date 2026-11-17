@@ -51,7 +51,7 @@ mkdir -p ~/.claude
 rtk init -g --auto-patch
 
 # ===== セッション開始のたびに実行する部分（cloud-start） =====
-# リポジトリと認証はセッション開始後にしか無いため、ファイルに書き出して SessionStart フックで実行する。
+# private の APM 依存の取得に要る認証はセッション開始後にしか無いため、ファイルに書き出して SessionStart フックで実行する。
 
 cat >/usr/local/bin/cloud-start <<'SCRIPT'
 #!/bin/bash
@@ -98,3 +98,18 @@ chmod +x /usr/local/bin/cloud-start
 f=~/.claude/settings.json
 [ -f "$f" ] || echo '{}' >"$f"
 jq '.hooks.SessionStart += [{hooks: [{type: "command", command: "cloud-start", timeout: 300}]}] | .attribution.sessionUrl = false' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+
+# ===== セットアップ時に1回実行する部分（bats-core の導入） =====
+# bats-core はリリースに配布物が無く、mise はソースを GitHub API から取るので、セッションに付けていないリポジトリとして 403 になる。
+/usr/bin/python3 -c 'import glob, sys, tomllib
+for f in glob.glob("/home/user/*/mise.toml"):
+  try: v = tomllib.load(open(f, "rb")).get("tools", {}).get("bats")
+  except Exception as e: v = None; print(f, e, file=sys.stderr)
+  if isinstance(v, str) and v[:1].isdigit(): print(v)' | sort -u | while read -r v; do
+  d=~/.local/opt/bats/$v
+  if [ ! -x "$d/bin/bats" ]; then
+    git -c advice.detachedHead=false clone -q --depth 1 -b "v$v" https://github.com/bats-core/bats-core.git "$tmp/bats-$v"
+    "$tmp/bats-$v/install.sh" "$d"
+  fi
+  mise link "bats@$v" "$d"
+done
