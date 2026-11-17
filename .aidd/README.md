@@ -17,6 +17,12 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 - `.aidd/` は削除しない。  
   削除すると、次の同期で modify/delete コンフリクトになる。
 
+### aidd リポジトリ自身のファイル
+
+`CLAUDE.md`・`mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`apm.yml` は、aidd リポジトリがプラグインの開発に使う内容になっている。  
+同期の対象外なので、プロジェクトに合わせて書き換える（`apm.yml` の `marketplace` と `compilation.exclude` は削除する）。  
+`plugins/core`・`plugins/dev` などプラグインの開発だけに使うファイルは、初回同期で `sync.sh` が取り除く。  
+
 ### 初回同期
 
 プレースホルダーの置き換えをコミットした後、[更新の取り込み](#更新の取り込み)の手順で初回同期を行い、`.aidd/.version` に基点を記録する。
@@ -73,8 +79,10 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
     `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・各エージェントの `apm-hooks.json`・`.aidd/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
+    `CLAUDE.md`・`mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`tests/AGENTS.md` も、aidd リポジトリと利用側がそれぞれの内容で持つので反映しない。  
     `.aidd/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     利用側に `.aidd/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
+    `plugins/core` などプラグインの開発だけに使うファイル（`sync.sh` の `aidd_only`）は、初回同期のときだけ削除する。  
     `.claude/settings.json`・`.codex/hooks.json` は、`apm install` が書き足したフックの登録ごと、コミット済みの状態に戻す（未追跡なら削除する）。  
     各エージェントの `apm-hooks.json`（`.claude/apm-hooks.json` など）も、追跡していればコミット済みの状態に戻す。  
     未追跡なら残す（理由は [APM の展開物](#apm-の展開物)）。  
@@ -291,7 +299,7 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 
 エージェントのブラウザ操作ツールの標準は、Playwright CLI（`@playwright/cli`、コマンドは `playwright-cli`）とする。  
 自分のアプリの動作確認・バグ再現・E2E テストの下書きに使う。  
-使い分けの規約は agent-kit の `dev` プラグインの instructions（`browser.instructions.md`）にあり、`apm install -g` で配布される。  
+使い分けの規約は aidd リポジトリの `dev` プラグイン（`plugins/dev`）の instructions（`browser.instructions.md`）にあり、`apm install -g` で配布される。  
 
 - [`.mise/conf.d/aidd.toml`](../.mise/conf.d/aidd.toml) が Playwright CLI と Node を持ち、同期で全利用側に配られる。  
   ロックは `.mise/mise.lock` と `.mise/locks/` にあり、利用側の `mise.lock` とは別のファイルである。  
@@ -362,7 +370,7 @@ Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。
 ネットワークの隔離は、エージェントを動かす環境（クラウド環境の VM など）が担い、このテンプレートは持たない。  
 
 - deny ルール: dotfiles の `claude/settings.json`。ユーザレベルの `~/.claude/` に展開される。  
-- hooks: agent-kit の `core` プラグイン。`apm install` がプロジェクトの `.claude/hooks/core/` に（クラウド開発環境では `apm install -g` が `~/.claude/hooks/core/` に）展開するため、APM 展開物が無い環境では働かない。
+- hooks: aidd リポジトリの `core` プラグイン（`plugins/core`）。`apm install` がプロジェクトの `.claude/hooks/core/` に（クラウド開発環境では `apm install -g` が `~/.claude/hooks/core/` に）展開するため、APM 展開物が無い環境では働かない。
 
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。
 

@@ -14,6 +14,12 @@
 # codd/codd.yaml が無いリポジトリでは何もしない。
 # 有効化: git config core.hooksPath .githooks
 
+# aidd リポジトリでは、先に決定的テスト一式を通す。利用側にはこのスクリプトが無い。
+# 標準入力の ref の一覧は、後の CoDD の処理が読むので渡さない。
+if [ -x scripts/run-fast-checks.sh ]; then
+  scripts/run-fast-checks.sh </dev/null || exit $?
+fi
+
 [ -f codd/codd.yaml ] || exit 0
 # uv の dev 依存として入れた codd は .venv にあり、mise の shim では PATH に載らない。
 [ -x .venv/bin/codd ] && PATH="$PWD/.venv/bin:$PATH"

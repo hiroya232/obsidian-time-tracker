@@ -58,7 +58,7 @@ cat >/usr/local/bin/cloud-start <<'SCRIPT'
 # 1つの失敗で他のリポジトリの導入を止めないよう、set -e は使わない。
 exec >/tmp/cloud-start.log 2>&1
 
-/usr/bin/python3 -c 'import glob, os, sys, yaml; print("hiroya232/agent-kit/plugins/core\nhiroya232/agent-kit/plugins/dev")
+/usr/bin/python3 -c 'import glob, os, sys, yaml; print("hiroya232/aidd/plugins/core\nhiroya232/aidd/plugins/dev")
 for f in glob.glob("/home/user/*/apm.yml"):
   try: deps = ((yaml.safe_load(open(f)) or {}).get("dependencies") or {}).get("apm") or []
   except Exception as e: deps = []; print(f, e, file=sys.stderr)
