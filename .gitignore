@@ -11,6 +11,7 @@ apm_modules/
 # APM の展開物。apm.lock.yaml から apm install で作り直すため追跡しない。
 # .claude/settings.json と .codex/hooks.json は、APM がフックを書き足すがプロジェクトの設定も書くため追跡する。
 /.claude/agents/
+/.claude/commands/
 /.claude/hooks/
 /.claude/rules/
 /.claude/skills/
