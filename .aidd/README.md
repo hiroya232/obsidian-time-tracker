@@ -250,18 +250,9 @@ CI とセットアップスクリプトが取得する外部コードは、タ�
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
 | APM | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) が `microsoft/apm` のリリース commit SHA 付き `install.sh` を取得し、`VERSION=` で CLI 版を指定する | `APM_INSTALLER_SHA`（`gh api repos/microsoft/apm/commits/<tag> --jq .sha`）と `APM_VERSION`（`apm.lock.yaml` の `apm_version` と同版） |
-| RTK | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がタグ付きリリース URL からアーカイブを取得し、プラットフォーム別 SHA-256 を照合する（上流の `install.sh` は使わない） | `RTK_VERSION` と 2 つのダイジェスト |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
 | mise | [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) がリリース tag の tar.gz を取得し、プラットフォーム別 SHA-256 を照合する | `MISE_VERSION` と 2 つのダイジェスト（`https://github.com/jdx/mise/releases/download/<tag>/SHASUMS256.txt`。版は `ci.yml` の mise と同じ） |
 | Playwright CLI・Node | [`.mise/conf.d/aidd.toml`](../.mise/conf.d/aidd.toml) で版を完全一致で指定し、`.mise/mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
-
-RTK のリリースアセットは公開後に差し替えられる。  
-同じリリースの `checksums.txt` も同時に差し替えられると検証を通ってしまうため、期待するダイジェストをリポジトリ側に持つ。  
-RTK のダイジェストは次のコマンドで取得する。  
-
-```bash
-gh api repos/rtk-ai/rtk/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'
-```
 
 ### クラウド開発環境のセットアップ
 
@@ -273,7 +264,7 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 
 | 部分 | 実行する時 | 内容 |
 | --- | --- | --- |
-| セットアップ | セットアップ時に1回 | APM・RTK・mise の導入、RTK のフックの登録、各リポジトリの `mise.toml` が使う bats-core の導入、`~/.claude/settings.json` の `attribution.sessionUrl: false` の設定 |
+| セットアップ | セットアップ時に1回 | APM・mise の導入、各リポジトリの `mise.toml` が使う bats-core の導入、`~/.claude/settings.json` の `attribution.sessionUrl: false` の設定 |
 | cloud-start | セッション開始のたび | 共通の規約とスキルと各リポジトリの `apm.yml` の依存を `apm install -g` で入れ、各リポジトリで `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
 
 - 呼び出しではなく貼り付けにするのは、セットアップスクリプトが private のリポジトリを取得できないため。  

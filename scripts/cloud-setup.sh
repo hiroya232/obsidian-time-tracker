@@ -6,7 +6,6 @@ set -euo pipefail
 # ===== セットアップ時に1回実行する部分（CLI の導入） =====
 APM_VERSION=v0.31.0
 APM_INSTALLER_SHA=8fd10ac5eafee7ca77d41cc34ba139d812fdacd5
-RTK_VERSION=v0.49.0
 MISE_VERSION=v2026.10.7
 
 tmp=$(mktemp -d)
@@ -19,14 +18,10 @@ apm --version
 
 case "$(uname -m)" in
   x86_64 | amd64)
-    rtk_target=x86_64-unknown-linux-musl
-    rtk_expected=7278231dfd7e6a730a4ab7f847b195bcf02289c2d57622b0dab75a6411100c8f
     mise_target=linux-x64
     mise_expected=3d31e3a53e8041b278ca999a4772d4575583098025384126e7aa8a31e0dac11c
     ;;
   aarch64 | arm64)
-    rtk_target=aarch64-unknown-linux-gnu
-    rtk_expected=c8ea4b6560841e73157c134fd4a3293914c6ede42e786ee985cf491fde691ba7
     mise_target=linux-arm64
     mise_expected=67bfc43bcc28de3a461b29fcf13a94a06019e4a1d3be37e4ff2c1347a576449b
     ;;
@@ -45,10 +40,8 @@ install_cli() {
   "$1" --version
 }
 
-install_cli rtk "https://github.com/rtk-ai/rtk/releases/download/${RTK_VERSION}/rtk-${rtk_target}.tar.gz" "$rtk_expected" rtk
 install_cli mise "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-${mise_target}.tar.gz" "$mise_expected" mise/bin/mise
 mkdir -p ~/.claude
-rtk init -g --auto-patch
 
 # ===== セッション開始のたびに実行する部分（cloud-start） =====
 # private の APM 依存の取得に要る認証はセッション開始後にしか無いため、ファイルに書き出して SessionStart フックで実行する。
