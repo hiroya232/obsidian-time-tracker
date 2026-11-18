@@ -113,3 +113,5 @@ for f in glob.glob("/home/user/*/mise.toml"):
   fi
   mise link "bats@$v" "$d"
 done
+# mise link は shim を作らないため、作り直さないと bats が PATH から見つからない。
+mise reshim
