@@ -19,7 +19,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
 ### aidd リポジトリ自身のファイル
 
-`CLAUDE.md`・`mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`apm.yml` は、aidd リポジトリがプラグインの開発に使う内容になっている。  
+`mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`apm.yml` は、aidd リポジトリがプラグインの開発に使う内容になっている。  
 同期の対象外なので、プロジェクトに合わせて書き換える（`apm.yml` の `marketplace` と `compilation.exclude` は削除する）。  
 `plugins/core`・`plugins/dev` などプラグインの開発だけに使うファイルは、初回同期で `sync.sh` が取り除く。  
 
@@ -79,7 +79,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     コミットは作らず、HEAD は変えないので、テンプレートのコミットは履歴に入らない。  
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
     `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・各エージェントの `apm-hooks.json`・`.aidd/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
-    `CLAUDE.md`・`mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`tests/AGENTS.md` も、aidd リポジトリと利用側がそれぞれの内容で持つので反映しない。  
+    `mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`tests/AGENTS.md` も、aidd リポジトリと利用側がそれぞれの内容で持つので反映しない。  
     `.aidd/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     利用側に `.aidd/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
     `plugins/core` などプラグインの開発だけに使うファイル（`sync.sh` の `aidd_only`）は、初回同期のときだけ削除する。  
@@ -88,6 +88,9 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     未追跡なら残す（理由は [APM の展開物](#apm-の展開物)）。  
     これらのファイルを手で編集したときは、同期の前にコミットしておく。  
     `AGENTS.md` はプロジェクト固有の指示を書くファイルなので、`apm.yml` と同じく利用側が持つ。  
+    テンプレートの `AGENTS.md` は手書きのコメントと空の `<!-- apm:start -->`〜`<!-- apm:end -->` だけを持つ。  
+    `targets` が claude だけの間は `apm compile` は不要（Claude Code は `.claude/rules/` を直接読む）で、他のエージェントを使うときに `targets` を足して `apm compile` すればマーカーの間が埋まる。  
+    CLAUDE.md は使わない。  
     テンプレートの `apm.yml` はテンプレート自身の作業用で、配布しない。  
     利用側は、必要な APM パッケージを各自でインストールする。  
 4. 競合を解消する。
@@ -110,7 +113,8 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 クラウド開発環境では、[`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) の cloud-start が、共通のものも各リポジトリの `apm.yml` のものも、セッション開始のたびにグローバルに入れる（理由は[クラウド開発環境のセットアップ](#クラウド開発環境のセットアップ)）。  
 展開されるスキル・エージェント・フックなど（`.claude/skills/` など、パスは `.gitignore` を参照）は、追跡から外す。  
 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` で、展開物はこれらから作り直す。  
-`AGENTS.md` には、そのプロジェクト固有の指示だけを書く。  
+`AGENTS.md` のマーカー外には、そのプロジェクト固有の指示だけを書く。  
+マーカーの間（`<!-- apm:start -->`〜`<!-- apm:end -->`）は `apm compile` の管理領域で、`targets` が claude だけの間は空のままでよい。  
 `.claude/` などのエージェントのディレクトリは、丸ごとは除外しない。  
 `.claude/settings.json` など、プロジェクト固有の設定ファイルは追跡する。  
 `apm install` はフックの登録を `.claude/settings.json` などに書き足し、書き足したエントリを同じディレクトリの `apm-hooks.json` に記録する。  
