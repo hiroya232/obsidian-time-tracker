@@ -4,7 +4,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: 3fddac9792ffbf5f99d68bce14d05c40b41f54c5
+  resolved_commit: f2139ecea2ac1e40e0331da19dbe0204d0ab4312
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -82,18 +82,18 @@ dependencies:
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .claude/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
-    .claude/skills/edit-aidd/SKILL.md: sha256:12780f3cdd9919a6d12c713092bf20ab826b5579623ae457566c1e3754f75400
+    .claude/skills/edit-aidd/SKILL.md: sha256:3cf6c66d6e3b0bfc3669691e9ee2bf169126517476df667eee9b0f0f5a9b081c
     .claude/skills/git-worktree/SKILL.md: sha256:93e8e2e66fa8c6d30d1adf466181eb91cf0d7509884fb90e0f624b0213920ae7
     .claude/skills/manage-issues/SKILL.md: sha256:3bebaa94d979189314f31647afc1f57ddde3a0056ba8f98ee00c9a281ac0041f
     .claude/skills/manage-issues/issue-template.md: sha256:eb612ea7dd810794dc4c4ed346761b56186f0d964e666636e322f0932ef2c994
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:5b0e386bd476f6b65c1ce36754414196f551265149b895da10445541b4337d74
+  content_hash: sha256:0bc13f51d76ebb85e68c0cdcfdfc817c66d4fa96304d97ec4204fa72a4121aaa
   declared_license: UNLICENSED
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: 3fddac9792ffbf5f99d68bce14d05c40b41f54c5
+  resolved_commit: f2139ecea2ac1e40e0331da19dbe0204d0ab4312
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -605,7 +605,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:12780f3cdd9919a6d12c713092bf20ab826b5579623ae457566c1e3754f75400
+  content_hash: sha256:3cf6c66d6e3b0bfc3669691e9ee2bf169126517476df667eee9b0f0f5a9b081c
 - kind: project-relative
   target: claude
   value: .claude/skills/git-worktree
