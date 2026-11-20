@@ -66,6 +66,8 @@ for repo in /home/user/*/; do
     git config core.hooksPath .githooks
   fi
   mise install
+  # mise link した bats は mise install だけでは shim ができず、リポジトリの設定が効くこの場所で作り直すまで PATH に載らない。
+  mise reshim
   # .githooks/pre-push は CoDD を .venv/bin/codd から使う。
   [ -f uv.lock ] && mise exec -- uv sync --locked
   if [ -f .mise/conf.d/aidd.toml ]; then
@@ -106,5 +108,3 @@ for f in glob.glob("/home/user/*/mise.toml"):
   fi
   mise link "bats@$v" "$d"
 done
-# mise link は shim を作らないため、作り直さないと bats が PATH から見つからない。
-mise reshim

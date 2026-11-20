@@ -283,7 +283,7 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
 | 部分 | 実行する時 | 内容 |
 | --- | --- | --- |
 | セットアップ | セットアップ時に1回 | APM・mise の導入、各リポジトリの `mise.toml` が使う bats-core の導入、`~/.claude/settings.json` の `attribution.sessionUrl: false` の設定 |
-| cloud-start | セッション開始のたび | 共通の規約とスキルと各リポジトリの `apm.yml` の依存を `apm install -g` で入れ、各リポジトリで `mise install`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
+| cloud-start | セッション開始のたび | 共通の規約とスキルと各リポジトリの `apm.yml` の依存を `apm install -g` で入れ、各リポジトリで `mise install` と `mise reshim`（`uv.lock` があれば `uv sync --locked` も）を行い、`core.hooksPath` を設定し、テンプレートが配るツールの版をグローバルの mise 設定にも置き、mise の shims を PATH に足す |
 
 - 呼び出しではなく貼り付けにするのは、セットアップスクリプトが private のリポジトリを取得できないため。  
 - セットアップの部分は、mise が使える前に動くので、CLI を mise で入れる規約（`AGENTS.md`）の例外として直接入れる。  
@@ -296,6 +296,8 @@ Claude Code のクラウドの入力欄は100行・1行200バイトまでなの�
   セットアップはリポジトリの clone の後に動くので、各リポジトリの `mise.toml` を読める。  
   セットアップは新しいセッションごとに動くので、`mise.toml` の版を上げたら次のセッションで入る。  
   版は利用側の `mise.toml` が決めるので、「外部コードの固定」と違い内容ではなくタグで取得する。  
+  `mise link` した bats の shim は、`/home/user` など `mise.toml` の無い場所で `mise reshim` しても作られない。  
+  そのため shim の作り直しは、各リポジトリに入る cloud-start で行う。  
 - `attribution.sessionUrl: false` は、クラウドセッションが作るコミットと PR 本文に入るセッション URL を省く。  
   手元のユーザー設定はクラウドに届かないので、セットアップスクリプトでクラウド側の `~/.claude/settings.json` に書く。  
   `Co-Authored-By` 行と「Generated with Claude Code」行は、AI の関与を示す記録として残す。  
