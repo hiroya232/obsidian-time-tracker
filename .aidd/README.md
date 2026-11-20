@@ -29,16 +29,18 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
 ## 更新の取り込み
 
-SessionStart フック（[`pull-aidd-updates.sh`](../plugins/core/.apm/hooks/scripts/pull-aidd-updates.sh)）が、起動・resume時にテンプレートと APM 依存の更新を確認し、あれば1コミットで取り込む。  
-更新があれば、対象リポジトリごとに origin の `main` から作る一時 worktree で取り込み、origin の `main` へ push する（force はしない）。  
+SessionStart フック（[`update-aidd.sh`](../plugins/core/.apm/hooks/scripts/update-aidd.sh)）が、起動・resume 時にテンプレートと APM 依存の更新を確認し、リポジトリごとに「更新あり」「最新」「確認できなかった」を表示する。  
+フックは取り込まない。  
+更新があれば、表示されたコマンド（`update-aidd.sh apply <リポジトリ>`）を実行するか、AI に取り込みを頼む。  
+取り込みは1コミットにまとめ、origin の `main` から作る一時 worktree で行い、origin の `main` へ push する（force はしない）。  
 そのあと、今の作業ブランチを最新の `main` の上にリベースする。  
 未コミットの変更があるときは退避（stash）してリベースし、戻す。競合したときはリベースを取り消して元の状態に戻し、表示する。マージ等の途中のときはリベースしない。  
 `main` がすでに更新済み（別のチェックアウトが取り込み済み）のときは、更新のコミットを作らず、作業ブランチだけ `main` の上にリベースする。  
 作業ブランチが push 済みのときは履歴が origin と食い違うため、`git push --force-with-lease` が要る旨を表示する。  
-対象は、ローカルではカレントディレクトリのリポジトリ、クラウド（`CLAUDE_CODE_REMOTE=true`）では `/home/user` 直下の全リポジトリである。  
+フックが確認する対象は、ローカルではカレントディレクトリのリポジトリ、クラウド（`CLAUDE_CODE_REMOTE=true`）では `/home/user` 直下の全リポジトリである。  
 失敗したときは、原因を表示する（一時 worktree は破棄するため、作業ブランチは変わらない）。  
 
-次の手順は、フックが失敗・競合したとき、または初回同期（下記）のときに手で行う。  
+次の手順は、取り込みが失敗・競合したとき、または初回同期（下記）のときに手で行う。  
 
 反映済みのテンプレートのコミットを基点に、3-way マージで取り込む。  
 テンプレートのコミットは利用側の履歴に入らず、同期1回が利用側自身のコミット1つになる。  
@@ -385,9 +387,9 @@ Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。
 
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。
 
-### SessionStart フックによる自動取り込み
+### 更新の取り込み（`update-aidd.sh apply`）
 
-SessionStart フック（[`pull-aidd-updates.sh`](../plugins/core/.apm/hooks/scripts/pull-aidd-updates.sh)）は、起動・resume時に確認なしに、`apm.yml` の依存から導いた自分の aidd リポジトリから `template/main:.aidd/sync.sh` を取得・実行する。  
+`update-aidd.sh apply` は、`apm.yml` の依存から導いた自分の aidd リポジトリから `template/main:.aidd/sync.sh` を取得・実行する。  
 取り込めた更新は、確認なしに origin の `main` へ push する（force はしない）。  
 そのあと、今の作業ブランチを `main` の上にリベースする（履歴を書き換える。push 済みなら `--force-with-lease` が要る）。  
 取得・push の対象は、依存に書いた自分の aidd リポジトリと、そのプロジェクト自身の origin に限られる。  

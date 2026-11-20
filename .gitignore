@@ -10,6 +10,21 @@ apm_modules/
 .env
 .env.*
 !.env.example
+.env.keys
+
+# Terraform の state と変数値はローカルに置く
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+
+# 秘密鍵・認証情報
+*.pem
+*.key
+credentials.json
+token.json
+secrets/
 
 # ログ・OS が作るファイル
 *.log
@@ -18,6 +33,8 @@ apm_modules/
 # APM の展開物（apm install で作り直す）。展開先は APM 公式の Targets matrix のとおり
 # https://microsoft.github.io/apm/reference/targets-matrix/
 # APM は追跡を推奨するが、フックの二重実行や clone ごとの差が出るため追跡しない
+# hooks.json・mcp.json は、`.apm/hooks/hooks.json` のようなパッケージの定義を無視しないよう、ターゲットのディレクトリ直下だけを無視する。
+# .agents/skills/ は複数のターゲットが共有する。apm-hooks.json はフックの登録の記録で、ターゲットごとのディレクトリにできる。
 .claude/agents/
 .claude/commands/
 .claude/hooks/
@@ -27,16 +44,15 @@ apm_modules/
 
 .codex/agents/
 .codex/hooks/
-.codex/hooks.json
 
 .cursor/agents/
 .cursor/commands/
 .cursor/rules/
-.cursor/hooks.json
 
 .github/agents/
 .github/hooks/
 .github/instructions/
+.github/prompts/
 
 .gemini/commands/
 .gemini/settings.json
@@ -46,24 +62,30 @@ apm_modules/
 
 .windsurf/rules/
 .windsurf/workflows/
-.windsurf/hooks.json
 
 .agents/rules/
-.agents/hooks.json
 
 .kiro/agents/
 .kiro/skills/
 .kiro/steering/
 .kiro/hooks/
 
-# 複数のターゲットが共有するスキル
 .agents/skills/
 
-# フックの登録の記録（ターゲットごとのディレクトリにできる）
+.mcp.json
+.*/mcp.json
+.*/hooks.json
 apm-hooks.json
 
-# 個人用の設定
+# git-worktree スキルが worktree を作るディレクトリ
+.wt/
+
+# Claude Code が作るファイル
 .claude/settings.local.json
+.claude/worktrees/
+
+# uv の仮想環境
+.venv/
 
 # Playwright CLI の出力。状態ファイル（state-save）は平文でトークンを含むため追跡しない
 .playwright-cli/
