@@ -48,3 +48,7 @@ vaults/
 
 # Playwright CLI の出力。状態ファイル（state-save）は平文でトークンを含むため追跡しない
 .playwright-cli/
+.claude/settings.json
+.claude/apm-hooks.json
+.codex/hooks.json
+.codex/apm-hooks.json

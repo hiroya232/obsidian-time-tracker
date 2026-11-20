@@ -29,6 +29,17 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
 ## 更新の取り込み
 
+SessionStart フック（[`pull-aidd-updates.sh`](../plugins/core/.apm/hooks/scripts/pull-aidd-updates.sh)）が、起動・resume時にテンプレートと APM 依存の更新を確認し、あれば1コミットで取り込む。  
+更新があれば、対象リポジトリごとに origin の `main` から作る一時 worktree で取り込み、origin の `main` へ push する（force はしない）。  
+そのあと、今の作業ブランチを最新の `main` の上にリベースする。  
+未コミットの変更があるときは退避（stash）してリベースし、戻す。競合したときはリベースを取り消して元の状態に戻し、表示する。マージ等の途中のときはリベースしない。  
+`main` がすでに更新済み（別のチェックアウトが取り込み済み）のときは、更新のコミットを作らず、作業ブランチだけ `main` の上にリベースする。  
+作業ブランチが push 済みのときは履歴が origin と食い違うため、`git push --force-with-lease` が要る旨を表示する。  
+対象は、ローカルではカレントディレクトリのリポジトリ、クラウド（`CLAUDE_CODE_REMOTE=true`）では `/home/user` 直下の全リポジトリである。  
+失敗したときは、原因を表示する（一時 worktree は破棄するため、作業ブランチは変わらない）。  
+
+次の手順は、フックが失敗・競合したとき、または初回同期（下記）のときに手で行う。  
+
 反映済みのテンプレートのコミットを基点に、3-way マージで取り込む。  
 テンプレートのコミットは利用側の履歴に入らず、同期1回が利用側自身のコミット1つになる。  
 共通の設定はテンプレートで行い、プロジェクト固有の変更は利用側で編集してよい。  
@@ -83,10 +94,10 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     `.aidd/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     利用側に `.aidd/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
     `plugins/core` などプラグインの開発だけに使うファイル（`sync.sh` の `aidd_only`）は、初回同期のときだけ削除する。  
-    `.claude/settings.json`・`.codex/hooks.json` は、`apm install` が書き足したフックの登録ごと、コミット済みの状態に戻す（未追跡なら削除する）。  
+    `.claude/settings.json`・`.codex/hooks.json` は、`apm install` が書き足したフックの登録ごと、コミット済みの状態に戻す（追跡していなければ、`.gitignore` 済みのものは残し、そうでなければ削除する）。  
     各エージェントの `apm-hooks.json`（`.claude/apm-hooks.json` など）も、追跡していればコミット済みの状態に戻す。  
     未追跡なら残す（理由は [APM の展開物](#apm-の展開物)）。  
-    これらのファイルを手で編集したときは、同期の前にコミットしておく。  
+    追跡しているこれらのファイルを手で編集したときは、同期の前にコミットしておく。  
     `AGENTS.md` はプロジェクト固有の指示を書くファイルなので、`apm.yml` と同じく利用側が持つ。  
     テンプレートの `AGENTS.md` は手書きのコメントと空の `<!-- apm:start -->`〜`<!-- apm:end -->` だけを持つ。  
     `targets` が claude だけの間は `apm compile` は不要（Claude Code は `.claude/rules/` を直接読む）で、他のエージェントを使うときに `targets` を足して `apm compile` すればマーカーの間が埋まる。  
@@ -116,12 +127,13 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 `AGENTS.md` のマーカー外には、そのプロジェクト固有の指示だけを書く。  
 マーカーの間（`<!-- apm:start -->`〜`<!-- apm:end -->`）は `apm compile` の管理領域で、`targets` が claude だけの間は空のままでよい。  
 `.claude/` などのエージェントのディレクトリは、丸ごとは除外しない。  
-`.claude/settings.json` など、プロジェクト固有の設定ファイルは追跡する。  
-`apm install` はフックの登録を `.claude/settings.json` などに書き足し、書き足したエントリを同じディレクトリの `apm-hooks.json` に記録する。  
-`.claude/settings.json` などは APM 由来のエントリごとコミットし、`apm-hooks.json` も一緒に追跡する。  
-`apm-hooks.json` が無いと、apm はコミット済みのエントリを自分のものと認識できず、新しい clone や worktree の `apm install` が同じエントリをもう一度書き足し、フックが2回ずつ動く。  
+`apm install` はフックの登録を `.claude/settings.json`・`.codex/hooks.json` に書き足し、書き足したエントリを同じディレクトリの `apm-hooks.json` に記録する。  
+登録先の `.claude/settings.json`・`.codex/hooks.json` と記録の `apm-hooks.json` も展開物なので、追跡しない。  
+追跡すると、リポジトリを作業ディレクトリにして始めたクラウドのセッションで、`apm install -g` でグローバルに入れたフックとコミット済みの登録が両方読み込まれ、フックが2回ずつ動く。  
+`apm-hooks.json` だけを消すと、apm は残った登録を自分のものと認識できず、`apm install` が同じエントリをもう一度書き足し、フックが2回ずつ動く。  
 apm は、すでに入った重複を取り除かない。  
-個人用の `.claude/settings.local.json` は追跡しない。  
+プロジェクト共有の設定は、追跡しない `.claude/settings.json` には置けない。  
+個人用の `.claude/settings.local.json` も追跡しない。  
 作り直すのは、clone・`git worktree add`・checkout の後である。  
 `.githooks/post-checkout` が、`apm_modules/` か `apm.lock.yaml` に記録された最初の展開先ファイルが無ければ `apm install` を実行する。  
 エージェントや worktree の作り方によらず働くよう、git のフックにしている。  
@@ -368,6 +380,15 @@ Chrome DevTools MCP も常設せず、性能改善などのときだけ足す。
 - hooks: aidd リポジトリの `core` プラグイン（`plugins/core`）。`apm install` がプロジェクトの `.claude/hooks/core/` に（クラウド開発環境では `apm install -g` が `~/.claude/hooks/core/` に）展開するため、APM 展開物が無い環境では働かない。
 
 deny ルールの追加は dotfiles の `claude/settings.json` を編集する（このリポジトリの管理外）。
+
+### SessionStart フックによる自動取り込み
+
+SessionStart フック（[`pull-aidd-updates.sh`](../plugins/core/.apm/hooks/scripts/pull-aidd-updates.sh)）は、起動・resume時に確認なしに、`apm.yml` の依存から導いた自分の aidd リポジトリから `template/main:.aidd/sync.sh` を取得・実行する。  
+取り込めた更新は、確認なしに origin の `main` へ push する（force はしない）。  
+そのあと、今の作業ブランチを `main` の上にリベースする（履歴を書き換える。push 済みなら `--force-with-lease` が要る）。  
+取得・push の対象は、依存に書いた自分の aidd リポジトリと、そのプロジェクト自身の origin に限られる。  
+依存に書いた owner は、origin の URL の owner と一致するときだけ信頼する（一致しなければテンプレートは取り込まない）。  
+取り込み中の git 操作は、対象リポジトリ側の `core.hooksPath` のフックを実行しない。
 
 ### ⚠️ 信頼できないリポジトリで起動しない
 
