@@ -1,3 +1,74 @@
+# >>>>>>>>>> aidd:start >>>>>>>>>>
+# このブロックは .aidd/sync.sh が aidd の最新版で上書きする。編集しない。
+# 利用側の追加や例外は、このブロックの下に書く（後ろの行が勝つ）。
+
+# 依存パッケージ
+node_modules/
+apm_modules/
+
+# 環境変数
+.env
+.env.*
+!.env.example
+
+# ログ・OS が作るファイル
+*.log
+.DS_Store
+
+# APM の展開物（apm install で作り直す）。展開先は APM 公式の Targets matrix のとおり
+# https://microsoft.github.io/apm/reference/targets-matrix/
+# APM は追跡を推奨するが、フックの二重実行や clone ごとの差が出るため追跡しない
+.claude/agents/
+.claude/commands/
+.claude/hooks/
+.claude/rules/
+.claude/skills/
+.claude/settings.json
+
+.codex/agents/
+.codex/hooks/
+.codex/hooks.json
+
+.cursor/agents/
+.cursor/commands/
+.cursor/rules/
+.cursor/hooks.json
+
+.github/agents/
+.github/hooks/
+.github/instructions/
+
+.gemini/commands/
+.gemini/settings.json
+
+.opencode/agents/
+.opencode/commands/
+
+.windsurf/rules/
+.windsurf/workflows/
+.windsurf/hooks.json
+
+.agents/rules/
+.agents/hooks.json
+
+.kiro/agents/
+.kiro/skills/
+.kiro/steering/
+.kiro/hooks/
+
+# 複数のターゲットが共有するスキル
+.agents/skills/
+
+# フックの登録の記録（ターゲットごとのディレクトリにできる）
+apm-hooks.json
+
+# 個人用の設定
+.claude/settings.local.json
+
+# Playwright CLI の出力。状態ファイル（state-save）は平文でトークンを含むため追跡しない
+.playwright-cli/
+# <<<<<<<<<< aidd:end <<<<<<<<<<
+
 node_modules/
 .env
 .env.*

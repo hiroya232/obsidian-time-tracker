@@ -91,6 +91,10 @@ SessionStart フック（[`pull-aidd-updates.sh`](../plugins/core/.apm/hooks/scr
     競合は未マージのエントリ（`git status` の `UU`・`AA`・`DU`・`UD`）として残る。  
     `apm.lock.yaml`・`apm.yml`・`AGENTS.md`・ルートの `README.md`・各エージェントの `apm-hooks.json`・`.aidd/.version` は利用側が自分で持つファイルで、テンプレートの変更を反映しない。  
     `mise.toml`・`mise.lock`・`.mise/locks/pypi-yq/`・`tests/AGENTS.md` も、aidd リポジトリと利用側がそれぞれの内容で持つので反映しない。  
+    `.gitignore` は、aidd が管理するブロック（`# >>>>>>>>>> aidd:start >>>>>>>>>>`〜`# <<<<<<<<<< aidd:end <<<<<<<<<<`）だけを同期する。  
+    ブロックは利用側のものと置き換わり、常に先頭に置かれる。ブロックの外の行は利用側のものとして、その後ろにそのまま残る。  
+    利用側の追加や、`!` による例外は、ブロックの外（下）に書く（後ろの行が勝つ）。  
+    マーカーが片方だけなど壊れているときは、何も書き換えずに止まる。  
     `.aidd/sync.sh` も反映しない（上記のとおり、利用側には置かない）。  
     利用側に `.aidd/sync.sh` があれば（テンプレートから作ったリポジトリ）、削除する。  
     `plugins/core` などプラグインの開発だけに使うファイル（`sync.sh` の `aidd_only`）は、初回同期のときだけ削除する。  
