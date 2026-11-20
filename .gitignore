@@ -91,16 +91,11 @@ apm-hooks.json
 .playwright-cli/
 # <<<<<<<<<< aidd:end <<<<<<<<<<
 
-# Claude Code のローカル専用ファイル
-.claude/worktrees/
-.claude/scheduled_tasks.lock
-.claude/state/
-
 # obsidian-time-tracker build artifacts
 dist/
 
 # obsidian-time-tracker 検証用vault（チェックアウト直下の実ディレクトリ、Git追跡対象外。
-# worktree（.wt/<name>/vault/）は下記 .wt/ の無視設定で別途カバーされる）
+# worktree（.wt/<name>/vault/）は aidd 管理ブロックの .wt/ で別途カバーされる）
 vault/
 
 # obsidian-time-tracker 旧パス（vault/ の旧名）。既存チェックアウトに残る vaults/dev/ が
@@ -109,9 +104,6 @@ vaults/
 
 # obsidian-time-tracker 本番vault検証前のバックアップ（Git追跡対象外）
 .backups/
-
-# obsidian-time-tracker worktree（Git追跡対象外）
-.wt/
 
 # codd-dev の再生成可能キャッシュ（設定の正本は codd/codd.yaml）
 .codd/
