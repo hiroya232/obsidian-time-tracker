@@ -1,0 +1,100 @@
+name: llm-test
+
+# 利用側の mise.toml の test:llm タスク（本物の LLM API を呼ぶテスト）を実行する。
+# 結果がぶれるので、ブランチ保護の必須チェックにしない。
+# テンプレートの paths は利用側ごとに変えられないため PR ごとに起動し、test:llm の sources か、このワークフロー・報告スクリプトが変わった PR で実行する。
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+  # 失敗を PR の Sticky Comment で知らせる。
+  pull-requests: write
+
+# 同じ PR で新しい実行が始まったら古い実行を止め、古い結果でコメントを書かない。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-llm:
+    runs-on: ubuntu-24.04
+    env:
+      MISE_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # PR のマージコミットと、その親（base）との差分を取る。
+          fetch-depth: 2
+
+      - uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
+        with:
+          version: 2026.10.7
+
+      # 実行するかを決める。実行しないときは notice を出してジョブを成功で終える。
+      # shell: bash は pipefail を有効にする。mise の失敗を「タスク無し」と取り違えて成功させないため。
+      - name: Decide whether to run
+        id: decide
+        shell: bash
+        env:
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          skip() {
+            echo "::notice::$1"
+            exit 0
+          }
+          tasks=$(mise tasks ls --hidden --json | jq -r '.[] | .name, (.aliases // [])[]')
+          grep -qx 'test:llm' <<<"$tasks" || skip "mise task 'test:llm' is not defined, skipped"
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            # fork からの PR にはシークレットが渡らず、トークンも読み取り専用になる。
+            [[ $FORK != true ]] || skip "fork からの PR では LLM テストを実行しない。必要ならメンテナーがブランチを取り込んで実行する"
+            sources=$(mise tasks info test:llm --json | jq -r '.sources[]?')
+            # ワークフローと報告スクリプトの変更（aidd の更新の取り込み）も、利用側で一度確かめる。
+            pathspecs=(.github/workflows/llm-test.yml .github/scripts/llm-test-report.sh)
+            # mise の sources は ! で始まる glob を除外として扱うので、git の exclude に合わせる。
+            while IFS= read -r source; do
+              case $source in
+                '') ;;
+                !*) pathspecs+=(":(glob,exclude)${source#!}") ;;
+                *) pathspecs+=(":(glob)$source") ;;
+              esac
+            done <<<"$sources"
+            # git diff --quiet は差分があると 1、エラーなら 128 を返す。
+            changed=0
+            git diff --quiet HEAD^1 HEAD -- "${pathspecs[@]}" || changed=$?
+            case $changed in
+              0) skip "test:llm の sources に当たる変更が無いため、スキップした" ;;
+              1) ;;
+              *) exit "$changed" ;;
+            esac
+          fi
+          echo "run=true" >>"$GITHUB_OUTPUT"
+
+      # 判定のぶれによるアサーション失敗だけならジョブは成功にし、warning と PR コメントで知らせる。
+      # それ以外の失敗（シークレットが無い、ビルドの失敗、結果ファイルが無いなど）はジョブを失敗させる。
+      - name: Run test:llm
+        if: steps.decide.outputs.run == 'true'
+        shell: bash
+        env:
+          # シークレット名は式の中で動的に選べないため、一覧を渡してスクリプトで選ぶ。
+          SECRETS: ${{ toJSON(secrets) }}
+          LLM_TEST_RESULT: ${{ runner.temp }}/llm-test-result.json
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # LLM_TEST_ で始まるシークレットだけを、接頭辞を外した名前でタスクに渡す。
+          names=$(jq -r 'keys[] | select(startswith("LLM_TEST_"))' <<<"$SECRETS")
+          if [[ -z $names ]]; then
+            echo "::error title=llm test error::LLM_TEST_ で始まるシークレットが無い。"
+            exit 1
+          fi
+          while IFS= read -r name; do
+            export "${name#LLM_TEST_}=$(jq -r --arg name "$name" '.[$name]' <<<"$SECRETS")"
+          done <<<"$names"
+          unset SECRETS
+          # sources の結果を記録した状態があっても、必ず実行する。
+          status=0
+          mise run --force test:llm || status=$?
+          .github/scripts/llm-test-report.sh "$status" "$LLM_TEST_RESULT"

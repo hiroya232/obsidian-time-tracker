@@ -1,0 +1,21 @@
+$schema: https://microsoft.github.io/apm/specs/schemas/manifest-v0.1.schema.json
+name: __REPO_NAME__
+version: 1.0.0
+description: APM project for __REPO_NAME__
+
+targets:
+  - claude
+
+dependencies:
+  apm:
+    - __AIDD__/plugins/core
+    # 開発するリポジトリでは、次の行のコメントを外して dev プラグインも入れる。
+    # - __AIDD__/plugins/dev
+
+includes: auto
+
+# AGENTS.md の apm:start/apm:end マーカー間だけを apm compile が書き換える。
+# 値は managed_section で固定（ハイフン区切り等の誤記は無警告で full モードにフォールバックする）。
+compilation:
+  agents_md:
+    mode: managed_section

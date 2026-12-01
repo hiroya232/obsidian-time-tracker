@@ -14,10 +14,14 @@
 # codd/codd.yaml が無いリポジトリでは何もしない。
 # 有効化: git config core.hooksPath .githooks
 
-# aidd リポジトリでは、先に決定的テスト一式を通す。利用側にはこのスクリプトが無い。
+# aidd リポジトリでだけ、先に決定的テスト一式を通す。
+# git がフックに渡す GIT_DIR などは、テストが作る一時リポジトリの git 操作をこのリポジトリに向けてしまうので外す。
 # 標準入力の ref の一覧は、後の CoDD の処理が読むので渡さない。
-if [ -x scripts/run-fast-checks.sh ]; then
-  scripts/run-fast-checks.sh </dev/null || exit $?
+if [ -d plugins/core/.apm ]; then
+  (
+    unset $(git rev-parse --local-env-vars)
+    mise run test </dev/null
+  ) || exit $?
 fi
 
 [ -f codd/codd.yaml ] || exit 0

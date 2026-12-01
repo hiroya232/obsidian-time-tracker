@@ -4,7 +4,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: f2139ecea2ac1e40e0331da19dbe0204d0ab4312
+  resolved_commit: 52e822fcca2a0e72d975a64806256bced8c22ae8
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -21,9 +21,10 @@ dependencies:
   - .claude/agents/plan-simplicity-reviewer.md
   - .claude/hooks/core/.apm/hooks/scripts/block-dangerous-commands.sh
   - .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh
-  - .claude/hooks/core/.apm/hooks/scripts/pull-aidd-updates.sh
   - .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh
+  - .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh
   - .claude/rules/base.md
+  - .claude/rules/personal.md
   - .claude/skills/auto-handle-pr-review
   - .claude/skills/auto-handle-pr-review/SKILL.md
   - .claude/skills/auto-handle-pr-review/scripts/watch-pr.sh
@@ -67,33 +68,34 @@ dependencies:
     .claude/agents/plan-simplicity-reviewer.md: sha256:860b749f994a9707c1fc43d9a4522f3ee2a79cf6339dbc30386af19434183ced
     .claude/hooks/core/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:865c318d856012f53e3c2ca610ff34ac0fdf3c9d6086270617c9cab079ea76ed
     .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
-    .claude/hooks/core/.apm/hooks/scripts/pull-aidd-updates.sh: sha256:bfdeedc50e6aae03e9a02b155359bae482473cdaf52d882a234e503ee89e89ac
     .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh: sha256:830f747458b599c80323dce731c1eeae88948b1b7630e7bce7e6713a0abea07a
-    .claude/rules/base.md: sha256:d10df472a74e5c4b63c355575ac93b83de155b697e93d6dfa3adbf25afa053b3
+    .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh: sha256:27ed793703895b6818f7ed10b960e39f5b89964e45b936d22974fd6ea5038440
+    .claude/rules/base.md: sha256:64710a271dacaa28afa2f742819b171f5a01836bf1314db3c4d3e6f6a3b17fdd
+    .claude/rules/personal.md: sha256:9ae26c097e387d42cb6b00cbbc19e7a358b24d296493311196d1a21f00a5a892
     .claude/skills/auto-handle-pr-review/SKILL.md: sha256:af3922dd0ae17b3e131dd6908ad9468e3e212f386c845dc71854f0f7c39d2f15
     .claude/skills/auto-handle-pr-review/scripts/watch-pr.sh: sha256:3aa99fc2baa4381189a8fed10f21fede4b6e0bd7913cb16daf657ac064aef588
     .claude/skills/collect-doc-links/SKILL.md: sha256:d38fcbe75c0dcbf433b7dc520bbf968c4a99ac2682a993b713ad194023da88fd
     .claude/skills/collect-doc-links/collect-doc-links.py: sha256:9332e5e47c6f51a006e065c031014cdf0032a5cf4a44fce6dbfe63736ee79aa9
-    .claude/skills/commit/SKILL.md: sha256:001281197dc705a4a5ff343d2ac4c4b72b42c13b4aeeb85660aea04a2879ea2c
-    .claude/skills/create-pr/SKILL.md: sha256:906aa3df33c6ca0f168c85d9e45707335be0c97c0b5ee734ff5995782e1a7255
-    .claude/skills/create-pr/pr-template.md: sha256:09a2afed484ba7ae6a235c236db1db87b3be6052172a83930ae27308c24b9580
+    .claude/skills/commit/SKILL.md: sha256:1b612d781c07f228dadc8bda4f1302a91ec5b74b1017590d096ec7a01b7601c2
+    .claude/skills/create-pr/SKILL.md: sha256:2a4684eb2e9bc33d44f1b5c90edd55c083eb616c93ac7c56a8f2bd5a383a6d93
+    .claude/skills/create-pr/pr-template.md: sha256:26bb194b11898166bc94c2a2bc690df228ae194f52196cca6e36a6d666aebc12
     .claude/skills/deep-research/SKILL.md: sha256:1a478bd80d572d04bb9198554bb00c72bf3bff7e8edf2a7e7178c4cfbd3e6af0
-    .claude/skills/dispatch/SKILL.md: sha256:7e0a2e03c179054307c4016954e729880555315fc6b621452b1bc9aa48432d83
+    .claude/skills/dispatch/SKILL.md: sha256:2ecde69d4d1c4c677ab2ea200bf495973bf163f2df2b5b255f43b039b5c8e7eb
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .claude/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
-    .claude/skills/edit-aidd/SKILL.md: sha256:3cf6c66d6e3b0bfc3669691e9ee2bf169126517476df667eee9b0f0f5a9b081c
-    .claude/skills/git-worktree/SKILL.md: sha256:93e8e2e66fa8c6d30d1adf466181eb91cf0d7509884fb90e0f624b0213920ae7
-    .claude/skills/manage-issues/SKILL.md: sha256:3bebaa94d979189314f31647afc1f57ddde3a0056ba8f98ee00c9a281ac0041f
+    .claude/skills/edit-aidd/SKILL.md: sha256:e7b20ce0849063ee8b18c59a8a0e0c5746f780834b37bed4caaff39e74fe65c7
+    .claude/skills/git-worktree/SKILL.md: sha256:014a538d372ef79b7d363c880c46e6d0d319d725d4642791ced585f2f4bf7639
+    .claude/skills/manage-issues/SKILL.md: sha256:71b62b665a06c59e2e2fa9b242877ffc2704e88b6f1cd17dbe9c80177e30888d
     .claude/skills/manage-issues/issue-template.md: sha256:eb612ea7dd810794dc4c4ed346761b56186f0d964e666636e322f0932ef2c994
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:0bc13f51d76ebb85e68c0cdcfdfc817c66d4fa96304d97ec4204fa72a4121aaa
+  content_hash: sha256:de8250e9f26c991a97115aff0b18e87fabd26b62cdb78f192fa8491429e633f3
   declared_license: UNLICENSED
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: f2139ecea2ac1e40e0331da19dbe0204d0ab4312
+  resolved_commit: 52e822fcca2a0e72d975a64806256bced8c22ae8
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -107,16 +109,16 @@ dependencies:
   - .claude/skills/verify-ui/SKILL.md
   deployed_file_hashes:
     .claude/agents/security-reviewer.md: sha256:1ca05a0b9c2d35d4b0db8996c7c29d842a2f07442185b2912336b2aae7c9b23a
-    .claude/rules/browser.md: sha256:7d063a40cf44d8d68ec515df2ad6eae44deb2a946890795be83a153451d025a4
-    .claude/rules/test.md: sha256:a3fa4789b94adedb422fd878ffbce99f36a06eca875cdab3a55ae83d9d8763d8
-    .claude/rules/toolchain.md: sha256:1013e1f4cc585a80a05b5a8b999642d8a29296d02a88f5e7dd2e5ad61d828b47
-    .claude/skills/verify-ui/SKILL.md: sha256:0986cd2c2fa976052fcea7810689c64bd12116c38248948aad820118288aefbd
-  content_hash: sha256:ae91a116dc8b369914ee58c19268ab47f0ea64f782e129f712550c4f3aba5bfb
+    .claude/rules/browser.md: sha256:f0af751c397ff98fdee2e94bc25ce88dd308a8f7f7b916569385d61f8a6545e8
+    .claude/rules/test.md: sha256:aa3f1da6c4cf8dd14747f7285566a3debd9a978d6a664905f11ff0908548dd8a
+    .claude/rules/toolchain.md: sha256:54cf051a5d9c8a4b868b2c79110588da494c7b500d62d6bf100731409635af9f
+    .claude/skills/verify-ui/SKILL.md: sha256:61bc3b7721b5068f0235c1a5fbbdf5374567aa45a8aa596cd1f4908eb9e75ce8
+  content_hash: sha256:6a929bd94bfe4ccf6c068b1ba509640056ea7a11decd2a45c71a1e02cd3d1030
   declared_license: UNLICENSED
 - repo_url: microsoft/apm
   name: apm-guide
   host: github.com
-  resolved_commit: 67936cd7d27c93b9104234e595982734edf1e881
+  resolved_commit: d1a36dcafe1a364eb5503c32a412fede4e8b18cb
   version: 1.0.0
   virtual_path: packages/apm-guide
   is_virtual: true
@@ -135,16 +137,16 @@ dependencies:
   - .claude/skills/apm-usage/workflow.md
   deployed_file_hashes:
     .claude/agents/apm-expert.md: sha256:f6cded3e7eef97ad8fff06208bcfd5a0beafb9cfe810f78e10294c90e16fd8ae
-    .claude/skills/apm-usage/SKILL.md: sha256:8dbe24ad3a18e5e830ef865bcee0de78bbf0efdeea7c8458303b37107078399b
-    .claude/skills/apm-usage/authentication.md: sha256:d88fac7d46d5831b144b7ce7703a3b97fc57295bec3066102c955103ca8b2ab9
-    .claude/skills/apm-usage/commands.md: sha256:7cffa0c6b199e57c8b2382080ed76d33b02fec660dc71a61b4d8f9db7268e804
-    .claude/skills/apm-usage/dependencies.md: sha256:dda7f5e76ab1457bcea8f2d9de14f056a46455d409bd5f4f3ff632bfc1b38f71
-    .claude/skills/apm-usage/governance.md: sha256:e99fbd5581b564d4bf62900b2777d28335873af10498b66076756040e3d291ee
+    .claude/skills/apm-usage/SKILL.md: sha256:ea6d9154469f0a482f5dbfa84e7cee83683653fb62735f566cb51bcb44afade7
+    .claude/skills/apm-usage/authentication.md: sha256:12362121b807910fef3c44bfdc403e7eb38bcd8b27487466211b0a970bf63957
+    .claude/skills/apm-usage/commands.md: sha256:eaa3daeec99f331f25fdb7249e6f1f7a696edc6eb1ee9f36bb1345e7c02e84eb
+    .claude/skills/apm-usage/dependencies.md: sha256:3d9a059e7c88df79a510471b48b0539be22c78fbf17cc31fbc73beef3da3936d
+    .claude/skills/apm-usage/governance.md: sha256:1691a749bc3afdcdcb8e0a1df5783e44038381bcb682d67cc38e60a7943f56c6
     .claude/skills/apm-usage/installation.md: sha256:a8d33ceeb41626d809ed07e0cdd16ba74f0510b5842bab64b7f6dc3e3fdb1057
-    .claude/skills/apm-usage/package-authoring.md: sha256:6f6351f3bac8bc9aa22209d4c36d03d2a1eb1c2cd56cb988184c4866b6bf079f
-    .claude/skills/apm-usage/troubleshooting.md: sha256:77df15a82731dedf8ba5757bc7f21f6839c4270a1c028091ad4c56ff9570a944
-    .claude/skills/apm-usage/workflow.md: sha256:62c62140fa3ea47167c0b2d8d1d0e9ad7232d1ddae2073f652345b767642b07d
-  content_hash: sha256:7fa56688b7c991975c33622cc6fd45013fa38ac7d9285a9779d6f337c20a8908
+    .claude/skills/apm-usage/package-authoring.md: sha256:87777570f4935419487676012a28817d058814b41d8c7a86498f8eabd919a844
+    .claude/skills/apm-usage/troubleshooting.md: sha256:8ccdb12268da67f484706f825f7b5ae8fdb9bc9960defdf4212093d480b36313
+    .claude/skills/apm-usage/workflow.md: sha256:3fd38f78fe8efdd085fe7d82b3f7117c3cb065bf1a722bfa82ee348b7f25cc23
+  content_hash: sha256:45e07b868e62a5ef41ef15b122df0e1778847098c58d7eefb54be19a3ac870ed
   declared_license: Apache-2.0
 deployments:
 - kind: project-relative
@@ -266,15 +268,6 @@ deployments:
   content_hash: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
 - kind: project-relative
   target: claude
-  value: .claude/hooks/core/.apm/hooks/scripts/pull-aidd-updates.sh
-  runtime: null
-  scope: project
-  owners:
-  - hiroya232/aidd/plugins/core
-  active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:bfdeedc50e6aae03e9a02b155359bae482473cdaf52d882a234e503ee89e89ac
-- kind: project-relative
-  target: claude
   value: .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh
   runtime: null
   scope: project
@@ -284,13 +277,22 @@ deployments:
   content_hash: sha256:830f747458b599c80323dce731c1eeae88948b1b7630e7bce7e6713a0abea07a
 - kind: project-relative
   target: claude
+  value: .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:27ed793703895b6818f7ed10b960e39f5b89964e45b936d22974fd6ea5038440
+- kind: project-relative
+  target: claude
   value: .claude/rules/base.md
   runtime: null
   scope: project
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:d10df472a74e5c4b63c355575ac93b83de155b697e93d6dfa3adbf25afa053b3
+  content_hash: sha256:64710a271dacaa28afa2f742819b171f5a01836bf1314db3c4d3e6f6a3b17fdd
 - kind: project-relative
   target: claude
   value: .claude/rules/browser.md
@@ -299,7 +301,16 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/dev
   active_owner: hiroya232/aidd/plugins/dev
-  content_hash: sha256:7d063a40cf44d8d68ec515df2ad6eae44deb2a946890795be83a153451d025a4
+  content_hash: sha256:f0af751c397ff98fdee2e94bc25ce88dd308a8f7f7b916569385d61f8a6545e8
+- kind: project-relative
+  target: claude
+  value: .claude/rules/personal.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:9ae26c097e387d42cb6b00cbbc19e7a358b24d296493311196d1a21f00a5a892
 - kind: project-relative
   target: claude
   value: .claude/rules/test.md
@@ -308,7 +319,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/dev
   active_owner: hiroya232/aidd/plugins/dev
-  content_hash: sha256:a3fa4789b94adedb422fd878ffbce99f36a06eca875cdab3a55ae83d9d8763d8
+  content_hash: sha256:aa3f1da6c4cf8dd14747f7285566a3debd9a978d6a664905f11ff0908548dd8a
 - kind: project-relative
   target: claude
   value: .claude/rules/toolchain.md
@@ -317,7 +328,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/dev
   active_owner: hiroya232/aidd/plugins/dev
-  content_hash: sha256:1013e1f4cc585a80a05b5a8b999642d8a29296d02a88f5e7dd2e5ad61d828b47
+  content_hash: sha256:54cf051a5d9c8a4b868b2c79110588da494c7b500d62d6bf100731409635af9f
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage
@@ -335,7 +346,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:8dbe24ad3a18e5e830ef865bcee0de78bbf0efdeea7c8458303b37107078399b
+  content_hash: sha256:ea6d9154469f0a482f5dbfa84e7cee83683653fb62735f566cb51bcb44afade7
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/authentication.md
@@ -344,7 +355,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:d88fac7d46d5831b144b7ce7703a3b97fc57295bec3066102c955103ca8b2ab9
+  content_hash: sha256:12362121b807910fef3c44bfdc403e7eb38bcd8b27487466211b0a970bf63957
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/commands.md
@@ -353,7 +364,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:7cffa0c6b199e57c8b2382080ed76d33b02fec660dc71a61b4d8f9db7268e804
+  content_hash: sha256:eaa3daeec99f331f25fdb7249e6f1f7a696edc6eb1ee9f36bb1345e7c02e84eb
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/dependencies.md
@@ -362,7 +373,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:dda7f5e76ab1457bcea8f2d9de14f056a46455d409bd5f4f3ff632bfc1b38f71
+  content_hash: sha256:3d9a059e7c88df79a510471b48b0539be22c78fbf17cc31fbc73beef3da3936d
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/governance.md
@@ -371,7 +382,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:e99fbd5581b564d4bf62900b2777d28335873af10498b66076756040e3d291ee
+  content_hash: sha256:1691a749bc3afdcdcb8e0a1df5783e44038381bcb682d67cc38e60a7943f56c6
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/installation.md
@@ -389,7 +400,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:6f6351f3bac8bc9aa22209d4c36d03d2a1eb1c2cd56cb988184c4866b6bf079f
+  content_hash: sha256:87777570f4935419487676012a28817d058814b41d8c7a86498f8eabd919a844
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/troubleshooting.md
@@ -398,7 +409,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:77df15a82731dedf8ba5757bc7f21f6839c4270a1c028091ad4c56ff9570a944
+  content_hash: sha256:8ccdb12268da67f484706f825f7b5ae8fdb9bc9960defdf4212093d480b36313
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/workflow.md
@@ -407,7 +418,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:62c62140fa3ea47167c0b2d8d1d0e9ad7232d1ddae2073f652345b767642b07d
+  content_hash: sha256:3fd38f78fe8efdd085fe7d82b3f7117c3cb065bf1a722bfa82ee348b7f25cc23
 - kind: project-relative
   target: claude
   value: .claude/skills/auto-handle-pr-review
@@ -479,7 +490,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:001281197dc705a4a5ff343d2ac4c4b72b42c13b4aeeb85660aea04a2879ea2c
+  content_hash: sha256:1b612d781c07f228dadc8bda4f1302a91ec5b74b1017590d096ec7a01b7601c2
 - kind: project-relative
   target: claude
   value: .claude/skills/create-pr
@@ -497,7 +508,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:906aa3df33c6ca0f168c85d9e45707335be0c97c0b5ee734ff5995782e1a7255
+  content_hash: sha256:2a4684eb2e9bc33d44f1b5c90edd55c083eb616c93ac7c56a8f2bd5a383a6d93
 - kind: project-relative
   target: claude
   value: .claude/skills/create-pr/pr-template.md
@@ -506,7 +517,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:09a2afed484ba7ae6a235c236db1db87b3be6052172a83930ae27308c24b9580
+  content_hash: sha256:26bb194b11898166bc94c2a2bc690df228ae194f52196cca6e36a6d666aebc12
 - kind: project-relative
   target: claude
   value: .claude/skills/deep-research
@@ -542,7 +553,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:7e0a2e03c179054307c4016954e729880555315fc6b621452b1bc9aa48432d83
+  content_hash: sha256:2ecde69d4d1c4c677ab2ea200bf495973bf163f2df2b5b255f43b039b5c8e7eb
 - kind: project-relative
   target: claude
   value: .claude/skills/docker
@@ -605,7 +616,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:3cf6c66d6e3b0bfc3669691e9ee2bf169126517476df667eee9b0f0f5a9b081c
+  content_hash: sha256:e7b20ce0849063ee8b18c59a8a0e0c5746f780834b37bed4caaff39e74fe65c7
 - kind: project-relative
   target: claude
   value: .claude/skills/git-worktree
@@ -623,7 +634,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:93e8e2e66fa8c6d30d1adf466181eb91cf0d7509884fb90e0f624b0213920ae7
+  content_hash: sha256:014a538d372ef79b7d363c880c46e6d0d319d725d4642791ced585f2f4bf7639
 - kind: project-relative
   target: claude
   value: .claude/skills/manage-issues
@@ -641,7 +652,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:3bebaa94d979189314f31647afc1f57ddde3a0056ba8f98ee00c9a281ac0041f
+  content_hash: sha256:71b62b665a06c59e2e2fa9b242877ffc2704e88b6f1cd17dbe9c80177e30888d
 - kind: project-relative
   target: claude
   value: .claude/skills/manage-issues/issue-template.md
@@ -704,4 +715,4 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/dev
   active_owner: hiroya232/aidd/plugins/dev
-  content_hash: sha256:0986cd2c2fa976052fcea7810689c64bd12116c38248948aad820118288aefbd
+  content_hash: sha256:61bc3b7721b5068f0235c1a5fbbdf5374567aa45a8aa596cd1f4908eb9e75ce8
