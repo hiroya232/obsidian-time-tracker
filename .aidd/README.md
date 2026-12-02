@@ -210,7 +210,7 @@ CI と mise が取得する外部コードは、タグやブランチではな�
 - [`.aidd/mise.toml`](mise.toml) が Playwright CLI と Node の版を完全一致で持ち、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（利用側の `mise.toml` に同じツールがあれば、そちらが優先される）。  
   CLI は版ごとに仕様が変わり、スキルも同じ版が要るので固定する。  
   ロックは利用側の `mise.lock` にあり、同期（`.aidd/sync.sh`）が `.aidd/mise.toml` にあるツールだけを対象に `mise lock --platform macos-arm64,linux-arm64,linux-x64` で作り直す。  
-- クラウド開発環境では、セットアップスクリプトが `mise install` と `playwright-cli install --skills -g` を実行し、`.aidd/mise.toml` を `~/.config/mise/conf.d/` にも置く（リポジトリの外でも同じ版を使うため）。  
+- クラウド開発環境では、セットアップスクリプトが `mise install` と `playwright-cli install --skills -g` を実行し、`.aidd/mise.toml` へのリンクを `~/.config/mise/conf.d/` に置く（リポジトリの外でも同じ版を使うため）。  
   手元では、同じコマンドを自分で実行する。  
 - Linux の同梱 Chromium は、サンドボックスが既定で無効（0.1.20 以降）。  
 - 状態ファイル（`state-save`）は平文でトークンを含むので、`.playwright-cli/` を追跡から外している。  
