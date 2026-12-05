@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: 39c31bf3ca2d430f5bb00b565cd1ad71959fa3df
+  resolved_commit: b871c08c46feac96d5bf417600f376a4a8f4fc8b
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -49,6 +49,10 @@ dependencies:
   - .claude/skills/dotenvx/SKILL.md
   - .claude/skills/edit-aidd
   - .claude/skills/edit-aidd/SKILL.md
+  - .claude/skills/extract-career-memo
+  - .claude/skills/extract-career-memo/SKILL.md
+  - .claude/skills/extract-career-memo/references/list-mode.md
+  - .claude/skills/extract-career-memo/references/pr-export-prompt.md
   - .claude/skills/git-worktree
   - .claude/skills/git-worktree/SKILL.md
   - .claude/skills/manage-issues
@@ -91,6 +95,9 @@ dependencies:
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
     .claude/skills/dotenvx/SKILL.md: sha256:10837fd19654b968c279203cd7caef6dcf175f78e038bac73b62f101d1631766
     .claude/skills/edit-aidd/SKILL.md: sha256:e7b20ce0849063ee8b18c59a8a0e0c5746f780834b37bed4caaff39e74fe65c7
+    .claude/skills/extract-career-memo/SKILL.md: sha256:26f80fb83e51e2a1c1b055c8f6bba46acf024ca63029fcd7c1249576977d8fc6
+    .claude/skills/extract-career-memo/references/list-mode.md: sha256:56bf1ee3cf4f8e637325a8a295773d7650a7b90ffdb9ffe208bd2ffd48225174
+    .claude/skills/extract-career-memo/references/pr-export-prompt.md: sha256:eba630b17f59dbed81e63ef9e833938cbfd4eef3b44383d55ee0f2c7fd8d78a4
     .claude/skills/git-worktree/SKILL.md: sha256:014a538d372ef79b7d363c880c46e6d0d319d725d4642791ced585f2f4bf7639
     .claude/skills/manage-issues/SKILL.md: sha256:71b62b665a06c59e2e2fa9b242877ffc2704e88b6f1cd17dbe9c80177e30888d
     .claude/skills/manage-issues/issue-template.md: sha256:eb612ea7dd810794dc4c4ed346761b56186f0d964e666636e322f0932ef2c994
@@ -99,7 +106,7 @@ dependencies:
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:a02dce944299851009f20bdfd6dcfd751aaaa2e72b00bb590b4e73b9668ab020
+  content_hash: sha256:c1905d69d1eb1fd2a1a5d93ebb9f5732295f039a0dc1d41eb93ae15e8b092daf
   package_targets:
   - claude
   - codex
@@ -108,7 +115,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: 39c31bf3ca2d430f5bb00b565cd1ad71959fa3df
+  resolved_commit: b871c08c46feac96d5bf417600f376a4a8f4fc8b
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -652,6 +659,42 @@ deployments:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
   content_hash: sha256:e7b20ce0849063ee8b18c59a8a0e0c5746f780834b37bed4caaff39e74fe65c7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/extract-career-memo
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/extract-career-memo/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:26f80fb83e51e2a1c1b055c8f6bba46acf024ca63029fcd7c1249576977d8fc6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/extract-career-memo/references/list-mode.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:56bf1ee3cf4f8e637325a8a295773d7650a7b90ffdb9ffe208bd2ffd48225174
+- kind: project-relative
+  target: claude
+  value: .claude/skills/extract-career-memo/references/pr-export-prompt.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:eba630b17f59dbed81e63ef9e833938cbfd4eef3b44383d55ee0f2c7fd8d78a4
 - kind: project-relative
   target: claude
   value: .claude/skills/git-worktree
