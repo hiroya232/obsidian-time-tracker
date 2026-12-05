@@ -20,7 +20,6 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 | `plugins/core`・`plugins/dev` などプラグインの開発だけに使うファイル | 無し |
 
 - `apm.yml` の依存は `core` プラグインだけ。開発するリポジトリでは、コメントにある `dev` プラグインの行を有効にしてから `apm install` する。  
-- `README.md` の末尾の `## AI駆動開発環境` セクションは残す。  
 - `.aidd/` は削除しない（削除すると、次の同期で modify/delete コンフリクトになる）。  
 - Cloud Sessions のセットアップスクリプト（`scripts/cloud-setup.sh`）は aidd リポジトリから貼り付けるので、同期のたびに取り除く。  
 
