@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: e3d42de6f129cf7a3c4d65503843cba7e0545217
+  resolved_commit: e2bbf07e3b7dff57d911922d3b58d875e12ee90c
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -89,7 +89,7 @@ dependencies:
     .claude/skills/commit/SKILL.md: sha256:1b612d781c07f228dadc8bda4f1302a91ec5b74b1017590d096ec7a01b7601c2
     .claude/skills/create-pr/SKILL.md: sha256:2a4684eb2e9bc33d44f1b5c90edd55c083eb616c93ac7c56a8f2bd5a383a6d93
     .claude/skills/create-pr/pr-template.md: sha256:26bb194b11898166bc94c2a2bc690df228ae194f52196cca6e36a6d666aebc12
-    .claude/skills/deep-research/SKILL.md: sha256:1a478bd80d572d04bb9198554bb00c72bf3bff7e8edf2a7e7178c4cfbd3e6af0
+    .claude/skills/deep-research/SKILL.md: sha256:ef003b81c6add2a8d9ca4eeb4eb5be3dae3861e06016fc7d48fa79acffe2b464
     .claude/skills/dispatch/SKILL.md: sha256:2ecde69d4d1c4c677ab2ea200bf495973bf163f2df2b5b255f43b039b5c8e7eb
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
@@ -106,7 +106,7 @@ dependencies:
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:c1905d69d1eb1fd2a1a5d93ebb9f5732295f039a0dc1d41eb93ae15e8b092daf
+  content_hash: sha256:06c83020e16401e2b5fb230a1b35cec330639e5c2fb7f035f02ed5a10a0ce605
   package_targets:
   - claude
   - codex
@@ -115,7 +115,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: e3d42de6f129cf7a3c4d65503843cba7e0545217
+  resolved_commit: e2bbf07e3b7dff57d911922d3b58d875e12ee90c
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -577,7 +577,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:1a478bd80d572d04bb9198554bb00c72bf3bff7e8edf2a7e7178c4cfbd3e6af0
+  content_hash: sha256:ef003b81c6add2a8d9ca4eeb4eb5be3dae3861e06016fc7d48fa79acffe2b464
 - kind: project-relative
   target: claude
   value: .claude/skills/dispatch
