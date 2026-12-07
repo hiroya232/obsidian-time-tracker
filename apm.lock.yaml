@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: 7ce23a4b4b1bb78759cc1abfb10b1e5dbf03589f
+  resolved_commit: d6aca94cff8fe5d1c1857f00671f33e90d5166f6
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -87,8 +87,8 @@ dependencies:
     .claude/skills/collect-doc-links/SKILL.md: sha256:d38fcbe75c0dcbf433b7dc520bbf968c4a99ac2682a993b713ad194023da88fd
     .claude/skills/collect-doc-links/collect-doc-links.py: sha256:9332e5e47c6f51a006e065c031014cdf0032a5cf4a44fce6dbfe63736ee79aa9
     .claude/skills/commit/SKILL.md: sha256:1b612d781c07f228dadc8bda4f1302a91ec5b74b1017590d096ec7a01b7601c2
-    .claude/skills/create-pr/SKILL.md: sha256:2a4684eb2e9bc33d44f1b5c90edd55c083eb616c93ac7c56a8f2bd5a383a6d93
-    .claude/skills/create-pr/pr-template.md: sha256:26bb194b11898166bc94c2a2bc690df228ae194f52196cca6e36a6d666aebc12
+    .claude/skills/create-pr/SKILL.md: sha256:baf2d6eef9f0695f7a73ef8200fea0f57fdbd4950a2f1c0e3ea0648c64902c55
+    .claude/skills/create-pr/pr-template.md: sha256:b74366af1bb8dc074144cb3f719422e77f1648cbd1813c3f843855b12405c24f
     .claude/skills/deep-research/SKILL.md: sha256:ef003b81c6add2a8d9ca4eeb4eb5be3dae3861e06016fc7d48fa79acffe2b464
     .claude/skills/dispatch/SKILL.md: sha256:2ecde69d4d1c4c677ab2ea200bf495973bf163f2df2b5b255f43b039b5c8e7eb
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
@@ -106,7 +106,7 @@ dependencies:
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:06c83020e16401e2b5fb230a1b35cec330639e5c2fb7f035f02ed5a10a0ce605
+  content_hash: sha256:9e4ffd0ec14f8b83f293f7330c75184b296c492f00a51ce5eabe9b7644e71e37
   package_targets:
   - claude
   - codex
@@ -115,7 +115,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: 7ce23a4b4b1bb78759cc1abfb10b1e5dbf03589f
+  resolved_commit: d6aca94cff8fe5d1c1857f00671f33e90d5166f6
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -132,8 +132,8 @@ dependencies:
     .claude/rules/browser.md: sha256:f0af751c397ff98fdee2e94bc25ce88dd308a8f7f7b916569385d61f8a6545e8
     .claude/rules/test.md: sha256:aa3f1da6c4cf8dd14747f7285566a3debd9a978d6a664905f11ff0908548dd8a
     .claude/rules/toolchain.md: sha256:54cf051a5d9c8a4b868b2c79110588da494c7b500d62d6bf100731409635af9f
-    .claude/skills/verify-ui/SKILL.md: sha256:61bc3b7721b5068f0235c1a5fbbdf5374567aa45a8aa596cd1f4908eb9e75ce8
-  content_hash: sha256:eb4d41f9f678df49c09f2cfba8e5c0377e09af383dd3b2dfa1cd6b978abbf566
+    .claude/skills/verify-ui/SKILL.md: sha256:1cc5595634de0c698f621449807bdfd157317b3c4f3b81fdc3a6fac6c1eafb24
+  content_hash: sha256:0b7f391a4b7784fef1b3a0bd452204ed3551e6be89f700b396c19d0556d7d104
   package_targets:
   - claude
   - codex
@@ -550,7 +550,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:2a4684eb2e9bc33d44f1b5c90edd55c083eb616c93ac7c56a8f2bd5a383a6d93
+  content_hash: sha256:baf2d6eef9f0695f7a73ef8200fea0f57fdbd4950a2f1c0e3ea0648c64902c55
 - kind: project-relative
   target: claude
   value: .claude/skills/create-pr/pr-template.md
@@ -559,7 +559,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:26bb194b11898166bc94c2a2bc690df228ae194f52196cca6e36a6d666aebc12
+  content_hash: sha256:b74366af1bb8dc074144cb3f719422e77f1648cbd1813c3f843855b12405c24f
 - kind: project-relative
   target: claude
   value: .claude/skills/deep-research
@@ -829,4 +829,4 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/dev
   active_owner: hiroya232/aidd/plugins/dev
-  content_hash: sha256:61bc3b7721b5068f0235c1a5fbbdf5374567aa45a8aa596cd1f4908eb9e75ce8
+  content_hash: sha256:1cc5595634de0c698f621449807bdfd157317b3c4f3b81fdc3a6fac6c1eafb24
