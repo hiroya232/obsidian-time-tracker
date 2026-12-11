@@ -67,9 +67,9 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     sync=$(mktemp "$(git rev-parse --absolute-git-dir)/sync.XXXXXX") &&
       git show template/main:.aidd/sync.sh > "$sync" &&
       bash "$sync"
-    status=$?
+    rc=$?
     rm -f "$sync"
-    test "$status" -eq 0
+    test "$rc" -eq 0
     ```
 
     - `sync.sh` は利用側に置かず、毎回テンプレートの最新版を使う（利用側に `.aidd/sync.sh` があれば削除する）。  
