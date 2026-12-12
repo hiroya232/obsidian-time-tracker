@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: b2664dde3f774d64c93fd7394195a0e76cdf7b8d
+  resolved_commit: e2a188c964403f64b80ec0adbf6876723cac365a
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -40,6 +40,7 @@ dependencies:
   - .claude/skills/create-pr/pr-template.md
   - .claude/skills/deep-research
   - .claude/skills/deep-research/SKILL.md
+  - .claude/skills/deep-research/assets/report-template.md
   - .claude/skills/dispatch
   - .claude/skills/dispatch/SKILL.md
   - .claude/skills/docker
@@ -89,7 +90,8 @@ dependencies:
     .claude/skills/commit/SKILL.md: sha256:1b612d781c07f228dadc8bda4f1302a91ec5b74b1017590d096ec7a01b7601c2
     .claude/skills/create-pr/SKILL.md: sha256:f19226797d787c063286dc418e21fb5480a5f53216260f4a3d0ce45ac27606d6
     .claude/skills/create-pr/pr-template.md: sha256:d1b3923116dda5ca8f82b15653ce16063db54ab9720942fbf860a3015940d67b
-    .claude/skills/deep-research/SKILL.md: sha256:ef003b81c6add2a8d9ca4eeb4eb5be3dae3861e06016fc7d48fa79acffe2b464
+    .claude/skills/deep-research/SKILL.md: sha256:8e5cc0492eeeadf177057ff4059b9261016edbccbeabf7fbaea0c69150ffceb7
+    .claude/skills/deep-research/assets/report-template.md: sha256:ace87b60797503dddd4f2f1a45de7b2d4f94fe5580d0495a0b299e740a708d6f
     .claude/skills/dispatch/SKILL.md: sha256:b8cfe49fa5a37d68757840bdc7f616cf8e56c1a83221162f4c92b35e5a279d5d
     .claude/skills/docker/SKILL.md: sha256:5814c1980a8b71517966ded8502d5ad23d01cb9562b886c03d52027e6e2e8c7b
     .claude/skills/docker/references/templates.md: sha256:0605d6489e05eb454b7d4b244ad1c2d9cd5cc80ef922d46f6cd46fe6831a226a
@@ -106,7 +108,7 @@ dependencies:
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:fbfad1780b012acad95ed176481180ee3f0f1505d339692f4ab56cf9245ec183
+  content_hash: sha256:34ee93c02e2ace3dfe18b1a60cb77e1321fc2e950aa23865dd65c358c483799b
   package_targets:
   - claude
   - codex
@@ -115,7 +117,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: b2664dde3f774d64c93fd7394195a0e76cdf7b8d
+  resolved_commit: e2a188c964403f64b80ec0adbf6876723cac365a
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -588,7 +590,16 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:ef003b81c6add2a8d9ca4eeb4eb5be3dae3861e06016fc7d48fa79acffe2b464
+  content_hash: sha256:8e5cc0492eeeadf177057ff4059b9261016edbccbeabf7fbaea0c69150ffceb7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/deep-research/assets/report-template.md
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:ace87b60797503dddd4f2f1a45de7b2d4f94fe5580d0495a0b299e740a708d6f
 - kind: project-relative
   target: claude
   value: .claude/skills/dispatch
