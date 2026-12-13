@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: da4f988fb5cd73dfdba3f76e961f1f26743a27e3
+  resolved_commit: 407e724a5c324f56b5ead3942c77fb31d26b137b
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -101,14 +101,14 @@ dependencies:
     .claude/skills/extract-career-memo/references/list-mode.md: sha256:56bf1ee3cf4f8e637325a8a295773d7650a7b90ffdb9ffe208bd2ffd48225174
     .claude/skills/extract-career-memo/references/pr-export-prompt.md: sha256:eba630b17f59dbed81e63ef9e833938cbfd4eef3b44383d55ee0f2c7fd8d78a4
     .claude/skills/git-worktree/SKILL.md: sha256:014a538d372ef79b7d363c880c46e6d0d319d725d4642791ced585f2f4bf7639
-    .claude/skills/manage-issues/SKILL.md: sha256:5c4f1d42c4f0640b2345f8b5ace57ff95206701c31e6099e54d7ff8ce643a835
+    .claude/skills/manage-issues/SKILL.md: sha256:17ecb3f1aff23245caff53013bfcd3aebc742dc143c83829c9ecce4e773d5f96
     .claude/skills/manage-issues/issue-template.md: sha256:eb612ea7dd810794dc4c4ed346761b56186f0d964e666636e322f0932ef2c994
     .claude/skills/manage-tasks/SKILL.md: sha256:5d544451237dba9d9eb6e993f7072967e8e5eab28ad6784283becacebf6a7035
     .claude/skills/manage-tasks/references/body.md: sha256:e2a6c2033980fa6eeb6f8ecc4d8af4f3898d54b655f7e2dab893772a00b99480
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:71f13d2d6ebda9a531597cb17b3272853311ee5a1ae95ec1085251d98ec26a8f
+  content_hash: sha256:d0d85a6060bdcca435592b7b26ace8a02679cda18f5d716093259c0ea7704f2d
   package_targets:
   - claude
   - codex
@@ -117,7 +117,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: da4f988fb5cd73dfdba3f76e961f1f26743a27e3
+  resolved_commit: 407e724a5c324f56b5ead3942c77fb31d26b137b
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -752,7 +752,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:5c4f1d42c4f0640b2345f8b5ace57ff95206701c31e6099e54d7ff8ce643a835
+  content_hash: sha256:17ecb3f1aff23245caff53013bfcd3aebc742dc143c83829c9ecce4e773d5f96
 - kind: project-relative
   target: claude
   value: .claude/skills/manage-issues/issue-template.md
