@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: e2a188c964403f64b80ec0adbf6876723cac365a
+  resolved_commit: aed16d8e0d5c77ba61732e75941fb85e07094dc7
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -88,7 +88,7 @@ dependencies:
     .claude/skills/collect-doc-links/SKILL.md: sha256:d38fcbe75c0dcbf433b7dc520bbf968c4a99ac2682a993b713ad194023da88fd
     .claude/skills/collect-doc-links/collect-doc-links.py: sha256:9332e5e47c6f51a006e065c031014cdf0032a5cf4a44fce6dbfe63736ee79aa9
     .claude/skills/commit/SKILL.md: sha256:1b612d781c07f228dadc8bda4f1302a91ec5b74b1017590d096ec7a01b7601c2
-    .claude/skills/create-pr/SKILL.md: sha256:f19226797d787c063286dc418e21fb5480a5f53216260f4a3d0ce45ac27606d6
+    .claude/skills/create-pr/SKILL.md: sha256:aafe09d4a3f19fd884fae1a1ca085c99c888802a6d8db018a00968968e79fddd
     .claude/skills/create-pr/pr-template.md: sha256:d1b3923116dda5ca8f82b15653ce16063db54ab9720942fbf860a3015940d67b
     .claude/skills/deep-research/SKILL.md: sha256:8e5cc0492eeeadf177057ff4059b9261016edbccbeabf7fbaea0c69150ffceb7
     .claude/skills/deep-research/assets/report-template.md: sha256:ace87b60797503dddd4f2f1a45de7b2d4f94fe5580d0495a0b299e740a708d6f
@@ -101,14 +101,14 @@ dependencies:
     .claude/skills/extract-career-memo/references/list-mode.md: sha256:56bf1ee3cf4f8e637325a8a295773d7650a7b90ffdb9ffe208bd2ffd48225174
     .claude/skills/extract-career-memo/references/pr-export-prompt.md: sha256:eba630b17f59dbed81e63ef9e833938cbfd4eef3b44383d55ee0f2c7fd8d78a4
     .claude/skills/git-worktree/SKILL.md: sha256:014a538d372ef79b7d363c880c46e6d0d319d725d4642791ced585f2f4bf7639
-    .claude/skills/manage-issues/SKILL.md: sha256:71b62b665a06c59e2e2fa9b242877ffc2704e88b6f1cd17dbe9c80177e30888d
+    .claude/skills/manage-issues/SKILL.md: sha256:5c4f1d42c4f0640b2345f8b5ace57ff95206701c31e6099e54d7ff8ce643a835
     .claude/skills/manage-issues/issue-template.md: sha256:eb612ea7dd810794dc4c4ed346761b56186f0d964e666636e322f0932ef2c994
     .claude/skills/manage-tasks/SKILL.md: sha256:5d544451237dba9d9eb6e993f7072967e8e5eab28ad6784283becacebf6a7035
     .claude/skills/manage-tasks/references/body.md: sha256:e2a6c2033980fa6eeb6f8ecc4d8af4f3898d54b655f7e2dab893772a00b99480
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:34ee93c02e2ace3dfe18b1a60cb77e1321fc2e950aa23865dd65c358c483799b
+  content_hash: sha256:01b9aaf7cea94823b1ce3f6bb1ec4c656f0a0d5560442507d66557dafc716000
   package_targets:
   - claude
   - codex
@@ -117,7 +117,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: e2a188c964403f64b80ec0adbf6876723cac365a
+  resolved_commit: aed16d8e0d5c77ba61732e75941fb85e07094dc7
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -146,7 +146,7 @@ dependencies:
 - repo_url: microsoft/apm
   name: apm-guide
   host: github.com
-  resolved_commit: 38602d98602674250939c66e9a5d88acc17bd661
+  resolved_commit: 61c047f8c9813ad357904dffc54b0eed34046f5b
   version: 1.0.0
   virtual_path: packages/apm-guide
   is_virtual: true
@@ -169,14 +169,14 @@ dependencies:
     .claude/skills/apm-usage/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/apm-usage/SKILL.md: sha256:ea6d9154469f0a482f5dbfa84e7cee83683653fb62735f566cb51bcb44afade7
     .claude/skills/apm-usage/authentication.md: sha256:4711e131ce7b54b8e110a41b3722803f1ede2c0f778a166bb5c9a7937bea2834
-    .claude/skills/apm-usage/commands.md: sha256:c8c605c208202b399545a39165c32de561e9d5a576ff690f2068db5fc066fabc
+    .claude/skills/apm-usage/commands.md: sha256:4317d5ed6ece6f72b0617fdf9e4af31dfc9c4749de8be646bbc2d0adf4def5b2
     .claude/skills/apm-usage/dependencies.md: sha256:933f1f673b477afdcfc5391c69081be1c3e49e10cab2474223313b99e61d484b
     .claude/skills/apm-usage/governance.md: sha256:47253079dddc8babeb8a5c4613f838e4135bb062ce0fbf5e8247e4072e94cb1f
     .claude/skills/apm-usage/installation.md: sha256:a8d33ceeb41626d809ed07e0cdd16ba74f0510b5842bab64b7f6dc3e3fdb1057
     .claude/skills/apm-usage/package-authoring.md: sha256:e01eece33ea81c5437cdd00b9e1b93bce533a81839d2499b27ad2f5a687f065c
     .claude/skills/apm-usage/troubleshooting.md: sha256:8ccdb12268da67f484706f825f7b5ae8fdb9bc9960defdf4212093d480b36313
     .claude/skills/apm-usage/workflow.md: sha256:251a9374bd2dc3ef291b519442cdfe8edff7003820392cbdd1bd5ec23b9771b4
-  content_hash: sha256:fafd9fc47d92a559fdd1a40c79b1718e14fde05a4c95cc6ad84b01d6a706a2bb
+  content_hash: sha256:490c04ed7248ec8eea6075b30be62b756af650f6628b1daf4b58c9b48ec54882
   declared_license: Apache-2.0
   carried_licenses:
   - path: .apm/skills/apm-usage/LICENSE
@@ -419,7 +419,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:c8c605c208202b399545a39165c32de561e9d5a576ff690f2068db5fc066fabc
+  content_hash: sha256:4317d5ed6ece6f72b0617fdf9e4af31dfc9c4749de8be646bbc2d0adf4def5b2
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/dependencies.md
@@ -563,7 +563,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:f19226797d787c063286dc418e21fb5480a5f53216260f4a3d0ce45ac27606d6
+  content_hash: sha256:aafe09d4a3f19fd884fae1a1ca085c99c888802a6d8db018a00968968e79fddd
 - kind: project-relative
   target: claude
   value: .claude/skills/create-pr/pr-template.md
@@ -752,7 +752,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:71b62b665a06c59e2e2fa9b242877ffc2704e88b6f1cd17dbe9c80177e30888d
+  content_hash: sha256:5c4f1d42c4f0640b2345f8b5ace57ff95206701c31e6099e54d7ff8ce643a835
 - kind: project-relative
   target: claude
   value: .claude/skills/manage-issues/issue-template.md
