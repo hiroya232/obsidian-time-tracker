@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: aed16d8e0d5c77ba61732e75941fb85e07094dc7
+  resolved_commit: da4f988fb5cd73dfdba3f76e961f1f26743a27e3
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -80,7 +80,7 @@ dependencies:
     .claude/hooks/core/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:865c318d856012f53e3c2ca610ff34ac0fdf3c9d6086270617c9cab079ea76ed
     .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh: sha256:d59ef9fe8dac0265cd901b79026f977c6cdf3d50d149889cefb50cf71f5f164a
     .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh: sha256:830f747458b599c80323dce731c1eeae88948b1b7630e7bce7e6713a0abea07a
-    .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh: sha256:a245755cb699098844a56dd87cfb858177faa87d9a6c9c7297481a582d1721a7
+    .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh: sha256:0979b257bd130a2d68b9bc3d633336bcc8e0bffe206d86627399ffe87580c309
     .claude/rules/base.md: sha256:64710a271dacaa28afa2f742819b171f5a01836bf1314db3c4d3e6f6a3b17fdd
     .claude/rules/personal.md: sha256:c63eac0b98fb9173dcc9ad9925ed0f0be75ed010d349584681c8cd26595ba384
     .claude/skills/auto-handle-pr-review/SKILL.md: sha256:af3922dd0ae17b3e131dd6908ad9468e3e212f386c845dc71854f0f7c39d2f15
@@ -108,7 +108,7 @@ dependencies:
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:01b9aaf7cea94823b1ce3f6bb1ec4c656f0a0d5560442507d66557dafc716000
+  content_hash: sha256:71f13d2d6ebda9a531597cb17b3272853311ee5a1ae95ec1085251d98ec26a8f
   package_targets:
   - claude
   - codex
@@ -117,7 +117,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: aed16d8e0d5c77ba61732e75941fb85e07094dc7
+  resolved_commit: da4f988fb5cd73dfdba3f76e961f1f26743a27e3
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -320,7 +320,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:a245755cb699098844a56dd87cfb858177faa87d9a6c9c7297481a582d1721a7
+  content_hash: sha256:0979b257bd130a2d68b9bc3d633336bcc8e0bffe206d86627399ffe87580c309
 - kind: project-relative
   target: claude
   value: .claude/rules/base.md

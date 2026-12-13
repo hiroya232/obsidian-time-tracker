@@ -29,8 +29,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 
 [`update-aidd.sh`](../plugins/core/.apm/hooks/scripts/update-aidd.sh) が、起動・resume 時にテンプレートと APM 依存の更新を確認し、リポジトリごとに「更新あり」「最新」「確認できなかった」を表示する。  
 フックは取り込まない。  
-更新があれば、画面には「OK」と送るよう案内し、AI が最初の返事で取り込むかを尋ねる。  
-ユーザーが同意したら、AI が `update-aidd.sh apply <リポジトリ>` を実行し、結果を伝える。  
+更新があれば、AI が最初の返事で、取り込むことを伝えてから `update-aidd.sh apply <リポジトリ>` を実行し、結果を伝える。  
 
 - 取り込みは origin の `main` から作る一時 worktree で行い、1コミットにして `main` へ push する（force はしない）。  
 - そのあと、今の作業ブランチを最新の `main` の上にリベースする。  
