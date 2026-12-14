@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: 6b25c6841807e53df4252f1dd98a1a57ddb89dc8
+  resolved_commit: 563d95e33365f7e79df67a654d051d9fce416916
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -80,7 +80,7 @@ dependencies:
     .claude/agents/plan-simplicity-reviewer.md: sha256:860b749f994a9707c1fc43d9a4522f3ee2a79cf6339dbc30386af19434183ced
     .claude/hooks/core/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:865c318d856012f53e3c2ca610ff34ac0fdf3c9d6086270617c9cab079ea76ed
     .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh: sha256:107023b7e375b31a6e9af0ce000b13401c9bbd3f21591524aa003336d739ecee
-    .claude/hooks/core/.apm/hooks/scripts/log-work.sh: sha256:7f391a1605c8328a51e1904e78b71c58000137d0e5f9eb3b4d93e70fba210e3e
+    .claude/hooks/core/.apm/hooks/scripts/log-work.sh: sha256:ad44300d763768f03491897725811b79ecd832cba383e8a0218f1f1586c87c7f
     .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh: sha256:830f747458b599c80323dce731c1eeae88948b1b7630e7bce7e6713a0abea07a
     .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh: sha256:0979b257bd130a2d68b9bc3d633336bcc8e0bffe206d86627399ffe87580c309
     .claude/rules/base.md: sha256:64710a271dacaa28afa2f742819b171f5a01836bf1314db3c4d3e6f6a3b17fdd
@@ -110,7 +110,7 @@ dependencies:
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:c2a7194b1f644cb5cf31df3ee3493f7e296adf58b048b98a23f9f933b9de1cfe
+  content_hash: sha256:1c4673548c6c73b604e648a8657b01295efc690c849fb78169ad74f3184bf363
   package_targets:
   - claude
   - codex
@@ -119,7 +119,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: 6b25c6841807e53df4252f1dd98a1a57ddb89dc8
+  resolved_commit: 563d95e33365f7e79df67a654d051d9fce416916
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -313,7 +313,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:7f391a1605c8328a51e1904e78b71c58000137d0e5f9eb3b4d93e70fba210e3e
+  content_hash: sha256:ad44300d763768f03491897725811b79ecd832cba383e8a0218f1f1586c87c7f
 - kind: project-relative
   target: claude
   value: .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh
