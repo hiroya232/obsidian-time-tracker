@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: a83bc5124ea0807349cd70b8848a403ea1f55c9f
+  resolved_commit: d3f6191878117ffeba88e9213d395ec0665b7eb7
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -117,7 +117,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: a83bc5124ea0807349cd70b8848a403ea1f55c9f
+  resolved_commit: d3f6191878117ffeba88e9213d395ec0665b7eb7
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
