@@ -61,6 +61,13 @@ url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.gz"
 version = "0.1.23"
 backend = "npm:@playwright/cli"
 
+[[tools."npm:obsidian-headless"]]
+version = "0.0.14"
+backend = "npm:obsidian-headless"
+
+[tools."npm:obsidian-headless".options]
+allow_builds = '["better-sqlite3"]'
+
 [[tools.pnpm]]
 version = "12.14.0"
 backend = "aqua:pnpm/pnpm"

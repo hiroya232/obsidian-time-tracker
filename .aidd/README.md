@@ -198,7 +198,7 @@ CI と mise が取得する外部コードは、タグやブランチではな�
 | 対象 | 固定方法 | 更新時に書き換える箇所 |
 | --- | --- | --- |
 | GitHub Actions | `uses:` をコミット SHA で指定し、版をコメントに残す | SHA とコメント |
-| aidd が配るツール（apm・jq・Node・Playwright CLI） | [`.aidd/mise.toml`](mise.toml) で版を指定し、利用側の `mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
+| aidd が配るツール（apm・jq・Node・Playwright CLI・Obsidian Headless） | [`.aidd/mise.toml`](mise.toml) で版を指定し、利用側の `mise.lock` でロックする | 版と `mise lock --platform macos-arm64,linux-arm64,linux-x64` |
 
 ### ブラウザ操作（Playwright CLI）
 
@@ -223,7 +223,7 @@ Chrome DevTools MCP は、性能改善のときだけ足す。
 `ci` ワークフローが `mise install --locked` で導入し、`mise.toml` が無いリポジトリでは何も導入しない。  
 
 - `mise.toml` と `mise.lock` は利用側が持つ。  
-  テンプレートが配るツール（配るフック・CI・git フックが使う apm・jq と、Playwright CLI・Node）は `.aidd/mise.toml` に置き、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（同期が保証する）。  
+  テンプレートが配るツール（配るフック・CI・git フックが使う apm・jq・Obsidian Headless と、Playwright CLI・Node）は `.aidd/mise.toml` に置き、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（同期が保証する）。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする（`mise.lock` に無いツールがあると、`--locked` で導入が失敗する）。  
 - Python と Node の版は `mise.toml` だけに書く。  
 - uv には、`mise.toml` の `[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置き、mise の Python だけを使わせる。  

@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: 82b42edf1e49faa6dc795055ac5c1b175f809eef
+  resolved_commit: 51fe3e5dafdac00854255a6df438b9d5fba912b7
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -26,6 +26,7 @@ dependencies:
   - .claude/hooks/core/.apm/hooks/scripts/log-work.sh
   - .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh
   - .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh
+  - .claude/hooks/core/.apm/hooks/scripts/vault-sync.sh
   - .claude/rules/base.md
   - .claude/rules/personal.md
   - .claude/skills/auto-handle-pr-review
@@ -80,9 +81,10 @@ dependencies:
     .claude/agents/plan-simplicity-reviewer.md: sha256:860b749f994a9707c1fc43d9a4522f3ee2a79cf6339dbc30386af19434183ced
     .claude/hooks/core/.apm/hooks/scripts/block-dangerous-commands.sh: sha256:865c318d856012f53e3c2ca610ff34ac0fdf3c9d6086270617c9cab079ea76ed
     .claude/hooks/core/.apm/hooks/scripts/lib/hook-target.sh: sha256:107023b7e375b31a6e9af0ce000b13401c9bbd3f21591524aa003336d739ecee
-    .claude/hooks/core/.apm/hooks/scripts/log-work.sh: sha256:ad44300d763768f03491897725811b79ecd832cba383e8a0218f1f1586c87c7f
+    .claude/hooks/core/.apm/hooks/scripts/log-work.sh: sha256:7768a5dba9d33f6c73b0fa0544198827a226441395986e8e79ca3af75b9af756
     .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh: sha256:830f747458b599c80323dce731c1eeae88948b1b7630e7bce7e6713a0abea07a
     .claude/hooks/core/.apm/hooks/scripts/update-aidd.sh: sha256:0979b257bd130a2d68b9bc3d633336bcc8e0bffe206d86627399ffe87580c309
+    .claude/hooks/core/.apm/hooks/scripts/vault-sync.sh: sha256:92bdc425b8f96ea43bc5cbb01e2de85d6a2f48af595bd7d4cc92a25b57c78b5a
     .claude/rules/base.md: sha256:64710a271dacaa28afa2f742819b171f5a01836bf1314db3c4d3e6f6a3b17fdd
     .claude/rules/personal.md: sha256:a0a87d739a061f21a9e81cbfd0baf84c154f557cd42b17886e84902603038e93
     .claude/skills/auto-handle-pr-review/SKILL.md: sha256:af3922dd0ae17b3e131dd6908ad9468e3e212f386c845dc71854f0f7c39d2f15
@@ -105,12 +107,12 @@ dependencies:
     .claude/skills/git-worktree/SKILL.md: sha256:014a538d372ef79b7d363c880c46e6d0d319d725d4642791ced585f2f4bf7639
     .claude/skills/manage-issues/SKILL.md: sha256:17ecb3f1aff23245caff53013bfcd3aebc742dc143c83829c9ecce4e773d5f96
     .claude/skills/manage-issues/issue-template.md: sha256:eb612ea7dd810794dc4c4ed346761b56186f0d964e666636e322f0932ef2c994
-    .claude/skills/manage-tasks/SKILL.md: sha256:5d544451237dba9d9eb6e993f7072967e8e5eab28ad6784283becacebf6a7035
+    .claude/skills/manage-tasks/SKILL.md: sha256:d7083eb858ea3824a1f9a5567d52f01fbb05397b5a2e1b6e85a03fc6a5d020fe
     .claude/skills/manage-tasks/references/body.md: sha256:c17e2332d1443cd78353b41809f371e00b5b017b2d2b872864c30ddd6fa58b12
     .claude/skills/manage-tasks/references/properties.md: sha256:95f88ea778a5d8adf5bc26c42763457bd92393662df86a545a13b8f78ac410a3
     .claude/skills/reply-message/SKILL.md: sha256:783ba35e095d3b1a4df2d13582e3ffa2d073d752e4c607e472e8eee355c44b0f
     .claude/skills/review-plan/SKILL.md: sha256:35105dcd89470ae3bc714b9cf7812081f086dd37db08c35e7444fe5c01dc6a11
-  content_hash: sha256:423e2807a03c44e0213826ee18f0d49eb354158ba19cf863ddc630f5a64bd51e
+  content_hash: sha256:9072ca215b8b042d4909b2766e2819954308114bc8a1ed27f7590acc4cecf862
   package_targets:
   - claude
   - codex
@@ -119,7 +121,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: 82b42edf1e49faa6dc795055ac5c1b175f809eef
+  resolved_commit: 51fe3e5dafdac00854255a6df438b9d5fba912b7
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -313,7 +315,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:ad44300d763768f03491897725811b79ecd832cba383e8a0218f1f1586c87c7f
+  content_hash: sha256:7768a5dba9d33f6c73b0fa0544198827a226441395986e8e79ca3af75b9af756
 - kind: project-relative
   target: claude
   value: .claude/hooks/core/.apm/hooks/scripts/scan-injection.sh
@@ -332,6 +334,15 @@ deployments:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
   content_hash: sha256:0979b257bd130a2d68b9bc3d633336bcc8e0bffe206d86627399ffe87580c309
+- kind: project-relative
+  target: claude
+  value: .claude/hooks/core/.apm/hooks/scripts/vault-sync.sh
+  runtime: null
+  scope: project
+  owners:
+  - hiroya232/aidd/plugins/core
+  active_owner: hiroya232/aidd/plugins/core
+  content_hash: sha256:92bdc425b8f96ea43bc5cbb01e2de85d6a2f48af595bd7d4cc92a25b57c78b5a
 - kind: project-relative
   target: claude
   value: .claude/rules/base.md
@@ -790,7 +801,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:5d544451237dba9d9eb6e993f7072967e8e5eab28ad6784283becacebf6a7035
+  content_hash: sha256:d7083eb858ea3824a1f9a5567d52f01fbb05397b5a2e1b6e85a03fc6a5d020fe
 - kind: project-relative
   target: claude
   value: .claude/skills/manage-tasks/references/body.md

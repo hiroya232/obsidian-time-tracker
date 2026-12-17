@@ -11,3 +11,8 @@ jq = "1.8.1"
 node = "22"
 # 0.1.x は版ごとに仕様が変わり、スキルも同じ版のものが要るので、版を固定する。
 "npm:@playwright/cli" = "0.1.23"
+# Cloud Sessions で vault-sync.sh が Obsidian Sync の保管庫を同期するのに使う。
+# open beta で CLI の仕様が版ごとに変わりうるので、版を固定する。
+# mise の npm バックエンドは依存のビルドを既定で実行せず、allow_builds が無いと
+# better-sqlite3 を読み込めず ob sync が失敗する。
+"npm:obsidian-headless" = { version = "0.0.14", allow_builds = ["better-sqlite3"] }
