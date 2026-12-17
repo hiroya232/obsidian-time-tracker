@@ -152,10 +152,6 @@ v26 は Current であり本番非推奨（[Node.js 公式](https://nodejs.org/e
 v22 も LTS 内で壊れてはいないが、本プロジェクトの開発期間中に EOL を迎える見込みのため 24 系を使う。  
 ビルド成果物は esbuild が生成する CJS であり、Node の版に依存しない。  
 
-> [!note]
-> `.devcontainer/Dockerfile:1` は `node:24-trixie-slim` を使う。  
-> **反映にはコンテナの再ビルドが必要**（`devcontainer up --workspace-folder . --remove-existing-container`、VS Code なら "Dev Containers: Rebuild Container"）。  
-
 ### 5.2 連動する項目
 
 - `@types/node` は **Node 本体のメジャーに合わせる**（Node 24 なら `^24`）。  
@@ -266,16 +262,7 @@ codd-dev は `pyproject.toml` の dev 依存で版を固定し、`uv sync --lock
 
 ---
 
-## 7. 環境上の制約
-
-| 制約 | 内容 |
-| --- | --- |
-| ネットワーク | コンテナの egress ファイアウォールで許可されているレジストリは `registry.npmjs.org`（npm）と `pypi.org` / `files.pythonhosted.org`（codd-dev 用）のみ（`.devcontainer/init-firewall.sh`）。それ以外の取得元を持つツールは追加できない |
-| 実行場所 | 依存インストール・ビルド・自動テストはコンテナ内。Obsidian での動作確認はホスト |
-
----
-
-## 8. 参照
+## 7. 参照
 
 - [Obsidian 公式サンプルプラグイン `package.json`](https://raw.githubusercontent.com/obsidianmd/obsidian-sample-plugin/master/package.json) — ビルド構成・依存バージョンの基準
 - [npm registry](https://registry.npmjs.org/) — 5.3 / 5.4 のバージョンの確認元（`https://registry.npmjs.org/<pkg>/latest`、dist-tag は `https://registry.npmjs.org/-/package/<pkg>/dist-tags`）
