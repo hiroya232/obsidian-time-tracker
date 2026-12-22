@@ -1,3 +1,3 @@
 # 最後に反映した aidd リポジトリのコミットの SHA を、次の行に1行で書く（sync.sh が読む）。
 # SHA が無ければ初回同期として扱う。「#」で始まる行はコメント。
-51fe3e5dafdac00854255a6df438b9d5fba912b7
+5da17b6b2e0c16ebf03aaee579dac16bb978fe24

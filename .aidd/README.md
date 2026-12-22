@@ -17,7 +17,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 | `mise.lock`・`.mise/locks/` | `.aidd/mise.toml` のツールだけをロックしたもの |
 | `apm.yml`・`AGENTS.md`・`README.md` | [`.aidd/scaffold/`](scaffold) のひな形から作ったもの（`apm.yml`・`README.md` の名前は、origin の URL の末尾、origin が無ければディレクトリ名） |
 | `apm.lock.yaml` | 無し（続く `apm install` が作る） |
-| `plugins/core`・`plugins/dev` などプラグインの開発だけに使うファイル | 無し |
+| `plugins/core`・`plugins/dev`・`plugins/obsidian` などプラグインの開発だけに使うファイル | 無し |
 
 - `apm.yml` の依存は `core` プラグインだけ。開発するリポジトリでは、コメントにある `dev` プラグインの行を有効にしてから `apm install` する。  
 - `.aidd/` は削除しない（削除すると、次の同期で modify/delete コンフリクトになる）。  
@@ -231,6 +231,47 @@ Chrome DevTools MCP は、性能改善のときだけ足す。
   置いたあとは、`.venv` を削除してから `uv sync` で作り直す。  
 - `pypi:` のツールの依存ロックは `.mise/` に生成されるので、`mise.lock` と一緒にコミットする（uv は 0.12.10 以上）。  
 
+### アーキテクチャの検査（dependency-cruiser）
+
+層と依存の向きの規約（`dev` プラグインの `architecture.instructions.md`、[`plugins/dev`](../plugins/dev)）を、dependency-cruiser で検査する。  
+利用側は共通ルール（[`.aidd/dependency-cruiser/architecture.cjs`](dependency-cruiser/architecture.cjs)）を `extends` で継承する。  
+
+1. devDependency に `dependency-cruiser` と `typescript` を入れる（`typescript` も要る理由は [ADR 0018](../docs/decisions/0018-define-app-layers-and-lint-with-dependency-cruiser.md)）。  
+2. プロジェクト直下に `.dependency-cruiser.cjs` を置く。  
+
+   ```js
+   const {
+     DOMAIN,
+     unlayeredFilesRule,
+     packagePaths,
+   } = require("./.aidd/dependency-cruiser/helpers.cjs");
+
+   module.exports = {
+     extends: "./.aidd/dependency-cruiser/architecture.cjs",
+     required: [unlayeredFilesRule({ entries: ["(^|/)src/main[.]ts$"] })],
+     forbidden: [
+       {
+         name: "domain-no-banned-packages",
+         severity: "error",
+         from: { path: [DOMAIN] },
+         to: { path: packagePaths(["ms"]) },
+       },
+     ],
+   };
+   ```
+
+   - `unlayeredFilesRule({ entries })` は、層にもエントリにも属さないファイルを違反にする。  
+     `entries` にエントリの置き場所を渡す。  
+     `.d.ts` も検査対象なので、グローバルな型宣言ファイル（`global.d.ts` など）を使う場合は `entries` に含める。  
+   - `packagePaths(names)` は、指定した npm パッケージの import を禁止するときの `to.path` を作る（`node_modules/<名前>/`・`node_modules/@types/<名前>/`・未解決時の import 文字列の3通りを含む）。  
+   - `options` は浅いマージなので、`tsConfig`・`builtInModules` など共通ルールに無い新しいキーを足すだけなら、そのまま `options: { tsConfig: { fileName: "./tsconfig.json" } }` のように書いてよい。  
+     `enhancedResolveOptions` など既存のキーの中身を一部変えるときだけ、キー丸ごと置き換わらないよう `require("./.aidd/dependency-cruiser/helpers.cjs").options` からそのキーを展開する（例: `enhancedResolveOptions: { ...options.enhancedResolveOptions, extensions: [".ts"] }`）。  
+3. `mise.toml` の `lint` タスクに依存の導入を挟んで `pnpm exec depcruise --output-type err-long <ソースのディレクトリ>` を組み込む（[利用側の定義（TypeScript）](../.github/ci.md#利用側の定義)の `install` タスクの例を参照）。  
+   既定の出力形式（`err`）は違反先のファイルだけを示す。  
+   `err-long` はルールの `comment` も表示し、直し方が伝わる。  
+4. `depcruise` はプロジェクト直下（`node_modules` のある場所）で実行する。  
+   共通ルールは実行時のディレクトリを起点に `typescript` を探すため、別の場所で実行すると見つからずエラーになる。  
+
 ### GitHub Actions ワークフロー
 
 `ci` は、push（main）・pull_request で起動し、利用側の `mise.toml` に定義した `lint`・`test`・`build` タスクを実行する。  
@@ -247,14 +288,12 @@ Chrome DevTools MCP は、性能改善のときだけ足す。
 
 ## 🔒 セキュリティ
 
-### 危険コマンドの防御
+### 危険コマンド・機密パス・プロンプトインジェクション
 
-危険コマンド deny・機密パスアクセス検知・プロンプトインジェクション検知は、このテンプレートには同梱せず、次の2つで構成する。  
+危険コマンドの遮断と機密パスへのアクセス拒否は、エージェント自身の判断と、dotfiles の `claude/settings.json`（ユーザレベルの `~/.claude/` に展開される。追加するときはそこを編集する）の deny ルールに任せる。  
+deny ルールは dotfiles ごと Cloud Sessions には展開されず、使い捨ての VM と、VM の外に置かれる GitHub の認証情報が代わりを担う。  
+プロンプトインジェクションは、ツールの結果をデータとして扱うエージェント自身の仕組みに任せ、aidd では検知しない。  
 ネットワークの隔離は、エージェントを動かす環境（クラウド環境の VM など）が担う。  
-
-- deny ルール: dotfiles の `claude/settings.json`（ユーザレベルの `~/.claude/` に展開される。追加するときはそこを編集する）  
-- hooks: aidd リポジトリの `core` プラグイン（`plugins/core`）。  
-  APM 展開物が無い環境では働かない。  
 
 ### ⚠️ 信頼できないリポジトリで起動しない
 

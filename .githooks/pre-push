@@ -14,13 +14,13 @@
 # codd/codd.yaml が無いリポジトリでは何もしない。
 # 有効化: git config core.hooksPath .githooks
 
-# aidd リポジトリでだけ、先に決定的テスト一式を通す。
+# aidd リポジトリでだけ、先に lint と決定的テスト一式を通す。
 # git がフックに渡す GIT_DIR などは、テストが作る一時リポジトリの git 操作をこのリポジトリに向けてしまうので外す。
 # 標準入力の ref の一覧は、後の CoDD の処理が読むので渡さない。
 if [ -d plugins/core/.apm ]; then
   (
     unset $(git rev-parse --local-env-vars)
-    mise run test </dev/null
+    mise run lint </dev/null && mise run test </dev/null
   ) || exit $?
 fi
 

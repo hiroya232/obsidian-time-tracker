@@ -33,7 +33,7 @@ printf -- '- %s\n' "$url" | .github/scripts/preview-urls.sh <PR 番号>
 ## 書き換えの規則
 
 書き換えるのは `<!-- preview-urls:start` から `<!-- preview-urls:end -->` までの範囲だけで、手で書いた内容は範囲の外に置けば残る。  
-create-pr スキルも、PR 本文を書き直すとき、この範囲を変えない。  
+manage-pr スキルも、PR 本文を書き直すとき、この範囲を変えない。  
 
 | 場面 | 書くとき | `--clear` のとき |
 | --- | --- | --- |
