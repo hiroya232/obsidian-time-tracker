@@ -172,7 +172,7 @@ dependencies:
 - repo_url: microsoft/apm
   name: apm-guide
   host: github.com
-  resolved_commit: 5921a30db4f370caa0da43151c1bd31a039f4cf0
+  resolved_commit: cb4c64bc987e82ac02984791b665d46de76b7b29
   version: 1.0.0
   virtual_path: packages/apm-guide
   is_virtual: true
@@ -195,14 +195,14 @@ dependencies:
     .claude/skills/apm-usage/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
     .claude/skills/apm-usage/SKILL.md: sha256:87f7b5f4d542a724aaffa44d3843d18d41cb6542f10fb0901cdd4236cd36f025
     .claude/skills/apm-usage/authentication.md: sha256:5c5af8e62e2906a61989767ab23c0e3f8a5b01037c702ca2a1c5c0c0e7146d78
-    .claude/skills/apm-usage/commands.md: sha256:1b5658e0ab66b2d920284f2419e7cfb45fd8495c240326249406b3f32e6f4b50
+    .claude/skills/apm-usage/commands.md: sha256:878c4998c1a1eab617e46dc1a5084a042730f3739b54248b4352c838387bd589
     .claude/skills/apm-usage/dependencies.md: sha256:87cd46145c25b5fa19bf105618d854e195211df3faea46d4d2ae2630c23e331a
     .claude/skills/apm-usage/governance.md: sha256:7aa806e75f73c49dbef4801c4b665e1affc4c435a823baa53ed203c90bc2c2ba
     .claude/skills/apm-usage/installation.md: sha256:a8d33ceeb41626d809ed07e0cdd16ba74f0510b5842bab64b7f6dc3e3fdb1057
-    .claude/skills/apm-usage/package-authoring.md: sha256:8aa68817174156f75747ae5eb4467335867e884be530f4c865ea1e04fd9de500
+    .claude/skills/apm-usage/package-authoring.md: sha256:56c23715eecfdf72ba841b453df355c1feda5a4f0e43333dbf5c646b4c9ef10e
     .claude/skills/apm-usage/troubleshooting.md: sha256:8ccdb12268da67f484706f825f7b5ae8fdb9bc9960defdf4212093d480b36313
     .claude/skills/apm-usage/workflow.md: sha256:817626c64bbba2a5b1cfc8677c3433651d356cd4d7ed25fa0e21010b3dac0dfb
-  content_hash: sha256:4f9a764151516a4d9b8d53f721644d301c4ccccc148298f8c9a9b370affc6e43
+  content_hash: sha256:47f1f87d1353c66ca382c749d5247c1552e1a5c763bfa67b2db62554960c3aee
   declared_license: Apache-2.0
   carried_licenses:
   - path: .apm/skills/apm-usage/LICENSE
@@ -463,7 +463,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:1b5658e0ab66b2d920284f2419e7cfb45fd8495c240326249406b3f32e6f4b50
+  content_hash: sha256:878c4998c1a1eab617e46dc1a5084a042730f3739b54248b4352c838387bd589
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/dependencies.md
@@ -499,7 +499,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide
   active_owner: microsoft/apm/packages/apm-guide
-  content_hash: sha256:8aa68817174156f75747ae5eb4467335867e884be530f4c865ea1e04fd9de500
+  content_hash: sha256:56c23715eecfdf72ba841b453df355c1feda5a4f0e43333dbf5c646b4c9ef10e
 - kind: project-relative
   target: claude
   value: .claude/skills/apm-usage/troubleshooting.md
