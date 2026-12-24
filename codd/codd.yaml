@@ -26,8 +26,6 @@ scan:
   test_dirs: []
   doc_dirs:
     - 'docs/'
-    # スキルの説明はプラグインの振る舞いに従うため、src の変更で更新が要る文書として扱う。
-    - 'plugins/time-tracker/.apm/skills/'
   config_files: []
   # fnmatch の "**/" は直前に "/" があることを要求するため、直下ディレクトリ
   # には素の "<dir>/**" も併記する（"**/<dir>/**" だけでは直下にマッチしない）。
