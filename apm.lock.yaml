@@ -6,7 +6,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: core
   host: github.com
-  resolved_commit: 772cab64e508712e54a2201085f3a86f5db280ae
+  resolved_commit: 45f25513430b6b50dc585186770ac2e34f8dde81
   version: 1.0.0
   virtual_path: plugins/core
   is_virtual: true
@@ -99,7 +99,7 @@ dependencies:
     .claude/skills/collect-doc-links/SKILL.md: sha256:b5276bb77276677f6f02cc274088b836c281d5fcac4ca010f5398f3a64589b85
     .claude/skills/collect-doc-links/scripts/collect-doc-links.py: sha256:9332e5e47c6f51a006e065c031014cdf0032a5cf4a44fce6dbfe63736ee79aa9
     .claude/skills/commit/SKILL.md: sha256:b192c29cefb3c909cf74b3ded233f14df86e0e1eba270a97107bc93516e6dbe0
-    .claude/skills/deep-research/SKILL.md: sha256:a2cd94b2d9626d4a10c273264200015fc727d8d6e0d8b389cfa3f11876012157
+    .claude/skills/deep-research/SKILL.md: sha256:551095c46dce0ea488129f52e4df8d799128b301ceb206dca37cafc3a581920d
     .claude/skills/deep-research/assets/approval-question.md: sha256:1b66ca02236bac0addab711bd8753be668441df31bc0431204cf59774cb8a688
     .claude/skills/deep-research/assets/hearing-questions.md: sha256:c142dc540016101060883d2e44fc474f3a393a9d30291b0ce679684860718eaa
     .claude/skills/deep-research/assets/plan-template.md: sha256:82fa93ff2de7a34ae16e89662d76c9f58cbf747dea910623607f99613f7cfb8e
@@ -132,7 +132,7 @@ dependencies:
     .claude/skills/review-plan/SKILL.md: sha256:3192614f0834578aff42beb4d91c52456c39dfbe77eaf7acaed00512f8b17eda
     .claude/skills/time-tracker/SKILL.md: sha256:ba3dfcf3abcf4c5cee2f388ea71767f91ec26c5d725ab14b7c24f902256141c1
     .claude/skills/time-tracker/scripts/time-tracker.cjs: sha256:e0c4b26cb46c9e94150bf839d4951b845a0b9b52f80de794036a4fa240224ae0
-  content_hash: sha256:bc9a5dd77b0ce2d8de177d0b14ce1524809b81e8d6a84fb23ac17e4c8f2020e5
+  content_hash: sha256:1322bc5925d74a3dab7c3830a1873dc51be04456093f4a6ad9cd0821de4bfc13
   package_targets:
   - claude
   - codex
@@ -141,7 +141,7 @@ dependencies:
 - repo_url: hiroya232/aidd
   name: dev
   host: github.com
-  resolved_commit: 772cab64e508712e54a2201085f3a86f5db280ae
+  resolved_commit: 45f25513430b6b50dc585186770ac2e34f8dde81
   version: 1.0.0
   virtual_path: plugins/dev
   is_virtual: true
@@ -580,7 +580,7 @@ deployments:
   owners:
   - hiroya232/aidd/plugins/core
   active_owner: hiroya232/aidd/plugins/core
-  content_hash: sha256:a2cd94b2d9626d4a10c273264200015fc727d8d6e0d8b389cfa3f11876012157
+  content_hash: sha256:551095c46dce0ea488129f52e4df8d799128b301ceb206dca37cafc3a581920d
 - kind: project-relative
   target: claude
   value: .claude/skills/deep-research/assets/approval-question.md
