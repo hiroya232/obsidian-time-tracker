@@ -18,7 +18,8 @@ codd:
 
 ## 実行方法
 
-vault は、`OBSIDIAN_VAULT_PATH` があればそれ、無ければ `$HOME/obsidian/` の直下、作業ディレクトリの並び、作業ディレクトリの直下の順に、`_Tasks/` を持つフォルダを探す。  
+vault は、`OBSIDIAN_VAULT_PATH` があればそれ、無ければ `$HOME/obsidian/` の直下、作業ディレクトリの並び、作業ディレクトリの直下の順に、`.obsidian/` を持つフォルダを探す。  
+同じ場所に複数あれば、`.obsidian/plugins/time-tracker/` を持つものを選ぶ。  
 見つからなければ、計測できないことを伝えて終わる。  
 
 vault のルートをカレントディレクトリにして、このスキルのディレクトリにある CLI を Node.js で実行する。
