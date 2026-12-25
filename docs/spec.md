@@ -5,7 +5,8 @@ codd:
   modules: ["src"]
   depends_on:
     - id: "req:obsidian-time-tracker"
-  depended_by: []
+  depended_by:
+    - id: "doc:time-tracker-skill"
 ---
 
 # 仕様
@@ -287,7 +288,7 @@ Redo 履歴は次のルールで管理する。
 
 ### 2.6.1 Obsidian の外からの操作（CLI）
 
-aidd の `core` プラグインのスキル `time-tracker` が同梱する CLI（`src/cli/`）は、「計測を開始」「計測を停止」「タスクを完了」と同じ処理を、アクティブノートの代わりに引数で指定したノートへ行う。  
+スキル `time-tracker`（`plugins/time-tracker/`）が同梱する CLI は、「計測を開始」「計測を停止」「タスクを完了」と同じ処理を、アクティブノートの代わりに引数で指定したノートへ行う。  
 ログと frontmatter への書き込みは上表と同じ。  
 CLI は vault のルートで実行し、設定は `.obsidian/plugins/time-tracker/data.json` を読む。  
 対象のノートは vault からのパスか、vault 内で一意なノート名で指定する。  

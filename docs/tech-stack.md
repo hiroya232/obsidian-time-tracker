@@ -246,14 +246,11 @@ disable → enable が繰り返されるため、`onunload()` での片付けが
 `manifest.json` の `dist/` への反映はビルド開始時の1回のみ（`esbuild.config.mjs` 冒頭で `fs.copyFileSync` を実行）。  
 `pnpm run dev`（watch）起動中に編集した場合は再起動が必要になるが、4 のとおり運用上 `version` はバンプしないため編集頻度は事実上ゼロであり、既知の制約として許容する。  
 
-### 6.5 スキルの CLI は aidd に写して配る
+### 6.5 スキルの CLI はビルド結果をコミットする
 
-`pnpm run build` は、`src/cli/main.ts` から `src/cli/dist/time-tracker.cjs` も生成する（Git 管理外）。  
-`dist/` に出力しないのは、`dist/` の内容がプラグインとして検証 vault へ反映されるため（6.2）。  
-
-CLI を使うスキル `time-tracker` は aidd の `core` プラグインが配り、CLI のコードの正本はこのリポジトリの `src/cli/` に置く。  
-CLI の動作を変えたら、ビルドした `src/cli/dist/time-tracker.cjs` を aidd の `plugins/core/.apm/skills/time-tracker/scripts/time-tracker.cjs` に写す PR を aidd に作る。  
-APM はリポジトリをビルドせずに配り、写し忘れは CI で検出できない。  
+`pnpm run build` は、`src/cli/main.ts` から `plugins/time-tracker/.apm/skills/time-tracker/scripts/time-tracker.cjs` も生成する。  
+APM はリポジトリをビルドせずにスキルのディレクトリを配るため、生成物をコミットする。  
+CI の `build` タスクは、ビルド後にこのファイルがコミット済みの内容と一致しなければ失敗させ、ソースだけ変えて生成物を更新し忘れるのを防ぐ。  
 
 ### 6.6 文書は push のたびに CoDD が実装へ合わせる
 
