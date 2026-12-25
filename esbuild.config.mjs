@@ -104,8 +104,8 @@ const context = await esbuild.context({
   plugins: [deployPlugin],
 });
 
-// スキルが vault で実行する CLI。dist/ は検証用vaultへ反映されるため、出力先を分ける。
-const cliOutfile = 'src/cli/dist/time-tracker.cjs';
+// スキルが vault で実行する CLI。APM はリポジトリをビルドせずに配るため、ビルド結果をコミットする。
+const cliOutfile = 'plugins/time-tracker/.apm/skills/time-tracker/scripts/time-tracker.cjs';
 
 if (prod) {
   await context.rebuild();
