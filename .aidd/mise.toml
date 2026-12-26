@@ -6,7 +6,7 @@
 # core プラグインのフック（log-work.sh・update-aidd.sh など）が使う。
 jq = "1.8.1"
 # apm.yml の依存の展開（apm install）と、.githooks/post-checkout・update-aidd.sh が使う。
-"github:microsoft/apm" = "0.42.0"
+"github:microsoft/apm" = "1.0.1"
 # Playwright CLI の実行に使う。
 node = "22"
 # 0.1.x は版ごとに仕様が変わり、スキルも同じ版のものが要るので、版を固定する。

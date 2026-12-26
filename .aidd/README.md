@@ -17,7 +17,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 | `mise.lock`・`.mise/locks/` | `.aidd/mise.toml` のツールだけをロックしたもの |
 | `apm.yml`・`AGENTS.md`・`README.md` | [`.aidd/scaffold/`](scaffold) のひな形から作ったもの（`apm.yml`・`README.md` の名前は、origin の URL の末尾、origin が無ければディレクトリ名） |
 | `apm.lock.yaml` | 無し（続く `apm install` が作る） |
-| `plugins/core`・`plugins/dev`・`plugins/obsidian` などプラグインの開発だけに使うファイル | 無し |
+| `plugins/core`・`plugins/dev`・`plugins/obsidian`・`plugins/writing` などプラグインの開発だけに使うファイル | 無し |
 
 - `apm.yml` の依存は `core` プラグインだけ。開発するリポジトリでは、コメントにある `dev` プラグインの行を有効にしてから `apm install` する。  
 - `.aidd/` は削除しない（削除すると、次の同期で modify/delete コンフリクトになる）。  
