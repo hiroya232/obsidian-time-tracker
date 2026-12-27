@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { NodeNoteResolverFactory, NodeTaskNoteStore, noteRefOf } from './node-ports';
+import { NodeLogStore, NodeNoteResolverFactory, NodeTaskNoteStore, noteRefOf } from './node-ports';
 
 let vaultRoot: string;
 
@@ -19,6 +19,17 @@ function writeNote(vaultPath: string, content: string): void {
   fs.mkdirSync(path.dirname(path.join(vaultRoot, vaultPath)), { recursive: true });
   fs.writeFileSync(path.join(vaultRoot, vaultPath), content);
 }
+
+describe('NodeLogStore.read', () => {
+  // 同期の途中で空のログを作ると、それが同期されて他の端末の記録を上書きする。
+  it('ログが無ければ作らず、パスと対処を示すエラーにする', async () => {
+    const store = new NodeLogStore(vaultRoot, 'time-log.md');
+
+    await expect(store.read()).rejects.toThrow(/time-log\.md.*同期.*プラグインを有効/);
+
+    expect(fs.existsSync(path.join(vaultRoot, 'time-log.md'))).toBe(false);
+  });
+});
 
 describe('NodeTaskNoteStore.mutate', () => {
   // Obsidian の外で書き換えたノートが、Obsidian の書いた行と書式で食い違うと、同期のたびに差分が出る。

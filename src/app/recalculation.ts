@@ -118,7 +118,8 @@ export class Recalculation {
     // data.json は端末間の同期タイミングが不安定なため（requirements.md 5）、キャッシュに頼らずボルト全体を確認する。
     // この走査は targetFolder と独立して vault 全体を対象にする（対象フォルダ外に紛れたノートの実績も巻き戻すため）。
     // 未解決リンクがあるとログに存在するノートを「ログにない」と誤認し得るため、その回は全体リセットを行わない。
-    if (unresolvedCount === 0) {
+    // エントリ行が1件も無いログは、同期の途中などで記録が失われたものと区別できないため、同じく行わない。
+    if (unresolvedCount === 0 && entries.length > 0) {
       for (const file of taskNotes.listMarkdown()) {
         if (currentNotePaths.has(file.path)) continue;
         const result = await this.reconcileActualHours(file, null, null);

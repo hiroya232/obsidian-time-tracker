@@ -8,13 +8,7 @@ import {
   createVaultFileFallback,
   type LinkResolver,
 } from '../core/link-resolver';
-import {
-  type LogRow,
-  type NormalizedLog,
-  parseLogRows,
-  serializeLogRows,
-  serializeTimeLog,
-} from '../core/log';
+import { type LogRow, type NormalizedLog, parseLogRows, serializeLogRows } from '../core/log';
 
 const FRONTMATTER_PATTERN = /^---\r?\n(?:([\s\S]*?)\r?\n)?---(?:\r?\n|$)/;
 
@@ -42,7 +36,11 @@ export class NodeLogStore implements LogStore {
 
   async read(): Promise<{ ref: NoteRef; content: string; rows: LogRow[] }> {
     const absolute = path.join(this.vaultRoot, this.logFilePath);
-    if (!fs.existsSync(absolute)) fs.writeFileSync(absolute, serializeTimeLog([]));
+    if (!fs.existsSync(absolute)) {
+      throw new Error(
+        `ログが見つかりません: ${this.logFilePath}（vault を同期中なら完了を待って再実行してください。初めて使う場合は、Obsidian でプラグインを有効にするとログが作られます）`,
+      );
+    }
     const content = fs.readFileSync(absolute, 'utf8');
     return { ref: noteRefOf(this.logFilePath), content, rows: parseLogRows(content) };
   }
