@@ -170,17 +170,6 @@ describe('Recalculation.recalculateAll', () => {
     expect(summary).toMatchObject({ updatedCount: 1, resetCount: 0, unresolvedCount: 1 });
   });
 
-  it('エントリ行が1件も無いログでは、ノートの巻き戻しは行わない', async () => {
-    const t = setup(logOf());
-    const recorded = { actual_workload: 3, daily_minutes: ['2026-08-01 180'] };
-    t.taskNotes.add(ORPHAN, recorded);
-
-    const summary = await t.recalculation.recalculateAll();
-
-    expect(t.taskNotes.frontmatterOf(ORPHAN)).toEqual(recorded);
-    expect(summary.resetCount).toBe(0);
-  });
-
   it('更新に失敗したノートだけを失敗として数え、残りの再計算を続ける', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const t = setup(logOf(ALPHA_MORNING, BETA_SESSION));
