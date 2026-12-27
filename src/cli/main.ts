@@ -60,9 +60,6 @@ async function main(argv: string[]): Promise<number> {
     onEntriesChanged: () => {},
   });
 
-  // ログが無ければ read が作る。ノートの一覧は1回だけ走査して使い回すため、作られるログも一覧に含めてリンク表記を決める。
-  await logStore.read();
-
   const resolveNote = (link: string | undefined) => {
     if (!link) return null;
     const note = createVaultFileFallback(taskNotes.listMarkdown())(link);
