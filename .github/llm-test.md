@@ -48,14 +48,9 @@ Sticky Comment は `<!-- llm-test-report -->` で始まる1件だけを更新す
 
 ## 利用側の設定
 
-1. テストが読む環境変数の名前に `LLM_TEST_` を付けて、Actions のシークレットに登録する（例: `TYPESAFE_API_KEY` なら `LLM_TEST_TYPESAFE_API_KEY`）。  
-   ワークフローは、接頭辞を外した名前で `test:llm` に渡す。  
-   キーはいくつでも登録できる。  
-   本番のキーとは別に、テスト用のキーを発行して使う。  
+1. テストが読む環境変数の名前に `LLM_TEST_` を付けて、Actions のシークレットに登録する（例: `EXAMPLE_API_KEY` なら `LLM_TEST_EXAMPLE_API_KEY`）。ワークフローは、接頭辞を外した名前で `test:llm` に渡す。キーはいくつでも登録できる。本番のキーとは別に、テスト用のキーを発行して使う。  
 2. `mise.toml` に `test:llm` タスクを書く。  
-3. タスクは、環境変数 `LLM_TEST_RESULT` のパスに次の JSON を書く。  
-   失敗をアサーションの失敗（判定のぶれ）と、それ以外に分ける。  
-   `expected`・`actual` は省略でき、文字列以外の値は文字列にして表示する。  
+3. タスクは、環境変数 `LLM_TEST_RESULT` のパスに次の JSON を書く。失敗をアサーションの失敗（判定のぶれ）と、それ以外に分ける。`expected`・`actual` は省略でき、文字列以外の値は文字列にして表示する。  
 
 ```json
 {

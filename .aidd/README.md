@@ -32,8 +32,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 更新があれば、AI が最初の返事で、取り込むことを伝えてから `update-aidd.sh apply <リポジトリ>` を実行し、結果を伝える。  
 
 - 取り込みは origin の `main` から作る一時 worktree で行い、1コミットにして `main` へ push する（force はしない）。  
-- そのあと、今の作業ブランチを最新の `main` の上にリベースする。  
-  push 済みの作業ブランチは、履歴が origin と食い違うので `git push --force-with-lease` が要る。  
+- そのあと、今の作業ブランチを最新の `main` の上にリベースする。push 済みの作業ブランチは、履歴が origin と食い違うので `git push --force-with-lease` が要る。  
 - 競合したときはリベースを取り消して表示する。未コミットの変更は退避して戻す。  
 - 確認する対象は、ローカルではカレントのリポジトリ、クラウド（`CLAUDE_CODE_REMOTE=true`）では `/home/user` 直下の全リポジトリ。  
 
@@ -58,9 +57,7 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
     git fetch template
     ```
 
-2. 作業ツリーをクリーンにして、`sync.sh` を実行する。  
-   基点は `.aidd/.version` から決まる（[基点の決まり方](#基点の決まり方)）。引数でも指定できる（`bash "$sync" <基点の SHA | empty>`）。  
-   コミットは作らず、HEAD も変えない。  
+2. 作業ツリーをクリーンにして、`sync.sh` を実行する。基点は `.aidd/.version` から決まる（[基点の決まり方](#基点の決まり方)）。引数でも指定できる（`bash "$sync" <基点の SHA | empty>`）。コミットは作らず、HEAD も変えない。  
 
     ```bash
     sync=$(mktemp "$(git rev-parse --absolute-git-dir)/sync.XXXXXX") &&
@@ -94,33 +91,24 @@ AI エージェントによる開発で共通に使う設定（CI・git フッ�
 これらは初回同期でだけ作り直し、2回目以降は変えない（`mise.lock`・`.mise/locks/` は、`.aidd/mise.toml` のツールのエントリだけをロックし直す）。  
 `.gitignore` は、aidd が管理するブロック（`# >>>>>>>>>> aidd:start >>>>>>>>>>`〜`# <<<<<<<<<< aidd:end <<<<<<<<<<`）だけを置き換えて先頭に置く。  
 利用側の追加や `!` による例外は、ブロックの下に書く。  
-`.claude/settings.json`・`.codex/hooks.json`・追跡中の `apm-hooks.json` は、コミット済みの状態に戻す。手で編集したときは、同期の前にコミットする。  
+`.claude/settings.json`・`.codex/hooks.json`・追跡中の `apm-hooks.json` は、コミット済みの状態に戻す。  
+手で編集したときは、同期の前にコミットする。  
 全体と理由は [`sync.sh`](sync.sh) の冒頭のコメントを参照。  
 
 #### 競合の解消
 
 - 基本は、利用側の変更の意図を残したうえで、テンプレートの変更を足す。  
 - テンプレートが削除・移動したファイル（`DU`・`UD`）は、利用側の固有の内容が無ければ、削除に従う。  
-- 判断できなければ、利用側を暫定採用して報告する。  
-  暫定採用したテンプレートの変更は、次回以降の差分に出ないので、報告に残す。  
+- 判断できなければ、利用側を暫定採用して報告する。暫定採用したテンプレートの変更は、次回以降の差分に出ないので、報告に残す。  
 
 ## 📦 同梱機能
 
 ### APM の展開物
 
-- 共通の規約やスキルは `apm install -g` でグローバルに入れる。  
-  プロジェクトの `apm.yml` の依存は、`apm install` がプロジェクトに展開する。  
-  クラウド開発環境では、aidd リポジトリの `scripts/cloud-setup.sh` が登録する SessionStart フックが、すべてをセッション開始のたびにグローバルに入れる（private のリポジトリの取得にセッションの認証が要るため）。  
-- 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` だけ。  
-  展開物は、これらから作り直す。  
-  展開物には、`.claude/skills/` などのほか、フックの登録先 `.claude/settings.json`・`.codex/hooks.json` と記録の `apm-hooks.json` も含まれる（パスは `.gitignore` を参照）。  
-  プロジェクト共有の設定は、追跡しない `.claude/settings.json` には置けない（個人用の `.claude/settings.local.json` も追跡しない）。  
-- `AGENTS.md` には、マーカー外にそのプロジェクト固有の指示だけを書く。  
-  マーカーの間（`<!-- apm:start -->`〜`<!-- apm:end -->`）は `apm compile` の管理領域で、`targets` が claude だけの間は空のままでよい。  
-  `CLAUDE.md` は使わない。  
-- 展開物は、clone・`git worktree add`・checkout の後に [`.githooks/post-checkout`](../.githooks/post-checkout) が作り直す。  
-  フックは `git config core.hooksPath .githooks` で有効になる（clone 直後は、これと `apm install` を手で実行する）。  
-  展開済みなら何もしないので、`apm.lock.yaml` を更新したときは `apm install` か `apm update` を実行する。  
+- 共通の規約やスキルは `apm install -g` でグローバルに入れる。プロジェクトの `apm.yml` の依存は、`apm install` がプロジェクトに展開する。クラウド開発環境では、aidd リポジトリの `scripts/cloud-setup.sh` が登録する SessionStart フックが、すべてをセッション開始のたびにグローバルに入れる（private のリポジトリの取得にセッションの認証が要るため）。  
+- 追跡するのは `apm.yml`・`apm.lock.yaml`・`AGENTS.md` だけ。展開物は、これらから作り直す。展開物には、`.claude/skills/` などのほか、フックの登録先 `.claude/settings.json`・`.codex/hooks.json` と記録の `apm-hooks.json` も含まれる（パスは `.gitignore` を参照）。プロジェクト共有の設定は、追跡しない `.claude/settings.json` には置けない（個人用の `.claude/settings.local.json` も追跡しない）。  
+- `AGENTS.md` には、マーカー外にそのプロジェクト固有の指示だけを書く。マーカーの間（`<!-- apm:start -->`〜`<!-- apm:end -->`）は `apm compile` の管理領域で、`targets` が claude だけの間は空のままでよい。`CLAUDE.md` は使わない（aidd の更新の取り込みが、`apm compile` の作った `@AGENTS.md` だけのものを消し、ほかが残っていれば知らせる）。  
+- 展開物は、clone・`git worktree add`・checkout の後に [`.githooks/post-checkout`](../.githooks/post-checkout) が作り直す。フックは `git config core.hooksPath .githooks` で有効になる（clone 直後は、これと `apm install` を手で実行する）。展開済みなら何もしないので、`apm.lock.yaml` を更新したときは `apm install` か `apm update` を実行する。  
 
 > [!WARNING]  
 > フックの登録（`.claude/settings.json` など）を追跡すると、グローバルのフックとコミット済みの登録が両方読み込まれ、フックが2回ずつ動く。  
@@ -205,14 +193,10 @@ CI と mise が取得する外部コードは、タグやブランチではな�
 ブラウザ操作の標準は Playwright CLI（`playwright-cli`）で、自分のアプリの動作確認・バグ再現・E2E テストの下書きに使う。  
 使い分けの規約は、`dev` プラグインの `browser.instructions.md`（[`plugins/dev`](../plugins/dev)）にある。  
 
-- [`.aidd/mise.toml`](mise.toml) が Playwright CLI と Node の版を完全一致で持ち、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（利用側の `mise.toml` に同じツールがあれば、そちらが優先される）。  
-  CLI は版ごとに仕様が変わり、スキルも同じ版が要るので固定する。  
-  ロックは利用側の `mise.lock` にあり、同期（`.aidd/sync.sh`）が `.aidd/mise.toml` にあるツールだけを対象に `mise lock --platform macos-arm64,linux-arm64,linux-x64` で作り直す。  
-- クラウド開発環境では、セットアップスクリプトが `mise install` と `playwright-cli install --skills -g` を実行し、`.aidd/mise.toml` へのリンクを `~/.config/mise/conf.d/` に置く（リポジトリの外でも同じ版を使うため）。  
-  手元では、同じコマンドを自分で実行する。  
+- [`.aidd/mise.toml`](mise.toml) が Playwright CLI と Node の版を完全一致で持ち、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（利用側の `mise.toml` に同じツールがあれば、そちらが優先される）。CLI は版ごとに仕様が変わり、スキルも同じ版が要るので固定する。ロックは利用側の `mise.lock` にあり、同期（`.aidd/sync.sh`）が `.aidd/mise.toml` にあるツールだけを対象に `mise lock --platform macos-arm64,linux-arm64,linux-x64` で作り直す。  
+- クラウド開発環境では、セットアップスクリプトが `mise install` と `playwright-cli install --skills -g` を実行し、`.aidd/mise.toml` へのリンクを `~/.config/mise/conf.d/` に置く（リポジトリの外でも同じ版を使うため）。手元では、同じコマンドを自分で実行する。  
 - Linux の同梱 Chromium は、サンドボックスが既定で無効（0.1.20 以降）。  
-- 状態ファイル（`state-save`）は平文でトークンを含むので、`.playwright-cli/` を追跡から外している。  
-  `--profile` でリポジトリ内の別の場所に保存するときは、その場所も追跡から外す。  
+- 状態ファイル（`state-save`）は平文でトークンを含むので、`.playwright-cli/` を追跡から外している。`--profile` でリポジトリ内の別の場所に保存するときは、その場所も追跡から外す。  
 
 外部サービスを本物のアカウントで操作するリポジトリには、agent-browser をそのリポジトリのローカルプラグイン（`.apm-plugins/<name>/`）として足す。  
 Chrome DevTools MCP は、性能改善のときだけ足す。  
@@ -222,13 +206,10 @@ Chrome DevTools MCP は、性能改善のときだけ足す。
 利用側が使うランタイムと CLI（Node・Python・uv・pnpm など）は、リポジトリ直下の `mise.toml` に書く。  
 `ci` ワークフローが `mise install --locked` で導入し、`mise.toml` が無いリポジトリでは何も導入しない。  
 
-- `mise.toml` と `mise.lock` は利用側が持つ。  
-  テンプレートが配るツール（配るフック・CI・git フックが使う apm・jq・Obsidian Headless と、Playwright CLI・Node）は `.aidd/mise.toml` に置き、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（同期が保証する）。  
+- `mise.toml` と `mise.lock` は利用側が持つ。テンプレートが配るツール（配るフック・CI・git フックが使う apm・jq・Obsidian Headless と、Playwright CLI・Node）は `.aidd/mise.toml` に置き、利用側の `mise.toml` が `include = [".aidd/mise.toml"]` で読み込む（同期が保証する）。  
 - `mise.lock` は `macos-arm64`・`linux-arm64`・`linux-x64` を含めてコミットする（`mise.lock` に無いツールがあると、`--locked` で導入が失敗する）。  
 - Python と Node の版は `mise.toml` だけに書く。  
-- uv には、`mise.toml` の `[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置き、mise の Python だけを使わせる。  
-  既定では uv 自身が管理する Python が優先され、固定した版と別の版で仮想環境が作られることがある。  
-  置いたあとは、`.venv` を削除してから `uv sync` で作り直す。  
+- uv には、`mise.toml` の `[env]` に `UV_PYTHON_PREFERENCE = "only-system"` を置き、mise の Python だけを使わせる。既定では uv 自身が管理する Python が優先され、固定した版と別の版で仮想環境が作られることがある。置いたあとは、`.venv` を削除してから `uv sync` で作り直す。  
 - `pypi:` のツールの依存ロックは `.mise/` に生成されるので、`mise.lock` と一緒にコミットする（uv は 0.12.10 以上）。  
 
 ### アーキテクチャの検査（dependency-cruiser）
@@ -260,17 +241,11 @@ Chrome DevTools MCP は、性能改善のときだけ足す。
    };
    ```
 
-   - `unlayeredFilesRule({ entries })` は、層にもエントリにも属さないファイルを違反にする。  
-     `entries` にエントリの置き場所を渡す。  
-     `.d.ts` も検査対象なので、グローバルな型宣言ファイル（`global.d.ts` など）を使う場合は `entries` に含める。  
+   - `unlayeredFilesRule({ entries })` は、層にもエントリにも属さないファイルを違反にする。`entries` にエントリの置き場所を渡す。`.d.ts` も検査対象なので、グローバルな型宣言ファイル（`global.d.ts` など）を使う場合は `entries` に含める。  
    - `packagePaths(names)` は、指定した npm パッケージの import を禁止するときの `to.path` を作る（`node_modules/<名前>/`・`node_modules/@types/<名前>/`・未解決時の import 文字列の3通りを含む）。  
-   - `options` は浅いマージなので、`tsConfig`・`builtInModules` など共通ルールに無い新しいキーを足すだけなら、そのまま `options: { tsConfig: { fileName: "./tsconfig.json" } }` のように書いてよい。  
-     `enhancedResolveOptions` など既存のキーの中身を一部変えるときだけ、キー丸ごと置き換わらないよう `require("./.aidd/dependency-cruiser/helpers.cjs").options` からそのキーを展開する（例: `enhancedResolveOptions: { ...options.enhancedResolveOptions, extensions: [".ts"] }`）。  
-3. `mise.toml` の `lint` タスクに依存の導入を挟んで `pnpm exec depcruise --output-type err-long <ソースのディレクトリ>` を組み込む（[利用側の定義（TypeScript）](../.github/ci.md#利用側の定義)の `install` タスクの例を参照）。  
-   既定の出力形式（`err`）は違反先のファイルだけを示す。  
-   `err-long` はルールの `comment` も表示し、直し方が伝わる。  
-4. `depcruise` はプロジェクト直下（`node_modules` のある場所）で実行する。  
-   共通ルールは実行時のディレクトリを起点に `typescript` を探すため、別の場所で実行すると見つからずエラーになる。  
+   - `options` は浅いマージなので、`tsConfig`・`builtInModules` など共通ルールに無い新しいキーを足すだけなら、そのまま `options: { tsConfig: { fileName: "./tsconfig.json" } }` のように書いてよい。`enhancedResolveOptions` など既存のキーの中身を一部変えるときだけ、キー丸ごと置き換わらないよう `require("./.aidd/dependency-cruiser/helpers.cjs").options` からそのキーを展開する（例: `enhancedResolveOptions: { ...options.enhancedResolveOptions, extensions: [".ts"] }`）。  
+3. `mise.toml` の `lint` タスクに依存の導入を挟んで `pnpm exec depcruise --output-type err-long <ソースのディレクトリ>` を組み込む（[利用側の定義（TypeScript）](../.github/ci.md#利用側の定義)の `install` タスクの例を参照）。既定の出力形式（`err`）は違反先のファイルだけを示す。`err-long` はルールの `comment` も表示し、直し方が伝わる。  
+4. `depcruise` はプロジェクト直下（`node_modules` のある場所）で実行する。共通ルールは実行時のディレクトリを起点に `typescript` を探すため、別の場所で実行すると見つからずエラーになる。  
 
 ### GitHub Actions ワークフロー
 
